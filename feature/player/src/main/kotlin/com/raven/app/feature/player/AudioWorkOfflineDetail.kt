@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import android.net.Uri
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -30,33 +31,35 @@ internal fun offlineAudioStreams(
     }
 }
 
-/** Online labels may carry duration, subtitle and encoding details absent from the local title. */
-private fun VideoStream.audioTrackIdentity(): Pair<String?, String> {
-    val entry = parseAudioTrackEntry(0, label, quality)
-    val suffix = entry.title.substringAfterLast(" (", "")
-    val title = if (suffix.endsWith(')') && ':' in suffix && suffix.dropLast(1).all { it.isDigit() || it == ':' }) {
-        entry.title.substringBeforeLast(" (")
-    } else entry.title
-    val name = title.removeSuffix(" [字幕]")
-    val stem = if (name.substringAfterLast('.', "").equals(quality, ignoreCase = true)) {
-        name.substringBeforeLast('.')
-    } else name
-    return entry.folder to stem
-}
-
 /** Pair duplicate titles in the original queue order, before applying any user edits. */
 internal fun localAudioReplacements(original: List<VideoStream>, local: List<VideoStream>): Map<VideoStream, VideoStream> {
-    val byLabel = local.groupBy { it.label }
-    val byTitle = local.groupBy { it.audioTrackIdentity() }
-    return original.groupBy { it.audioTrackIdentity() }.flatMap { (key, tracks) ->
-        val candidates = byTitle[key].orEmpty()
-        val exact = tracks.mapNotNull { track -> byLabel[track.label]?.singleOrNull()?.let { track to it } }
-        when {
-            exact.size == tracks.size && exact.distinctBy { it.second.url }.size == tracks.size -> exact
-            candidates.size == tracks.size -> tracks.zip(candidates)
-            else -> emptyList()
-        }
-    }.toMap()
+    if (original.isEmpty() || local.isEmpty()) return emptyMap()
+    return checkNotNull(
+        RustParsers.request(731, {
+            text("AUDIO_LOCAL_REPLACEMENTS")
+            int(original.size)
+            original.forEach { stream ->
+                text(stream.label)
+                text(stream.quality)
+            }
+            int(local.size)
+            local.forEach { stream ->
+                text(stream.label)
+                text(stream.quality)
+                text(stream.url)
+            }
+        }) {
+            val pairCount = count(Int.SIZE_BYTES * 2)
+            val result = LinkedHashMap<VideoStream, VideoStream>(pairCount)
+            repeat(pairCount) {
+                val origIndex = int()
+                val localIndex = int()
+                require(origIndex in original.indices && localIndex in local.indices)
+                result[original[origIndex]] = local[localIndex]
+            }
+            result
+        },
+    ) { "Rust local audio replacement matching (op 731) unavailable" }
 }
 
 /** Builds the offline audio work detail from the download manifest and local track files. */

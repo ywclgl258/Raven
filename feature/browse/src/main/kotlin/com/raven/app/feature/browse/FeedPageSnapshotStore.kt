@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.media.storage.StorageRootManager
@@ -149,16 +150,28 @@ class FeedPageSnapshotStore(
         request: FeedRequest,
         plugin: SitePlugin?,
     ): Boolean {
-        if (plugin == null || plugin.id != request.siteId || request.cursor != null) return false
-        if (!request.query.isNullOrBlank()) return false
+        if (plugin == null) return false
         val descriptor = plugin.descriptor
         val profile = descriptor.networkProfile
-        if (profile.disableFeedSnapshot || profile.requiresAuthGate || plugin.authProvider.requiresAuthGate) return false
-        val restricted = descriptor.sections.any {
-            (it.requiresAuth || it.accountList != null) &&
-                (it.id == request.section || (!it.category.isNullOrBlank() && it.category == request.category))
-        }
-        return !restricted
+        val restrictedSections = descriptor.sections
+            .filter { it.requiresAuth || it.accountList != null }
+            .map { it.id }
+        val restrictedCategories = descriptor.sections
+            .filter { (it.requiresAuth || it.accountList != null) && !it.category.isNullOrBlank() }
+            .mapNotNull { it.category }
+        return checkNotNull(RustParsers.request(877, {
+            text("PAGE_SNAPSHOT")
+            flag(plugin.id == request.siteId)
+            flag(request.cursor != null)
+            flag(!request.query.isNullOrBlank())
+            flag(profile.disableFeedSnapshot)
+            flag(profile.requiresAuthGate)
+            flag(plugin.authProvider.requiresAuthGate)
+            text(request.section.orEmpty())
+            text(request.category.orEmpty())
+            strings(restrictedSections)
+            strings(restrictedCategories)
+        }) { flag() }) { "Rust feed page snapshot policy (op 877) unavailable" }
     }
 
     private fun encodeEnvelope(envelope: Envelope): String {

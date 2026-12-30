@@ -47,7 +47,9 @@ internal data class LoadedSelection(
 
 internal class LoadedFeedIndex(private val items: List<MediaItem>) {
     private val rows = items.map { it.facets() }
-    val choices: Map<String, List<String>> = nativeChoices() ?: fallbackChoices()
+    val choices: Map<String, List<String>> = checkNotNull(nativeChoices()) {
+        "Rust loaded feed choices (op 91) unavailable"
+    }
 
     private fun RustParsers.Packet.writeFields(fields: Map<String, String>) {
         int(fields.size)
@@ -57,8 +59,9 @@ internal class LoadedFeedIndex(private val items: List<MediaItem>) {
         }
     }
 
-    private fun RustParsers.Packet.writeItem(index: Int, item: MediaItem) {
+    private fun RustParsers.Packet.writeItem(index: Int, item: MediaItem, includeAuthorPresence: Boolean = false) {
         writeFields(rows[index])
+        if (includeAuthorPresence) flag(item.author != null)
         text(item.author?.name.orEmpty())
         int(item.tags.size)
         item.tags.forEach { text(it.label) }
@@ -77,47 +80,21 @@ internal class LoadedFeedIndex(private val items: List<MediaItem>) {
         }
     }
 
-    private fun fallbackChoices() = rows.asSequence().flatMap { it.entries }
-        .groupBy({ it.key }, { it.value })
-        .filterValues { it.size < items.size || it.distinct().size > 1 }
-        .entries.take(10).associate { it.key to it.value.distinct().take(24) } + frequentChoices()
-
-    private fun frequentChoices(): Map<String, List<String>> {
-        fun repeated(values: Sequence<String>) = values.filter { it.isNotBlank() && it.length <= 32 }
-            .groupingBy { it }.eachCount().entries.filter { it.value in 2 until items.size }
-            .sortedByDescending { it.value }.take(12).map { it.key }
-        return mapOf(
-            "常见标签" to repeated(items.asSequence().flatMap { item -> item.tags.map { it.label }.distinct() }),
-            "创作者" to repeated(items.asSequence().mapNotNull { it.author?.name }),
-        ).filterValues { it.isNotEmpty() }
-    }
-
     fun filter(selection: LoadedSelection): List<MediaItem> {
         if (!selection.active) return items
         val words = selection.query.trim().split(WHITESPACE).filter(String::isNotBlank)
-        nativeFilter(selection.fields, words)?.let { return it }
-        return items.filterIndexed { index, item ->
-            val fields = rows[index]
-            selection.fields.all { (name, value) ->
-                when (name) {
-                    "创作者" -> item.author?.name == value
-                    "常见标签" -> item.tags.any { it.label == value }
-                    else -> fields[name] == value
-                }
-            } &&
-                words.all { word -> item.matchesWord(word) || fields.values.any { it.contains(word, true) } }
+        return checkNotNull(nativeFilter(selection.fields, words)) {
+            "Rust loaded feed filter (op 92) unavailable"
         }
     }
 
-    internal fun nativeFilter(fields: Map<String, String>, words: List<String>): List<MediaItem>? {
-        // A null author and an empty author string are distinct under exact field matching.
-        if (fields["创作者"] == "") return null
-        return RustParsers.request(92, {
+    internal fun nativeFilter(fields: Map<String, String>, words: List<String>): List<MediaItem>? =
+        RustParsers.request(92, {
             writeFields(fields)
             strings(words)
             int(items.size)
             items.forEachIndexed { index, item ->
-                writeItem(index, item)
+                writeItem(index, item, includeAuthorPresence = true)
                 if (words.isNotEmpty()) {
                     text(item.id)
                     int(1 + item.tags.size + SEARCH_KEYS.size)
@@ -129,12 +106,6 @@ internal class LoadedFeedIndex(private val items: List<MediaItem>) {
         }) {
             indices(items.size).map(items::get)
         }
-    }
-
-    private fun MediaItem.matchesWord(word: String): Boolean =
-        title.contains(word, true) || id.equals(word, true) || author?.name?.contains(word, true) == true ||
-            tags.any { it.label.contains(word, true) || it.slug.contains(word, true) } ||
-            SEARCH_KEYS.any { extra[it]?.contains(word, true) == true }
 
     private companion object {
         val WHITESPACE = Regex("""\s+""")

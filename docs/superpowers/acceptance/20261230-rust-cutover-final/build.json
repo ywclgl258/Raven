@@ -1,0 +1,15 @@
+{
+  "sha256": "20e2f4a9e79abaa27522b5b0dbedd8320dcad5b015d5970682ed0a5695f28d1d",
+  "app": "com.raven.app.debug",
+  "abi": "arm64-v8a",
+  "architecture": "Route A (unified libraven_core.so + JNI + raven.db v20 + Rust transport_v2.rs)",
+  "verifiedWasm": 39,
+  "coreSha256": "b6fab6b29ba73c798e4fa1d974ad37ba75729b6c1ef5595090250c8b453b4cc7",
+  "separateParserPackaged": false,
+  "strictBoundaryViolations": 0,
+  "registeredPlatformBridges": 27,
+  "scannedModules": 22,
+  "scannedSourceFiles": 2270,
+  "originalAndroidUI": true,
+  "alternativeUI": false
+}

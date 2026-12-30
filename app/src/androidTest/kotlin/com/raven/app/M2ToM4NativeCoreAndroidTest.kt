@@ -55,7 +55,7 @@ import org.junit.runner.RunWith
 
 /**
  * On-device ARM64 verification of the M2–M4 native core capabilities against the real
- * `libraven_parsers.so`. Every test runs inside its own isolated cache subdirectory and removes
+ * `libraven_core.so`. Every test runs inside its own isolated cache subdirectory and removes
  * it in `finally`, never touching real app databases or user data.
  */
 @RunWith(AndroidJUnit4::class)

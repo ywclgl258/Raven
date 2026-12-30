@@ -7,7 +7,7 @@ import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.MediaTagCacheDao
 import com.raven.app.core.database.entity.MediaTagCacheEntity
-import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.rustRunner
 import com.raven.app.core.database.read
 import com.raven.app.core.database.write
 import com.raven.app.core.database.writeBatch
@@ -133,7 +133,7 @@ class MediaTagCacheRepository(
             )
         }
         if (changes.isNotEmpty()) {
-            transactionRunner.nativeRoom?.writeBatch(Change.SaveTags, changes.map { it.arguments() })
+            transactionRunner.rustRunner?.writeBatch(Change.SaveTags, changes.map { it.arguments() })
                 ?: checkNotNull(mediaTagCacheDao).upsertAll(changes)
         }
         return changes.size

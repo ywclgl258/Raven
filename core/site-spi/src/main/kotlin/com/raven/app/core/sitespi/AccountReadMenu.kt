@@ -63,6 +63,12 @@ class AccountReadPlugin(
 ) : SitePlugin by base {
     fun withMenu(menu: AccountReadMenu) = AccountReadPlugin(base, accountReads, menu)
 
+    companion object {
+        /** The menu runs in the APK. Check the loaded site implementation without exposing its private endpoints. */
+        val SitePlugin.baseClassLoader: ClassLoader?
+            get() = (if (this is AccountReadPlugin) base else this).javaClass.classLoader
+    }
+
     private val source = base.descriptor.sections.single {
         it.id == accountReads.sourceSection && it.requiresAuth && it.accountList != null && !it.isDirectory
     }

@@ -6,7 +6,7 @@ import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.FavoriteFolderDao
 import com.raven.app.core.database.entity.FavoriteFolderEntity
 import com.raven.app.core.database.entity.FavoriteFolderItemEntity
-import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.rustRunner
 import com.raven.app.core.database.read
 import com.raven.app.core.database.write
 import com.raven.app.core.database.writeBatch
@@ -61,7 +61,7 @@ class FavoriteFolderRepository(
     /** Persists the given ordered folder ids as their new positions. */
     suspend fun reorder(orderedIds: List<String>): Unit = transactionRunner {
         val now = clock()
-        transactionRunner.nativeRoom?.writeBatch(
+        transactionRunner.rustRunner?.writeBatch(
             Change.MoveFolder, orderedIds.mapIndexed { index, id -> arrayOf<Any?>(index, now, id) },
         ) ?: orderedIds.forEachIndexed { index, id -> checkNotNull(dao).updatePosition(id, index, now) }
     }
@@ -82,13 +82,13 @@ class FavoriteFolderRepository(
     }
 
     private suspend fun addMemberships(rows: List<FavoriteFolderItemEntity>): Int =
-        transactionRunner.nativeRoom?.writeBatch(
+        transactionRunner.rustRunner?.writeBatch(
             Change.AddMembership,
             rows.map { arrayOf<Any?>(it.folderId, it.siteId, it.kind.name, it.targetId, it.addedAt) },
         ) ?: checkNotNull(dao).insertMemberships(rows).count { it != -1L }
 
     suspend fun removeMembers(folderId: String, items: List<FavoriteItem>): Unit = transactionRunner {
-        transactionRunner.nativeRoom?.writeBatch(
+        transactionRunner.rustRunner?.writeBatch(
             Change.DeleteMembership,
             items.map { arrayOf(folderId, it.siteId.value, it.kind.name, it.targetId) },
         ) ?: items.forEach { checkNotNull(dao).removeMembership(folderId, it.siteId.value, it.kind, it.targetId) }
@@ -100,7 +100,7 @@ class FavoriteFolderRepository(
             Select.MembershipsForItem, item.siteId.value, item.kind.name, item.targetId, native = { loadMemberships(it) },
         ) { checkNotNull(dao).membershipsForItem(item.siteId.value, item.kind, item.targetId) }
         val removed = current.filterNot { it.folderId in folderIds }
-        transactionRunner.nativeRoom?.writeBatch(
+        transactionRunner.rustRunner?.writeBatch(
             Change.DeleteMembership,
             removed.map { arrayOf(it.folderId, it.siteId, it.kind.name, it.targetId) },
         ) ?: removed.forEach { checkNotNull(dao).removeMembership(it.folderId, it.siteId, it.kind, it.targetId) }

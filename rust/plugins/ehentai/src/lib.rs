@@ -9,7 +9,7 @@ use raven_shared_kit::raven::plugin::host_http;
 use raven_shared_kit::{
     parse_error, session_get, unsupported_error, AuthMode, AuthSessionInfo, CapabilityFlags,
     CommentPage, DirectoryPage, FeedPage, FeedRequest, GalleryDetail, GalleryPageInfo, HomeFeed,
-    HomeSection, HttpRequest, KvPair, MediaKind, NovelChapterContent, NovelDetail, PacingPolicy,
+    HttpRequest, KvPair, MediaKind, NovelChapterContent, NovelDetail, PacingPolicy,
     PluginError, PluginErrorCode, ResolvedLink, SeriesDetail, SiteDescriptor, StripSlice,
     UnwrappedMedia, VideoDetail,
 };
@@ -160,14 +160,7 @@ impl SourcesGuest for EhentaiPlugin {
             filters: Vec::new(),
         };
         let page = Self::load_feed(req)?;
-        Ok(HomeFeed {
-            sections: vec![HomeSection {
-                id: "latest".to_string(),
-                title: "最新画廊".to_string(),
-                items: page.items,
-            }],
-            has_more: page.has_next,
-        })
+        Ok(raven_shared_kit::single_section_home("latest", "最新画廊", page))
     }
 
     fn load_feed(req: FeedRequest) -> Result<FeedPage, PluginError> {

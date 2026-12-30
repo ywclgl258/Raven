@@ -3,6 +3,7 @@ package com.raven.app.feature.browse
 import app.cash.turbine.test
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SavedSearch
@@ -331,6 +332,19 @@ class SearchResultIsolationTest {
             val order = listOf("hidden", second.browseKey, first.browseKey, first.browseKey, first.browseKey)
             assertEquals(listOf(second, revised, revised, revised), nativeVisibleSearchOrder(listOf(first, second, revised), order))
         }
+        assertEquals(FeedSort.RELEVANCE, resolveSearchServerSort(emptyList(), FeedSort.DEFAULT))
+        assertEquals(FeedSort.LIKES, resolveSearchServerSort(emptyList(), FeedSort.LIKES))
+        assertEquals(FeedSort.NEWEST, resolveSearchServerSort(listOf(FeedSort.NEWEST, FeedSort.RELEVANCE), FeedSort.OLDEST))
+        assertEquals(FeedSort.RATING, resolveSearchServerSort(listOf(FeedSort.VIEWS, FeedSort.RATING), FeedSort.LIKES))
+        assertEquals(FeedSort.POPULAR, resolveSearchServerSort(listOf(FeedSort.NEWEST, FeedSort.POPULAR), FeedSort.TRENDING))
+        assertEquals(
+            listOf(FeedSort.OLDEST, FeedSort.VIEWS, FeedSort.LIKES),
+            localSearchFallbackSorts(MediaKind.COMIC, listOf(FeedSort.NEWEST, FeedSort.RATING)),
+        )
+        assertEquals(
+            listOf(FeedSort.NEWEST, FeedSort.OLDEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.RATING, FeedSort.DURATION),
+            localSearchFallbackSorts(MediaKind.VIDEO, listOf(FeedSort.RELEVANCE)),
+        )
     }
 
     @Test

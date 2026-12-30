@@ -275,7 +275,7 @@ pub(super) fn sql_for_test(op: i32, n: usize) -> Option<String> {
     sql(op, n)
 }
 
-fn sql(op: i32, n: usize) -> Option<String> {
+pub(super) fn sql(op: i32, n: usize) -> Option<String> {
     if n > 999 {
         return None;
     }

@@ -1,6 +1,7 @@
 package com.raven.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -8,6 +9,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -268,10 +272,41 @@ class SiteChannelsAndroidTest {
         compose.runOnIdle { assertEquals(site.id, navigator.challengeSite) }
     }
 
+    @Test
+    fun largeTextHomeRetriesFromEmptyAndErrorThenOpensTheVisibleFirstCard() {
+        val site = SiteDescriptor(SiteId("home-retry"), "首页", primaryKind = MediaKind.VIDEO, defaultHost = "example.test")
+        val first = MediaItem(site.id, "first", "https://example.test/first", MediaKind.VIDEO, "第一部作品")
+        var state by mutableStateOf(HomeUiState(activeSite = site, allSites = listOf(site), isLoading = false))
+        val navigator = ChannelNavigator()
+        compose.setContent {
+            RavenTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.5f)) {
+                    homeContent(state, navigator) {
+                        state = if (state.errorMessage == null) state.copy(errorMessage = "网络连接失败")
+                        else state.copy(primaryItems = listOf(first), errorMessage = null)
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("暂无推荐视频").assertIsDisplayed()
+        compose.onNodeWithText("重新加载").performScrollTo().performClick()
+        compose.onNodeWithTag("raven_error_retry").performScrollTo().performClick()
+        val toolbar = compose.onNodeWithTag("home_site_functions_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val card = compose.onNodeWithTag("raven_video_card_${first.id}").assertIsDisplayed().assertHasClickAction()
+        val bounds = card.fetchSemanticsNode().boundsInRoot
+        assertTrue("toolbar=$toolbar, card=$bounds", bounds.top >= toolbar.bottom && bounds.height > 0)
+        compose.onNodeWithText(first.title).assertIsDisplayed()
+        card.performClick()
+        compose.runOnIdle {
+            assertEquals(RavenRoute.VideoDetail(site.id.value, first.id, first.url, first.title, first.coverUrl), navigator.last)
+        }
+    }
+
     @Composable
     private fun homeContent(
         uiState: HomeUiState,
         navigator: BrowseNavigator,
+        onRefresh: () -> Unit = {},
     ) {
         val actionTarget = remember { mutableStateOf<MediaItem?>(null) }
         HomeScreenContent(
@@ -281,7 +316,7 @@ class SiteChannelsAndroidTest {
             cards = BrowseCardBundle(),
             feed = HomeFeedActions(
                 onOpenSiteSwitcher = {},
-                onRefresh = {},
+                onRefresh = onRefresh,
                 onLoadNextPage = {},
                 onDismissTutorial = {},
                 onDismissRestoredPosition = {},
@@ -302,7 +337,9 @@ class SiteChannelsAndroidTest {
         override fun openSearch(initialQuery: String?, crossSite: Boolean, sourceSiteId: SiteId?) {
             last = RavenRoute.Search(initialQuery, crossSite, sourceSiteId?.value)
         }
-        override fun openVideo(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = unexpected()
+        override fun openVideo(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) {
+            last = RavenRoute.VideoDetail(siteId.value, mediaId, url, title, coverUrl)
+        }
         override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, showDownloadOptions: Boolean) {
             last = RavenRoute.AudioWork(siteId.value, mediaId, url, title, coverUrl, showDownloadOptions = showDownloadOptions)
         }

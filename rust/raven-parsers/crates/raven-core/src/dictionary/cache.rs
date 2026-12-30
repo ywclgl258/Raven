@@ -87,30 +87,63 @@ pub(super) fn decode(r: &mut Reader<'_>) -> Option<Vec<u8>> {
     put_int(&mut out, rows as i32);
     for _ in 0..rows {
         let json = r.text()?;
-        if json.trim().is_empty() || json == "[]" {
-            put_int(&mut out, 0);
-            continue;
-        }
-        let Ok(tags) = serde_json::from_str::<Vec<StoredTag>>(json) else {
-            // Preserve Kotlin's tolerant parser for a single legacy or damaged row.
-            put_int(&mut out, -1);
-            continue;
-        };
-        put_int(&mut out, tags.len() as i32);
-        for tag in tags {
-            put_text(&mut out, &tag.slug);
-            put_text(&mut out, tag.label.as_deref().unwrap_or(&tag.slug));
-            put_text(&mut out, tag.namespace.as_deref().unwrap_or(""));
-            put_text(&mut out, tag.url.as_deref().unwrap_or(""));
-            put_int(&mut out, i32::from(tag.count.is_some()));
-            if let Some(n) = tag.count {
-                put_int(&mut out, n);
-            }
-        }
+        write_cached_tags(&mut out, json, false);
     }
     Some(out)
 }
 
+pub(crate) fn write_cached_tags(out: &mut Vec<u8>, json: &str, include_legacy: bool) {
+    if json.trim().is_empty() || json == "[]" {
+        put_int(out, 0);
+        return;
+    }
+    let Ok(tags) = serde_json::from_str::<Vec<StoredTag>>(json) else {
+        // Preserve Kotlin's tolerant parser for a single legacy or damaged row.
+        put_int(out, -1);
+        if include_legacy {
+            put_text(out, json);
+        }
+        return;
+    };
+    put_int(out, tags.len() as i32);
+    for tag in tags {
+        put_text(out, &tag.slug);
+        put_text(out, tag.label.as_deref().unwrap_or(&tag.slug));
+        put_text(out, tag.namespace.as_deref().unwrap_or(""));
+        put_text(out, tag.url.as_deref().unwrap_or(""));
+        put_int(out, i32::from(tag.count.is_some()));
+        if let Some(n) = tag.count {
+            put_int(out, n);
+        }
+    }
+}
+
+#[cfg(feature = "sqlite")]
+pub(crate) fn cached_keys(
+    json: &str,
+) -> Option<std::collections::HashMap<String, HashSet<String>>> {
+    let mut keys = std::collections::HashMap::new();
+    if json.trim().is_empty() || json == "[]" {
+        return Some(keys);
+    }
+    for tag in serde_json::from_str::<Vec<StoredTag>>(json).ok()? {
+        for raw in std::iter::once(&tag.slug).chain(tag.label.as_ref()) {
+            let (ns, bare) = super::split(raw);
+            let key = super::normalized(&crate::text::simplify(super::clean(bare)), true)?;
+            if !key.is_empty() {
+                let namespace = if ns.is_empty() {
+                    super::trim_tag(tag.namespace.as_deref().unwrap_or("")).to_lowercase()
+                } else {
+                    ns
+                };
+                keys.entry(key)
+                    .or_insert_with(HashSet::new)
+                    .insert(namespace);
+            }
+        }
+    }
+    Some(keys)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -69,12 +70,6 @@ internal data class HomeFeedLoadState(
 private val HomeFeed.isSectionPreview: Boolean
     get() = primaryFeedPage == null && primaryFeedRequest != null &&
         sections.singleOrNull()?.seeAllRequest == primaryFeedRequest
-
-private fun HomeFeedLoadState.canRetain(plugin: SitePlugin?): Boolean {
-    if (plugin == null || plugin.authProvider.requiresAuthGate || isLoading || authGateRequired || errorMessage != null) return false
-    val restricted = plugin.descriptor.sections.filter { it.requiresAuth }.map { it.id }
-    return paginationBaseRequest?.section !in restricted && rawSections.none { it.seeAllRequest?.section in restricted }
-}
 
 private fun HomeFeedLoadState.withRankedChannels(plugin: SitePlugin, sections: List<FeedSection>): List<SiteSectionSpec> {
     val kind = loadedKey?.kind ?: return featuredSections
@@ -261,11 +256,14 @@ internal class HomeFeedLoader(
                 if (request != epochs(plugin)) return@launch
                 val failure = error.recordBrowseFailure("Home feed load failed", networkConnected?.value)
                 state.update { current ->
-                    val failed = if ((isRefresh || showingSnapshot) && current.loadedKey == key && !failure.authRequired) {
-                        current
-                    } else {
-                        initial.copy(channelAccess = access)
-                    }
+                    val keepCurrent = checkNotNull(RustParsers.request(877, {
+                        text("LOAD_FAILED")
+                        flag(isRefresh)
+                        flag(showingSnapshot)
+                        flag(current.loadedKey == key)
+                        flag(failure.authRequired)
+                    }) { flag() }) { "Rust home load failure policy (op 877) unavailable" }
+                    val failed = if (keepCurrent) current else initial.copy(channelAccess = access)
                     failed.copy(
                         isLoading = false,
                         isRefreshing = false,
@@ -336,24 +334,60 @@ internal class HomeFeedLoader(
         previousStage: HomeFeedLoadState?,
     ): HomeFeedLoadState {
         val primary = home.primaryFeedPage
-        val sections = home.sections.map { it.copy(items = it.items.distinctBy(MediaItem::browseKey)) }
-        val primaryItems = primary?.items?.distinctBy(MediaItem::browseKey)
-            ?: sections.lastOrNull { !it.isRanked }?.items.orEmpty()
-        // Some plugins can still supply recommendations when their normal shelves fail.
-        val items = if (primaryItems.isEmpty() && sections.none { it.items.isNotEmpty() }) {
-            home.heroItems.distinctBy(MediaItem::browseKey)
-        } else primaryItems
+        val primaryItemsRaw = primary?.items.orEmpty()
+        val keyIds = HashMap<String, Int>()
+        fun keyId(item: MediaItem): Int = keyIds.getOrPut(item.browseKey) { keyIds.size }
+        val projected = checkNotNull(RustParsers.request(877, {
+            text("PROJECT")
+            int(previousStage?.currentPage ?: 0)
+            flag(primary != null)
+            flag(home.primaryFeedRequest != null)
+            int(primaryItemsRaw.size)
+            primaryItemsRaw.forEach { int(keyId(it)) }
+            int(home.heroItems.size)
+            home.heroItems.forEach { int(keyId(it)) }
+            int(home.sections.size)
+            home.sections.forEach { section ->
+                flag(section.isRanked)
+                flag(section.seeAllRequest != null)
+                int(section.items.size)
+                section.items.forEach { int(keyId(it)) }
+            }
+        }) {
+            val keepPagination = flag()
+            require(!keepPagination || previousStage != null)
+            val requestSectionIndex = int()
+            require(
+                requestSectionIndex == -1 ||
+                    (requestSectionIndex in home.sections.indices && home.sections[requestSectionIndex].seeAllRequest != null),
+            )
+            val sections = home.sections.map { section ->
+                val selected = indices(section.items.size)
+                section.copy(items = selected.map(section.items::get))
+            }
+            val source = int()
+            val sourceItems = when (source) {
+                -1 -> primaryItemsRaw
+                -2 -> home.heroItems
+                else -> {
+                    require(source in home.sections.indices)
+                    home.sections[source].items
+                }
+            }
+            val items = indices(sourceItems.size).map(sourceItems::get)
+            ProjectedHomeFeed(keepPagination, requestSectionIndex, sections, items)
+        }) { "Rust home feed projection (op 877) unavailable" }
         val paginationBaseRequest = home.primaryFeedRequest
-            ?: home.sections.lastOrNull { !it.isRanked && it.seeAllRequest != null }?.seeAllRequest
+            ?: home.sections.getOrNull(projected.requestSectionIndex)?.seeAllRequest
             ?: defaultRequest(key)
-        val keepPagination = previousStage != null && previousStage.currentPage > 1
+        val keepPagination = projected.keepPagination && previousStage != null
         return initial.copy(
             channelAccess = access,
-            featuredSections = initial.withRankedChannels(plugin, sections),
+            featuredSections = initial.withRankedChannels(plugin, projected.sections),
             isLoading = false,
             isRefreshing = false,
-            rawSections = sections,
-            rawPrimaryItems = if (keepPagination) previousStage.rawPrimaryItems else items,
+            rawSections = projected.sections,
+            rawPrimaryItems = if (keepPagination) previousStage.rawPrimaryItems else projected.items,
             paginationBaseRequest = if (keepPagination) previousStage.paginationBaseRequest else paginationBaseRequest,
             currentPage = if (keepPagination) previousStage.currentPage else 1,
             nextPage = if (keepPagination) previousStage.nextPage else primary?.nextPage,
@@ -362,6 +396,13 @@ internal class HomeFeedLoader(
             fromCache = home.fromCache,
         )
     }
+
+    private data class ProjectedHomeFeed(
+        val keepPagination: Boolean,
+        val requestSectionIndex: Int,
+        val sections: List<FeedSection>,
+        val items: List<MediaItem>,
+    )
 
     fun loadNextPage() {
         if (paginateJob?.isActive == true) return
@@ -441,8 +482,24 @@ internal class HomeFeedLoader(
 
     private fun retainCurrentIfEligible(candidate: HomeFeedLoadState) {
         val key = candidate.loadedKey ?: return
-        if (key.incognito || key == unverifiedSnapshotKey) return
-        if (!candidate.canRetain(registry.get(key.siteId))) return
+        val plugin = registry.get(key.siteId) ?: return
+        val restricted = plugin.descriptor.sections.filter { it.requiresAuth }.map { it.id }
+        val requested = buildList {
+            candidate.paginationBaseRequest?.section?.let(::add)
+            candidate.rawSections.mapNotNullTo(this) { it.seeAllRequest?.section }
+        }
+        val canRetain = checkNotNull(RustParsers.request(877, {
+            text("RETAIN")
+            flag(key.incognito)
+            flag(key == unverifiedSnapshotKey)
+            flag(plugin.authProvider.requiresAuthGate)
+            flag(candidate.isLoading)
+            flag(candidate.authGateRequired)
+            flag(candidate.errorMessage != null)
+            strings(restricted)
+            strings(requested)
+        }) { flag() }) { "Rust home retention policy (op 877) unavailable" }
+        if (!canRetain) return
         retainedStates[key] = RetainedHomeState(
             state = candidate.copy(isRefreshing = false, isLoadingMore = false, paginationErrorMessage = null),
             savedAtMs = clockMs(),

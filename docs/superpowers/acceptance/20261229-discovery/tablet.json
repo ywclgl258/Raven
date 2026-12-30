@@ -1,0 +1,14 @@
+{
+  "api": 37,
+  "architecture": "ARM64",
+  "standaloneSha256": "0049404c70de48d6adf5000c517525ee953cf7c337786ede584adec02bc2cb72",
+  "package": "com.raven.app.shared.corebridge.test",
+  "tests": [
+    "rustDiscoveryHonorsVisibilityAndScopedRetries"
+  ],
+  "passed": 1,
+  "standaloneRemoved": true,
+  "existingApkDigestsUnchanged": true,
+  "powerBefore": "Awake",
+  "powerAfter": "Awake"
+}

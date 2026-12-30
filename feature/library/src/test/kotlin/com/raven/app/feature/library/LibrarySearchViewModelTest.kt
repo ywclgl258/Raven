@@ -7,7 +7,6 @@ import com.raven.app.core.database.dao.LibrarySearchRow
 import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.domain.LibrarySearchHit
 import com.raven.app.core.database.domain.LibrarySearchSource
-import com.raven.app.core.database.entity.SmartShelfEntity
 import com.raven.app.core.database.repository.LibrarySearchRepository
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaKind
@@ -40,12 +39,9 @@ class LibrarySearchViewModelTest {
     private class FakeLibraryFtsDao(
         private val rows: List<LibrarySearchRow>,
         private val failing: Boolean,
-    ) : LibraryFtsDao() {
-        override suspend fun loadSmartShelvesByIds(ids: List<String>): List<SmartShelfEntity> = emptyList()
-
-        override suspend fun searchPrefix(
-            matchQuery: String,
-            maxRowId: Long,
+    ) : LibraryFtsDao {
+        override suspend fun search(
+            query: String,
             limit: Int,
             hiddenSites: List<String>,
             revealPrivate: Boolean,
@@ -53,15 +49,6 @@ class LibrarySearchViewModelTest {
             if (failing) throw IllegalStateException("fts offline")
             return rows.take(limit)
         }
-
-        override suspend fun searchInfix(
-            fragment: String,
-            excluded: List<Long>,
-            maxRowId: Long,
-            limit: Int,
-            hiddenSites: List<String>,
-            revealPrivate: Boolean,
-        ): List<LibrarySearchRow> = emptyList()
     }
 
     private class Fixture(

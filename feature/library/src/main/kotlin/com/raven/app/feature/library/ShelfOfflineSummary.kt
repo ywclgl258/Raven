@@ -1,37 +1,37 @@
 package com.raven.app.feature.library
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 
-private val downloadStatusPriority = listOf(
-    DownloadStatus.COMPLETED,
-    DownloadStatus.DOWNLOADING,
-    DownloadStatus.QUEUED,
-    DownloadStatus.RETRY_WAIT,
-    DownloadStatus.PAUSED,
-    DownloadStatus.FAILED,
-)
-
 internal fun resolveAggregateDownloadStatus(downloads: List<DownloadItem>): DownloadStatus? {
-    val statuses = downloads.mapTo(hashSetOf()) { it.status }
-    return downloadStatusPriority.firstOrNull { it in statuses } ?: downloads.firstOrNull()?.status
+    if (downloads.isEmpty()) return null
+    val statusName = checkNotNull(
+        RustParsers.request(733, {
+            text("AGGREGATE_DOWNLOAD_STATUS")
+            strings(downloads.map { it.status.name })
+        }) { text() },
+    ) { "Rust aggregate download status (op 733) unavailable" }
+    return if (statusName.isEmpty()) null else DownloadStatus.valueOf(statusName)
 }
 
 internal fun computeOfflinePrepSummary(entries: List<ShelfEntryUi>): OfflinePreparationSummary {
-    val ready = mutableListOf<ShelfEntryUi>()
-    val queued = mutableListOf<ShelfEntryUi>()
-    val missing = mutableListOf<ShelfEntryUi>()
-    var fileOnlyAudioCount = 0
-    for (entry in entries) {
-        if (entry.mediaItem.kind.isAudio) {
-            fileOnlyAudioCount++
-            continue
-        }
-        when {
-            entry.isOfflineReady -> ready += entry
-            entry.downloadStatus?.isInProgressBucket() == true -> queued += entry
-            else -> missing += entry
-        }
-    }
-    return OfflinePreparationSummary(ready, queued, missing, fileOnlyAudioCount)
+    if (entries.isEmpty()) return OfflinePreparationSummary(emptyList(), emptyList(), emptyList(), 0)
+    return checkNotNull(
+        RustParsers.request(733, {
+            text("OFFLINE_PREP_SUMMARY")
+            int(entries.size)
+            entries.forEach { entry ->
+                flag(entry.mediaItem.kind.isAudio)
+                flag(entry.isOfflineReady)
+                text(entry.downloadStatus?.name.orEmpty())
+            }
+        }) {
+            val ready = indices(entries.size).map { entries[it] }
+            val queued = indices(entries.size).map { entries[it] }
+            val missing = indices(entries.size).map { entries[it] }
+            val fileOnlyAudioCount = int()
+            OfflinePreparationSummary(ready, queued, missing, fileOnlyAudioCount)
+        },
+    ) { "Rust offline preparation summary (op 733) unavailable" }
 }

@@ -23,6 +23,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.datastore.SwitchablePreferencesDataStore
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -46,6 +48,9 @@ import org.koin.android.ext.android.inject
 
 class MainActivity : ComponentActivity(), MainActivityHostActions {
 
+    private val startupWait by lazy { !(application as RavenApplication).runtimeReady }
+    internal val preferenceRouter: SwitchablePreferencesDataStore by inject()
+    internal val settingsDataStore: SettingsDataStore by inject()
     internal val sites: SiteBootstrap by inject()
     internal val siteRegistry: SiteRegistry by inject()
     internal val historyRepository: HistoryRepository by inject()
@@ -75,7 +80,14 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val restoredState = savedInstanceState?.takeUnless {
+        if (startupWait) {
+            super.onCreate(null)
+            showStartupWait((application as RavenApplication).startup)
+            return
+        }
+        // A waiting page has never handled the launch intent or shown the permission request.
+        val launchState = savedInstanceState?.takeUnless { it.getBoolean(STATE_STARTUP_WAIT) }
+        val restoredState = launchState?.takeUnless {
             it.getBoolean(STATE_PRIVATE_SESSION) && !privateLibrary.session.value.unlocked
         }
         super.onCreate(restoredState)
@@ -83,10 +95,10 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         WindowExperienceController.installNativeSplashExitTransition(this)
         WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.STANDARD_UI)
         (application as RavenApplication).observeFirstFrame(window.decorView)
-        systemActions.pendingInstallApk = savedInstanceState?.getString(STATE_INSTALL_APK)?.let(::File)
+        systemActions.pendingInstallApk = launchState?.getString(STATE_INSTALL_APK)?.let(::File)
         lifecycleScope.launch {
             val mode = sites.awaitNavigation()
-            startLaunchRequests(savedInstanceState, mode)
+            startLaunchRequests(launchState, mode)
         }
         DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
         lifecycle.addObserver(
@@ -95,7 +107,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
             },
         )
 
-        if (savedInstanceState == null) {
+        if (launchState == null) {
             requestNotificationPermissionIfNeeded()
         }
 
@@ -103,7 +115,10 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     }
 
     private fun startLaunchRequests(savedInstanceState: Bundle?, mode: SiteStartup) {
-        if (requests.startPersistence(PendingHostStateStorage(cacheDir), savedInstanceState, siteRegistry, dispatchers.io)) {
+        val started = requests.startPersistence(
+            PendingHostStateStorage(cacheDir), savedInstanceState, siteRegistry, dispatchers.io,
+        )
+        if (started) {
             requests.pendingLauncherShortcut = savedInstanceState?.getString(STATE_LAUNCHER_SHORTCUT)?.let { name ->
                 LauncherShortcut.entries.find { it.name == name }
             }
@@ -121,6 +136,11 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        if (startupWait) {
+            super.onSaveInstanceState(outState)
+            outState.putBoolean(STATE_STARTUP_WAIT, true)
+            return
+        }
         val privateSession = privateLibrary.session.value
         outState.putBoolean(STATE_PRIVATE_SESSION, privateSession.unlocked || privateSession.revision > 0)
         outState.putString(STATE_INSTALL_APK, systemActions.pendingInstallApk?.absolutePath)
@@ -134,7 +154,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         super.onResume()
         DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
         WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.STANDARD_UI)
-        systemActions.resumePendingInstall()
+        if (!startupWait) systemActions.resumePendingInstall()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -144,12 +164,12 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     }
 
     override fun onStop() {
-        biometrics.cancel()
+        if (!startupWait) biometrics.cancel()
         super.onStop()
     }
 
     override fun onDestroy() {
-        if (isFinishing) requests.finishPersistence()
+        if (!startupWait && isFinishing) requests.finishPersistence()
         super.onDestroy()
     }
 
@@ -172,6 +192,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (startupWait) return
         lifecycleScope.launch {
             sites.awaitNavigation()
             requests.handleIncomingIntent(intent, siteRegistry)
@@ -262,6 +283,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     }
 
     private companion object {
+        const val STATE_STARTUP_WAIT = "startup_wait"
         const val STATE_PRIVATE_SESSION = "private_session_open"
         const val STATE_INSTALL_APK = "pending_install_apk"
         const val STATE_OPEN_UPDATE_INBOX = "pending_open_update_inbox"

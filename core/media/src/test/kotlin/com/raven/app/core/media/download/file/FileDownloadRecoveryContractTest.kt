@@ -1,9 +1,14 @@
 package com.raven.app.core.media.download.file
 
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.database.NativeSqliteConnection
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.repository.DownloadStateRepository
+import com.raven.app.core.media.reader.GalleryStorageException
+import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadErrorCategory
 import com.raven.app.core.model.DownloadKind
@@ -22,6 +27,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -29,7 +35,9 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -138,6 +146,62 @@ class FileDownloadRecoveryContractTest {
         } finally {
             gate.complete(Unit)
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun quota_loss_during_transfer_clears_partial_and_allows_explicit_retry_of_same_generation() = runBlocking {
+        RustParsers.loadOrThrow()
+        val database = tempFolder.root.resolve("raven.db")
+        val root = tempFolder.newFolder("quota")
+        val payload = ByteArray(4096) { it.toByte() }
+        val quota = AtomicInteger(payload.size / 2)
+        val attempts = AtomicInteger()
+        val source = object : FileDownloadSource {
+            override fun supports(kind: DownloadKind) = kind == DownloadKind.AUDIO
+            override suspend fun fetch(siteId: SiteId, unit: FileUnit, target: File): Boolean {
+                attempts.incrementAndGet()
+                AtomicFiles.replace(target) { staged ->
+                    staged.outputStream().use { it.write(payload, 0, quota.get()) }
+                    if (staged.length() < payload.size) throw GalleryStorageException("隔离目录的写入配额不足")
+                }
+                return true
+            }
+        }
+        NativeSqliteConnection.openForCutover(database.absolutePath).use { db ->
+            assertEquals("created", db.bootstrapSchema())
+            val rows = DownloadStateRepository(transactionRunner = RustConnectionTransactionRunner(db))
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val engine = FileDownloadEngine(storage(root), rows, scope, listOf(source))
+            try {
+                val spec = FileDownloadSpec(
+                    SiteId.ASMR100, "quota", DownloadKind.AUDIO, "quota",
+                    units = listOf(FileUnit("track", "01.mp3", expectedBytes = payload.size.toLong())),
+                )
+                val item = engine.enqueue(spec)
+                scope.awaitDownloads()
+                val stopped = requireNotNull(rows.getById(item.id))
+                assertEquals(DownloadStatus.FAILED, stopped.status)
+                assertEquals(DownloadErrorCategory.STORAGE, stopped.errorCategory)
+                assertEquals(0, stopped.completedUnits)
+                assertEquals(0L, stopped.downloadedBytes)
+                assertNull(stopped.retryAtEpochMs)
+                assertEquals(1, attempts.get())
+                assertTrue(root.walkTopDown().none { it.name.endsWith(".part") || it.name == "01.mp3" })
+
+                quota.set(payload.size)
+                assertTrue(engine.retryFailed(item.id))
+                scope.awaitDownloads()
+                val completed = requireNotNull(rows.getById(item.id))
+                assertEquals(DownloadStatus.COMPLETED, completed.status)
+                assertEquals(item.createdAt, completed.createdAt)
+                assertNull(completed.errorCategory)
+                assertEquals(payload.size.toLong(), completed.downloadedBytes)
+                assertEquals(2, attempts.get())
+                assertArrayEquals(payload, File(requireNotNull(completed.localPath), "01.mp3").readBytes())
+            } finally {
+                scope.coroutineContext.job.cancelAndJoin()
+            }
         }
     }
 

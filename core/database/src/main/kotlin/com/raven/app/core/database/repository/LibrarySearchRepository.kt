@@ -29,10 +29,7 @@ class LibrarySearchRepository(
         val native = when (val runner = transactionRunner) {
             is RustConnectionTransactionRunner -> runner.readLockedSuspend { connection ->
                 nativeLibrarySearch(query, limit, hidden, policy.revealPrivate) { sqlQuery ->
-                    val rawArgs = arrayOfNulls<Any?>(sqlQuery.argCount)
-                    val collector = ArgCollectingProgram(rawArgs)
-                    sqlQuery.bindTo(collector)
-                    connection.query(sqlQuery.sql, normalizeSqlArgs(rawArgs))
+                    connection.query(sqlQuery.sql, normalizeSqlArgs(sqlQuery.args))
                         .map { it.toLibrarySearchCandidate() }
                 }
             }
@@ -43,16 +40,6 @@ class LibrarySearchRepository(
         }.search(query, limit, hidden, policy.revealPrivate))
             .map(LibrarySearchRow::toSearchHit)
     }
-}
-
-private class ArgCollectingProgram(private val args: Array<Any?>) : androidx.sqlite.db.SupportSQLiteProgram {
-    override fun bindNull(index: Int) { args[index - 1] = null }
-    override fun bindLong(index: Int, value: Long) { args[index - 1] = value }
-    override fun bindDouble(index: Int, value: Double) { args[index - 1] = value }
-    override fun bindString(index: Int, value: String) { args[index - 1] = value }
-    override fun bindBlob(index: Int, value: ByteArray) { args[index - 1] = value }
-    override fun clearBindings() { args.fill(null) }
-    override fun close() = Unit
 }
 
 private fun LibrarySearchRow.toSearchHit() = LibrarySearchHit(

@@ -6,6 +6,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +15,37 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class R34vAccountTest {
+    @Test
+    fun `private list server errors preserve cookies and a late rejection cannot expire a new login`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        val plugin = R34vSitePlugin(http, store)
+        val url = "https://rule34video.com/my/favourites/videos/"
+        fun signIn(name: String) {
+            store.replaceCookies(plugin.id, mapOf("PHPSESSID" to "fixture-$name"))
+            store.saveUsername(plugin.id, name)
+        }
+        suspend fun read() = suspendRunCatching {
+            plugin.feedSource.loadFeed(FeedRequest(plugin.id, section = "favorites"))
+        }.exceptionOrNull()
+        signIn("A")
+        val original = plugin.authProvider.currentAuthState()
+        http.onGet(url, 500, """<form id="login_username"></form>""")
+        assertTrue(read() is SiteException.Network)
+        assertEquals(original, plugin.authProvider.currentAuthState())
+        http.onGetDynamic(url) {
+            signIn("B")
+            SiteHttpResponse(401, it.url)
+        }
+        assertTrue(read() is SiteException.Cancelled)
+        assertEquals("B", plugin.authProvider.currentAuthState().username)
+        assertFalse(store.sessionExpired(plugin.id))
+        http.onGet(url, 401)
+        assertTrue(read() is SiteException.AuthRequired)
+        assertTrue(plugin.authProvider.currentAuthState().sessionExpired)
+        assertFalse(store.hasSession(plugin.id))
+    }
+
     @Test
     fun `r34v form auth persists PHPSESSID and logout isolates site`() = runTest {
         val fakeHttp = FakeHttpClientAdapter()

@@ -420,7 +420,7 @@ async fn open_response(client: Client, read: Read) -> Result<Opened, Failure> {
         }
     }
     let redirect = read.follow
-        && matches!(code, 300..=303 | 307 | 308)
+        && super::response::is_redirect(i32::from(code))
         && response.headers().contains_key("location");
     let body = if head || redirect || matches!(code, 100..=199 | 204 | 205 | 304) {
         None

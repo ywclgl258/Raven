@@ -1,0 +1,35 @@
+{
+  "api": 37,
+  "arch": "aarch64",
+  "applicationId": "com.raven.app.shared.corebridge.test",
+  "selfTarget": true,
+  "internetPermission": false,
+  "sha256": "3ba420e7c57254d3cb33e3c9bef8169e198d71706c6156a45ac7c1da63b2497c",
+  "tests": {
+    "AudioQueueTest-all": 1,
+    "NovelQueueTest-reopen": 1,
+    "NovelQueueTest-write": 1,
+    "StandaloneBridgeTest-all": 9
+  },
+  "novelDistinctProcesses": true,
+  "screenBeforeAndAfter": "Awake",
+  "verifiedExistingApks": [
+    "com.raven.app",
+    "com.raven.app.debug",
+    "com.raven.app.debug.test"
+  ],
+  "standaloneRemoved": true,
+  "matchedPlugins": 39,
+  "offlineAudioPage": {
+    "warmup": 5,
+    "samples": 50,
+    "medianMs": 6.406,
+    "p95Ms": 7.985
+  },
+  "collectionSnapshot": {
+    "warmup": 5,
+    "samples": 50,
+    "medianMs": 2.662,
+    "p95Ms": 3.371
+  }
+}

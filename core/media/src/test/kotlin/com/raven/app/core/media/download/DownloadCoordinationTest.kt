@@ -419,10 +419,63 @@ class DownloadCoordinationTest {
 
     @Test
     fun `download policy controller evaluates unmetered and connectivity rules accurately`() {
-        assertTrue(DownloadPolicyController.evaluate(isConnected = true, isMetered = true, unmeteredOnly = false).isAllowed)
-        assertFalse(DownloadPolicyController.evaluate(isConnected = true, isMetered = true, unmeteredOnly = true).isAllowed)
-        assertTrue(DownloadPolicyController.evaluate(isConnected = true, isMetered = false, unmeteredOnly = true).isAllowed)
-        assertFalse(DownloadPolicyController.evaluate(isConnected = false, isMetered = false, unmeteredOnly = false).isAllowed)
+        for (isConnected in listOf(false, true)) {
+            for (isMetered in listOf(false, true)) {
+                for (unmeteredOnly in listOf(false, true)) {
+                    val expected = isConnected && (!unmeteredOnly || !isMetered)
+                    val policy = DownloadPolicyController.evaluate(
+                        isConnected = isConnected,
+                        isMetered = isMetered,
+                        unmeteredOnly = unmeteredOnly,
+                    )
+                    assertEquals(
+                        "isConnected=$isConnected, isMetered=$isMetered, unmeteredOnly=$unmeteredOnly",
+                        expected,
+                        policy.isAllowed,
+                    )
+                    assertEquals(isConnected, policy.isConnected)
+                    assertEquals(isMetered, policy.isMetered)
+                    assertEquals(unmeteredOnly, policy.unmeteredOnly)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `download policy controller stays blocked before start and refreshes after start`() = runTest {
+        val state = MutableStateFlow(androidx.datastore.preferences.core.emptyPreferences())
+        val dataStore = object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+            override val data: Flow<androidx.datastore.preferences.core.Preferences> = state
+            override suspend fun updateData(
+                transform: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences,
+            ): androidx.datastore.preferences.core.Preferences = transform(state.value).also { state.value = it }
+        }
+        val settingsStore = com.raven.app.core.database.datastore.SettingsDataStore(dataStore)
+        val monitor = com.raven.app.core.network.NetworkMonitor(
+            context = null,
+            proxySelector = com.raven.app.core.network.SystemProxySelector(),
+            connectionPool = okhttp3.ConnectionPool(),
+        )
+        val controller = DownloadPolicyController(
+            networkMonitor = monitor,
+            settingsDataStore = settingsStore,
+            applicationScope = backgroundScope,
+            applyVideoRequirements = {},
+            onGalleryPolicyChanged = {},
+        )
+        assertFalse(controller.isNetworkAllowed)
+        controller.start()
+        val initial = controller.awaitInitialPolicy()
+        assertTrue(initial.isAllowed)
+        assertTrue(initial.isConnected)
+        assertFalse(initial.isMetered)
+        assertFalse(initial.unmeteredOnly)
+        assertTrue(controller.isNetworkAllowed)
+        controller.setUnmeteredOnly(true)
+        testScheduler.runCurrent()
+        assertTrue(controller.policy.value.unmeteredOnly)
+        assertTrue(controller.isNetworkAllowed)
+        controller.stop()
     }
 
     // ---- GalleryDownloadEngine end-to-end: selective pages, audit, repair, and RETRY_WAIT ----

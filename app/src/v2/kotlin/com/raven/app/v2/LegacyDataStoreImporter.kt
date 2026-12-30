@@ -4,8 +4,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import com.raven.app.core.database.datastore.SettingsKeys as V1SettingsKeys
 import com.raven.app.shared.bridge.RavenCoreBridge
-import com.raven.app.shared.designsystem.theme.RavenThemeMode
-import com.raven.app.shared.settings.model.SettingsKeys as V2SettingsKeys
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
@@ -17,9 +15,6 @@ internal interface LegacySettingsSink {
     fun markDatastoreV1Migrated()
     fun putString(key: String, value: String)
     fun putBool(key: String, value: Boolean)
-    fun setGlobalIncognito(enabled: Boolean)
-    fun setSiteIncognito(siteId: String, enabled: Boolean)
-    fun setHiddenSites(siteIds: List<String>)
 }
 
 internal fun RavenCoreBridge.asLegacySettingsSink(): LegacySettingsSink = object : LegacySettingsSink {
@@ -27,10 +22,6 @@ internal fun RavenCoreBridge.asLegacySettingsSink(): LegacySettingsSink = object
     override fun markDatastoreV1Migrated() = this@asLegacySettingsSink.markDatastoreV1Migrated()
     override fun putString(key: String, value: String) = this@asLegacySettingsSink.settingPutString(key, value)
     override fun putBool(key: String, value: Boolean) = this@asLegacySettingsSink.settingPutBool(key, value)
-    override fun setGlobalIncognito(enabled: Boolean) = this@asLegacySettingsSink.setGlobalIncognito(enabled)
-    override fun setSiteIncognito(siteId: String, enabled: Boolean) =
-        this@asLegacySettingsSink.setSiteIncognito(siteId, enabled)
-    override fun setHiddenSites(siteIds: List<String>) = this@asLegacySettingsSink.setHiddenSites(siteIds)
 }
 
 /** Diagnostic outcome emitted by [LegacyDataStoreImporter.importIfNeeded]. */
@@ -207,39 +198,33 @@ object LegacyDataStoreImporter {
         sink: LegacySettingsSink,
     ): Pair<Int, Int> {
         (rawMap[V1SettingsKeys.KEY_THEME_MODE] as? String)?.let { raw ->
-            val mapped = RavenThemeMode.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
-            if (mapped != null) sink.putString(V2SettingsKeys.THEME_MODE, mapped.name)
+            val mapped = raw.uppercase().takeIf { it == "DARK" || it == "LIGHT" || it == "SYSTEM" }
+            if (mapped != null) sink.putString(ImportedSettingsKeys.THEME_MODE, mapped)
         }
         (rawMap[V1SettingsKeys.KEY_REDUCE_MOTION] as? Boolean)?.let {
-            sink.putBool(V2SettingsKeys.REDUCE_MOTION, it)
+            sink.putBool(ImportedSettingsKeys.REDUCE_MOTION, it)
         }
         (rawMap[V1SettingsKeys.KEY_REDUCE_TRANSPARENCY] as? Boolean)?.let {
-            sink.putBool(V2SettingsKeys.REDUCE_TRANSPARENCY, it)
+            sink.putBool(ImportedSettingsKeys.REDUCE_TRANSPARENCY, it)
         }
-        val defaultSite = (rawMap[V1SettingsKeys.KEY_STARTUP_DEFAULT_SITE_ID] as? String)
-            ?.takeIf { it.isNotBlank() }
-            ?: (rawMap[V1SettingsKeys.KEY_ACTIVE_SITE_ID] as? String)?.takeIf { it.isNotBlank() }
-        if (defaultSite != null) {
-            sink.putString(V2SettingsKeys.DEFAULT_SITE_ID, defaultSite.trim())
+        (rawMap[V1SettingsKeys.KEY_STARTUP_DEFAULT_SITE_ID] as? String)?.let { startup ->
+            sink.putString(ImportedSettingsKeys.DEFAULT_SITE_ID, startup.trim())
         }
         (rawMap[V1SettingsKeys.KEY_STORAGE_LOCATION] as? String)?.uppercase()?.let { mode ->
             if (mode == "PRIVATE" || mode == "SHARED") {
-                sink.putString(V2SettingsKeys.STORAGE_ROOT_MODE, mode)
+                sink.putString(ImportedSettingsKeys.STORAGE_ROOT_MODE, mode)
             }
         }
         (rawMap[V1SettingsKeys.KEY_INCOGNITO_MODE] as? Boolean)?.let { enabled ->
-            sink.setGlobalIncognito(enabled)
-            sink.putBool(V2SettingsKeys.GLOBAL_INCOGNITO, enabled)
+            sink.putBool(ImportedSettingsKeys.GLOBAL_INCOGNITO, enabled)
         }
         val incognitoSites = sortedStrings(rawMap[V1SettingsKeys.KEY_INCOGNITO_SITE_IDS])
         if (incognitoSites != null) {
-            incognitoSites.forEach { siteId -> sink.setSiteIncognito(siteId, true) }
-            sink.putString(V2SettingsKeys.SITE_INCOGNITO_IDS, Json.encodeToString(incognitoSites))
+            sink.putString(ImportedSettingsKeys.SITE_INCOGNITO_IDS, Json.encodeToString(incognitoSites))
         }
         val hiddenSites = sortedStrings(rawMap[V1SettingsKeys.KEY_HIDDEN_SITE_IDS])
         if (hiddenSites != null) {
-            sink.setHiddenSites(hiddenSites)
-            sink.putString(V2SettingsKeys.HIDDEN_SITE_IDS, Json.encodeToString(hiddenSites))
+            sink.putString(ImportedSettingsKeys.HIDDEN_SITE_IDS, Json.encodeToString(hiddenSites))
         }
         return (incognitoSites?.size ?: 0) to (hiddenSites?.size ?: 0)
     }
@@ -253,4 +238,16 @@ object LegacyDataStoreImporter {
         Json.encodeToString(
             rawSet.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }.sorted(),
         )
+}
+
+/** Persisted keys of the imported database, independent of any UI implementation. */
+internal object ImportedSettingsKeys {
+    const val THEME_MODE = "ui.theme_mode"
+    const val REDUCE_MOTION = "ui.reduce_motion"
+    const val REDUCE_TRANSPARENCY = "ui.reduce_transparency"
+    const val DEFAULT_SITE_ID = "browse.default_site_id"
+    const val GLOBAL_INCOGNITO = "privacy.global_incognito"
+    const val SITE_INCOGNITO_IDS = "privacy.site_incognito_ids"
+    const val HIDDEN_SITE_IDS = "privacy.hidden_site_ids"
+    const val STORAGE_ROOT_MODE = "storage.root_mode"
 }

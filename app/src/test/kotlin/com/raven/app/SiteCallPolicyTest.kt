@@ -10,6 +10,7 @@ import com.raven.app.core.sitespi.CommentCommand
 import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.PublicVideoIndex
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -17,12 +18,14 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.WorkDeclaration
 import java.io.EOFException
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,6 +39,51 @@ class SiteCallPolicyTest {
         "https://api.demo.example/login", site.id, SiteHttpMethod.POST, SiteRequestKind.API,
         body = """{"user":"demo","password":"${input.marker}"}""".encodeToByteArray(), contentType = "application/json",
     )
+
+    @Test fun callBudgetsDependOnLiveOperationsAndTrustedIndexOwnership() {
+        val standalone = site.copy(id = SiteId("standalone"))
+        val index = PublicVideoIndex(site.id, "https://demo.example/index") { error("Unused") }
+        for ((operation, limits) in mapOf(
+            "home" to (24 to 20_000L),
+            "feed" to (24 to 45_000L),
+            "search" to (24 to 45_000L),
+            "video" to (12 to 20_000L),
+            "inspect" to (12 to 20_000L),
+        )) {
+            val standard = SiteCallPolicy(site, operation = operation)
+            assertEquals(limits, standard.requestLimit to standard.timeoutMs)
+            val foreign = SiteCallPolicy(standalone, operation = operation, index = index)
+            assertEquals(12 to 20_000L, foreign.requestLimit to foreign.timeoutMs)
+            val indexed = SiteCallPolicy(site, operation = operation, index = index)
+            assertEquals(limits.first, indexed.requestLimit)
+            assertEquals(if (operation in listOf("feed", "video")) 60_000L else limits.second, indexed.timeoutMs)
+        }
+        assertEquals(45_000L, SiteCallPolicy(site, signedOrigins = true, operation = "feed", index = index).timeoutMs)
+        assertEquals(20_000L, SiteCallPolicy(site, login = input, operation = "video", index = index).timeoutMs)
+    }
+
+    @Test fun cookieScopeAndTimeoutAreConstrainedIndependently() {
+        val live = SiteCallPolicy(site, accountEpoch = 7)
+        val page = SiteHttpRequest("https://demo.example/item", timeoutMs = Long.MAX_VALUE)
+        val allowed = live.authorize(page)
+        assertEquals(RequestSessionScope.SITE, allowed.sessionScope)
+        assertTrue(allowed.allowCookies)
+        assertEquals(40_000L, allowed.timeoutMs)
+        for (isolated in listOf(
+            live.authorize(page.copy(allowCookies = false)),
+            live.authorize(page.copy(sessionScope = RequestSessionScope.ISOLATED)),
+            SiteCallPolicy(site).authorize(page),
+            SiteCallPolicy(site, signedOrigins = true).authorize(page),
+        )) {
+            assertFalse(isolated.allowCookies)
+            assertEquals(RequestSessionScope.ISOLATED, isolated.sessionScope)
+            assertEquals(40_000L, isolated.timeoutMs)
+        }
+        assertEquals(1L, live.authorize(page.copy(timeoutMs = 1L)).timeoutMs)
+        for (millis in listOf(null, -1L, 0L)) assertEquals(null, live.authorize(page.copy(timeoutMs = millis)).timeoutMs)
+        assertEquals(null, SiteCallPolicy(site.copy(id = SiteId("standalone"))).authorize(page).timeoutMs)
+        assertEquals(null, SiteCallPolicy(site, login = input).authorize(request.copy(timeoutMs = 123L)).timeoutMs)
+    }
 
     @Test fun onlyFirstAnonymousVideoPageCanRecoverWithinOriginalBudget() = runTest {
         val policy = SiteCallPolicy(site, operation = "video")
@@ -56,6 +104,8 @@ class SiteCallPolicyTest {
             SiteCallPolicy(site, accountEpoch = 3, operation = "video") to page.copy(sessionScope = RequestSessionScope.SITE),
             SiteCallPolicy(site, operation = "video") to request,
             SiteCallPolicy(site, operation = "video") to page.copy(rangeHeader = "bytes=0-15"),
+            SiteCallPolicy(site, operation = "video") to page.copy(kind = SiteRequestKind.API),
+            SiteCallPolicy(site, operation = "video", handle = "opaque") to page,
         )
         for ((policy, read) in reads) {
             val http = InterruptedClient()
@@ -68,6 +118,30 @@ class SiteCallPolicyTest {
         val error = runCatching { video.execute(offline, video.authorize(page)) }.exceptionOrNull()
         assertTrue(error is SiteException.Network)
         assertEquals(2, offline.requests.size)
+    }
+
+    @Test fun recoveryOnlyRecognizesAnEarlyEofAndPreservesTheOriginalFailure() = runTest {
+        val page = SiteHttpRequest("https://demo.example/item")
+        suspend fun attempt(cause: Throwable, previousRead: Boolean = false): Int {
+            val policy = SiteCallPolicy(site, operation = "video")
+            val read = policy.authorize(page)
+            if (previousRead) policy.execute(InterruptedClient(failures = 0), read)
+            val failure = SiteException.Network("offline", site.id, cause)
+            var calls = 0
+            val http = object : HttpClientAdapter {
+                override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+                    calls++
+                    throw failure
+                }
+            }
+            assertSame(failure, runCatching { policy.execute(http, read) }.exceptionOrNull())
+            return calls
+        }
+        val nested = (1..4).fold<Int, Throwable>(EOFException()) { inner, _ -> IOException(inner) }
+        assertEquals(2, attempt(nested))
+        assertEquals(1, attempt(IOException(nested)))
+        assertEquals(1, attempt(IOException("reset")))
+        assertEquals(1, attempt(EOFException(), previousRead = true))
     }
 
     private class InterruptedClient(private val failures: Int = 1) : HttpClientAdapter {

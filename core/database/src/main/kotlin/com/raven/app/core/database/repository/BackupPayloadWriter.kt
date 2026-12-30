@@ -9,7 +9,7 @@ import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.domain.BackupKeys
 import com.raven.app.core.database.mapper.toEntity
-import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.rustRunner
 import com.raven.app.core.database.read
 import com.raven.app.core.database.write
 import com.raven.app.core.database.writeBatch
@@ -119,7 +119,7 @@ internal class BackupPayloadWriter(
     ) {
         for (chunk in rows.asSequence().chunked(150)) {
             val entities = chunk.map(convert)
-            transactionRunner.nativeRoom?.writeBatch(change, entities.map(arguments)) ?: roomWrite(entities)
+            transactionRunner.rustRunner?.writeBatch(change, entities.map(arguments)) ?: roomWrite(entities)
         }
     }
 }
@@ -144,13 +144,13 @@ internal suspend fun FavoriteDao?.restoreFavorites(
         }
     }
     for (chunk in removed.asSequence().chunked(150)) {
-        transactionRunner.nativeRoom?.writeBatch(Change.DeleteFavorite, chunk.map { arrayOf(it.siteId, it.kind.name, it.targetId) })
+        transactionRunner.rustRunner?.writeBatch(Change.DeleteFavorite, chunk.map { arrayOf(it.siteId, it.kind.name, it.targetId) })
             ?: chunk.forEach { row -> checkNotNull(this).delete(row.siteId, row.kind, row.targetId) }
     }
     suspend fun save(change: Change, items: List<FavoriteItem>) {
         for (chunk in items.asSequence().chunked(150)) {
             val rows = chunk.map { it.toEntity() }
-            transactionRunner.nativeRoom?.writeBatch(change, rows.map { it.arguments() }) ?: checkNotNull(this).upsertAll(rows)
+            transactionRunner.rustRunner?.writeBatch(change, rows.map { it.arguments() }) ?: checkNotNull(this).upsertAll(rows)
         }
     }
     save(Change.SaveFavorite, delta?.edited ?: merged)

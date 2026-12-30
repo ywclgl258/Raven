@@ -34,7 +34,7 @@ class DownloadsTagSnapshotTest {
             val source = DownloadsSources(rows, DownloadNetworkPolicy(), BatchEnqueueProgress(), controls)
             for (group in listOf(null, "X")) {
                 val selected = setOf("tag:a", "tag:b")
-                val expected = source.kotlinProjection(groups, group, index, selected, all)
+                val expected = source.testProjection(groups, group, index, selected, all)
                 assertEquals(8, expected.total)
                 assertEquals(1, expected.pinned)
                 assertEquals(5L, expected.cleanableBytes)
@@ -96,4 +96,44 @@ class DownloadsTagSnapshotTest {
 
         assertEquals(listOf("d1"), state.items.map { it.id })
     }
+}
+
+/** Test-side mirror of native op 707 used to pin Rust projection behavior in snapshots. */
+private fun DownloadsSources.testProjection(
+    groups: List<String>,
+    activeGroup: String?,
+    tags: DownloadTagIndex,
+    selected: Set<String>,
+    allTags: Boolean,
+): DownloadProjection {
+    val scoped = controls.siteFilter?.let { site -> downloads.filter { it.siteId == site } } ?: downloads
+    val candidates = scoped.filter { item ->
+        controls.selectedTab.matches(item.status) &&
+            (controls.kindFilter.kind == null || item.kind == controls.kindFilter.kind) &&
+            (activeGroup == null || item.groupName.trim() == activeGroup) &&
+            (selected.isEmpty() || tags.tagsByItemId[item.id].orEmpty().let { options ->
+                if (allTags) options.mapTo(HashSet()) { it.key }.containsAll(selected)
+                else options.any { it.key in selected }
+            })
+    }
+    val members = if (groups.isEmpty()) emptyMap() else downloads.groupBy { it.groupName.trim() }
+    val summaries = groups.map { name ->
+        val group = members.getValue(name)
+        DownloadGroupSummary(name, group.size, group.count { it.status == DownloadStatus.COMPLETED }, group.sumOf(::downloadBytes))
+    }
+    val completed = scoped.filter { it.status == DownloadStatus.COMPLETED }
+    return DownloadProjection(
+        candidates = candidates,
+        summaries = summaries,
+        total = scoped.size,
+        active = scoped.count { it.status.isActiveTransfer() },
+        paused = scoped.count { it.status == DownloadStatus.PAUSED },
+        completed = completed.size,
+        pinned = completed.count { it.pinnedKeep },
+        attention = scoped.count { it.status.needsAttention() },
+        failed = scoped.count { it.status == DownloadStatus.FAILED },
+        storageError = scoped.any { it.status == DownloadStatus.FAILED && it.errorCategory == DownloadErrorCategory.STORAGE },
+        completedBytes = completed.sumOf(::downloadBytes),
+        cleanableBytes = completed.sumOf { if (it.pinnedKeep) 0L else downloadBytes(it) },
+    )
 }

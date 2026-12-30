@@ -28,14 +28,14 @@ object RustCoreStartupVerifier {
             if (!loadLibrary()) {
                 throw RustCoreStartupException(
                     FailureReason.MISSING_OR_UNLOADABLE_LIBRARY,
-                    "libraven_parsers is missing, has an incompatible ABI, or could not be loaded",
+                    "${System.mapLibraryName(ravenJniLibraryName())} is missing, has an incompatible ABI, or could not be loaded",
                 )
             }
             readContractVersion()
         } catch (error: UnsatisfiedLinkError) {
             throw RustCoreStartupException(
                 FailureReason.ABI_OR_LINK_ERROR,
-                "Failed to link libraven_parsers: incompatible ABI or missing JNI symbol",
+                "Failed to link ${System.mapLibraryName(ravenJniLibraryName())}: incompatible ABI or missing JNI symbol",
                 error,
             )
         }

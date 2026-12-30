@@ -23,7 +23,7 @@ internal class LocalMetadataStore(
         tx.read(Select.AllLocalMetadata, native = { locals(it) }) { checkNotNull(dao).getAll() }
 
     override suspend fun upsert(entity: LocalMediaMetadataEntity) {
-        tx.nativeRoom?.write(
+        tx.rustRunner?.write(
             Change.SaveLocalMetadata, entity.localId, entity.title, entity.author, entity.series, entity.language,
             entity.tags?.let(converters::fromStringList), entity.customCoverPage, entity.updatedAt,
         ) ?: checkNotNull(dao).upsert(entity)

@@ -10,8 +10,10 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +23,59 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class IwaraSitePluginTest {
+
+    @Test
+    fun `invalid login fields never replace a working account`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        val plugin = IwaraSitePlugin(http, store)
+        store.saveBearerToken(plugin.id, "active", "A")
+        val original = plugin.authProvider.currentAuthState()
+        suspend fun login(name: String, password: String) = suspendRunCatching {
+            plugin.authProvider.loginWithCredentials(name, password)
+        }.exceptionOrNull()
+        assertTrue(login(" ", "test") is SiteException.AuthRequired)
+        assertTrue(login("B", "") is SiteException.AuthRequired)
+        assertTrue(http.requests.isEmpty())
+        for (token in listOf("null", "false", "[]", "{}", "42", "\"bad token\"")) {
+            http.onPost("https://apiq.iwara.tv/user/login") {
+                SiteHttpResponse(200, it.url, body = """{"token":$token}""".encodeToByteArray())
+            }
+            assertTrue(login("B", "test") is SiteException.ParseError)
+        }
+        assertTrue(http.requests.all {
+            it.url.endsWith("/user/login") && it.sessionScope == RequestSessionScope.ISOLATED &&
+                !it.followRedirects && it.headers.keys.none { name -> name.equals("Authorization", ignoreCase = true) }
+        })
+        assertEquals(original, plugin.authProvider.currentAuthState())
+        assertEquals("active", store.getBearerToken(plugin.id))
+    }
+
+    @Test
+    fun `subscription errors preserve current identity and discard late failures after switching`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        val plugin = IwaraSitePlugin(http, store)
+        store.saveBearerToken(plugin.id, "first", "A")
+        val original = plugin.authProvider.currentAuthState()
+        val url = "https://apiq.iwara.tv/subscriptions/videos?page=0&limit=20"
+        suspend fun read() = suspendRunCatching {
+            plugin.feedSource.loadFeed(FeedRequest(plugin.id, section = "subscriptions"))
+        }.exceptionOrNull()
+        http.onGet(url, 500, """{"results":[]}""")
+        assertTrue(read() is SiteException.Network)
+        http.onGet(url, body = """{"results":[{"id":null,"title":false}]}""")
+        assertTrue(read() is SiteException.ParseError)
+        assertEquals(original, plugin.authProvider.currentAuthState())
+        http.onGetDynamic(url) {
+            assertEquals(original.epoch, it.authEpoch)
+            store.saveBearerToken(plugin.id, "second", "B")
+            SiteHttpResponse(500, it.url)
+        }
+        assertTrue(read() is SiteException.Cancelled)
+        assertEquals("B", plugin.authProvider.currentAuthState().username)
+        assertFalse(store.sessionExpired(plugin.id))
+    }
 
 
     @Test

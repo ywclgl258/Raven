@@ -210,6 +210,13 @@ class BrowseRefinementTest {
             assertEquals(items.take(2), index.nativeFilter(fields, emptyList()))
             assertEquals(emptyMap<String, List<String>>(), LoadedFeedIndex(emptyList()).nativeChoices())
         }
+        val emptyNamed = first.copy(id = "empty-name", author = AuthorRef("blank", ""))
+        val absentAuthor = first.copy(id = "no-author", author = null)
+        val authorIndex = LoadedFeedIndex(listOf(absentAuthor, emptyNamed))
+        assertEquals(
+            listOf(emptyNamed),
+            authorIndex.filter(LoadedSelection(fields = mapOf("创作者" to ""))),
+        )
     }
 
     @Test

@@ -1,10 +1,14 @@
 //! Pure Rust key derivation and encrypted backup wire format. Passwords, derived
 //! keys and intermediate blocks are wiped with volatile writes before returning.
 pub(crate) mod aes_cbc;
+mod app_lock;
+mod auth_policy;
 pub mod backup_crypto;
 pub(crate) mod backup_import;
+mod cookie_import;
 pub mod jpake;
 pub mod kdf;
+mod lan_address;
 pub mod lan_sync;
 pub mod manifest;
 
@@ -22,6 +26,10 @@ pub(crate) fn zeroize_bytes(buf: &mut [u8]) {
 
 pub fn run(kind: i32, data: &mut [u8]) -> Option<Vec<u8>> {
     let output = match kind {
+        780 => app_lock::run(Reader(data)),
+        781 => lan_address::run(Reader(data)),
+        782 => cookie_import::run(Reader(data)),
+        783 => auth_policy::run(Reader(data)),
         760 => kdf::run(Reader(data)),
         761 => backup_crypto::encrypt(Reader(data)),
         762 => backup_crypto::decrypt(Reader(data)),

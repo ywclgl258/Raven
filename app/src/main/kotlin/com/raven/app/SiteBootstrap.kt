@@ -58,13 +58,16 @@ internal class SiteBootstrap(
     fun offline() = startup.compareAndSet(SiteStartup.FAILED, SiteStartup.OFFLINE)
     suspend fun awaitNavigation() = state.first { !it.pending }
 
-    /** Called once by the application on IO. No UI or background job sees a partial list. */
-    suspend fun start(catalog: SiteCatalogSyncer) {
+    /** The application owns one loader. A failed catalog can be retried without retaining an Activity. */
+    suspend fun start(catalog: () -> SiteCatalogSyncer) {
         while (startup.first { it != SiteStartup.FAILED } == SiteStartup.LOADING) {
-            val result = suspendRunCatching { install() }
-            if (result.isSuccess) {
-                suspendRunCatching { catalog.restore() }
+            val result = suspendRunCatching {
+                val syncer = catalog()
+                install()
+                suspendRunCatching { syncer.restore() }
                     .onFailure { RavenLog.w("SiteBootstrap", "Cannot restore signed catalog", it) }
+            }
+            if (result.isSuccess) {
                 startup.value = SiteStartup.READY
                 return
             }

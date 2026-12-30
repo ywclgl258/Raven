@@ -46,7 +46,7 @@ internal val testWatchLaterSeedCallback = object : RoomDatabase.Callback() {
         }
         db.execSQL(
             seed,
-            arrayOf<Any>(Shelf.WATCH_LATER_ID, RavenDatabase.DEFAULT_WATCH_LATER_NAME, now, now),
+            arrayOf<Any>(Shelf.WATCH_LATER_ID, DEFAULT_WATCH_LATER_NAME, now, now),
         )
     }
 }

@@ -43,7 +43,8 @@ internal class MainBiometricUnlock(
 
     @RequiresApi(Build.VERSION_CODES.P)
     fun triggerBiometricUnlock() {
-        biometricCancelSignal?.cancel()
+        cancel()
+        val revision = appLockCoordinator.biometricRevision() ?: return
         val signal = CancellationSignal()
         biometricCancelSignal = signal
         val activeAlias = launcherAppearance.activeAlias.value
@@ -62,14 +63,16 @@ internal class MainBiometricUnlock(
             activity.mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
-                    if (biometricCancelSignal === signal) biometricCancelSignal = null
-                    appLockCoordinator.onBiometricUnlocked()
+                    if (biometricCancelSignal !== signal || signal.isCanceled) return
+                    biometricCancelSignal = null
+                    appLockCoordinator.onBiometricUnlocked(revision)
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
-                    if (biometricCancelSignal === signal) biometricCancelSignal = null
+                    if (biometricCancelSignal !== signal || signal.isCanceled) return
+                    biometricCancelSignal = null
                     if (BiometricAuthPolicy.shouldReportBiometricError(errorCode)) {
-                        appLockCoordinator.onBiometricError(errString?.toString())
+                        appLockCoordinator.onBiometricError(revision, errString?.toString())
                     }
                 }
             },
@@ -77,7 +80,8 @@ internal class MainBiometricUnlock(
     }
 
     fun cancel() {
-        biometricCancelSignal?.cancel()
+        val signal = biometricCancelSignal
         biometricCancelSignal = null
+        signal?.cancel()
     }
 }

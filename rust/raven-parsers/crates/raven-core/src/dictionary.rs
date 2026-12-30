@@ -7,6 +7,8 @@ use std::{
     sync::LazyLock,
 };
 mod cache;
+#[cfg(feature = "sqlite")]
+pub(crate) use cache::{cached_keys, write_cached_tags};
 mod native_store;
 
 pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {

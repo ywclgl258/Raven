@@ -51,14 +51,16 @@ internal fun List<String>.nativeTagRows(): List<List<TagRef>>? = RustParsers.req
     strings(this@nativeTagRows)
 }) {
     require(int() == size)
-    List(size) { row ->
-        val count = int()
-        require(count >= -1)
-        if (count == -1) RavenTypeConverters.decodeTagRefList(this@nativeTagRows[row])
-        else buildList {
-            repeat(count) {
-                add(TagRef(text(), text(), text(), text(), if (flag()) int() else null))
-            }
+    List(size) { row -> cachedTags { this@nativeTagRows[row] } }
+}
+
+internal inline fun RustParsers.Frame.cachedTags(legacyJson: () -> String): List<TagRef> {
+    val count = int()
+    require(count >= -1)
+    return if (count == -1) RavenTypeConverters.decodeTagRefList(legacyJson())
+    else buildList {
+        repeat(count) {
+            add(TagRef(text(), text(), text(), text(), if (flag()) int() else null))
         }
     }
 }

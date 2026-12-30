@@ -225,6 +225,9 @@ class PlaybackCoreTest {
 
     @Test
     fun `formatPlaybackErrorMessage distinguishes HTTP 429 rate limits and 403 blocks from 401 auth`() {
+        fun formatPlaybackHttpStatusMessage(code: Int) =
+            playbackFailurePlan(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, status = code).message(null)
+
         val msg429 = formatPlaybackHttpStatusMessage(429)
         assertTrue("429 should mention rate limit, got: $msg429", msg429.contains("限流"))
         assertTrue("429 should suggest switching route, got: $msg429", msg429.contains("路线") || msg429.contains("节点"))
@@ -240,9 +243,8 @@ class PlaybackCoreTest {
         val msg404 = formatPlaybackHttpStatusMessage(404)
         assertFalse("404 must not tell user they are logged out, got: $msg404", msg404.contains("登录"))
 
-        val fallbackBadHttp = formatPlaybackErrorMessage(
-            PlaybackException("HTTP error", null, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS),
-        )
+        val error = PlaybackException("HTTP error", null, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+        val fallbackBadHttp = PlayerEngineState().failurePlan(error).message(error)
         assertTrue("Fallback bad HTTP should suggest route switch, got: $fallbackBadHttp", fallbackBadHttp.contains("路线") || fallbackBadHttp.contains("节点"))
         assertFalse("Fallback bad HTTP must not claim logged out, got: $fallbackBadHttp", fallbackBadHttp.contains("登录"))
     }

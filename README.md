@@ -14,9 +14,13 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 
 ---
 
-## Rust 迁移
+## Rust 架构
 
-五个站点模块已接入默认开启的 ARM64 Rust 核心（Debug 与 Release 默认仅打包 `arm64-v8a`；本地 `x86_64` 模拟器按需传入 `"-Praven.rustAbis=x86_64"`）。39 个活跃站点均有解析或路由在 Rust 执行；Rust 已负责公共匿名 HTTPS 流式读取、局域网投屏 TCP 与文件传输、数据库 v1 到 v20 原生建库/升级与读写独占、偏好独立存储、全文检索、订阅合并及部分下载与播放调度。直接运行 `./gradlew :app:assembleDebug` 即构建带同版本地站点基础包与 Rust 核心的开发版（如需回退对照可显式传入 `"-Praven.rustPlugins=false"`）。各模块的迁移范围和 Kotlin 剩余职责见[工程架构](docs/ARCHITECTURE.md)，真机复测见[性能记录](docs/PERFORMANCE.md)。
+Rust 全量迁移已验收。后续主线是[全面切换 Rust 架构](docs/superpowers/plans/2026-12-28-raven-rust-cutover.md)，由 Rust 统一业务执行，Kotlin / Compose 负责界面与交互，Android 保留必要的平台桥接。
+
+Android **Debug 和 Release 共用正式版 Kotlin / Jetpack Compose 界面**。首页、发现、搜索、鸦巢和我的沿用原有导航。Rust 核心通过统一的原生库提供业务逻辑、SQLite 和站点处理能力。
+
+39 个活跃站点均有解析或路由在 Rust 执行。Rust 也负责公共匿名 HTTPS 流式读取、局域网投屏 TCP 与文件传输、数据库 v1 到 v20 原生建库与升级、偏好独立存储、全文检索、订阅合并和部分下载与播放调度。各模块的迁移范围和 Kotlin 剩余职责见[工程架构](docs/ARCHITECTURE.md)，历史真机数据见[性能记录](docs/PERFORMANCE.md)。
 
 ## [v1.2.6 更新说明](https://github.com/ywclgl258/Raven/releases/tag/v1.2.6)
 
@@ -56,7 +60,7 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 | 能力 | 说明 |
 |---|---|
 | **发现与搜索** | 按站点浏览分区与排行榜，支持指定多个来源同时搜索；切站面板按类型筛选、按站名或域名搜索，并可长按置顶常用站点。 |
-| **视频播放器** | 画中画、手势调光/音量/快进、倍速、播放队列、A–B 循环、睡眠定时器、清晰度自动降级，退出后回到上次播放进度。 |
+| **视频播放器** | 画中画、手势调光/音量/快进、倍速、播放队列、A–B 循环、睡眠定时器、同清晰度自动换源和降画质确认，退出后回到上次播放进度。 |
 | **阅读器** | 条漫、从左向右、从右向左、双页四种模式；连载漫画在条漫模式可预载下一话，持续向下阅读。 |
 | **鸦巢与下载** | 收藏、稍后观看与本地内容统一管理；长按作品加入下载队列；支持导入本地视频、图片目录和 CBZ / ZIP 漫画包。 |
 | **加密备份与同步** | 密码加密备份（可校验）、WebDAV 云同步（双向合并）、同一 Wi-Fi 下局域网自动发现设备的端到端加密同步；站点会话由设备端加密会话库单独管理。 |
@@ -66,7 +70,7 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 
 ## 支持的 39 个在线站点（+ 本地库）
 
-从 v1.1.1 起，首次打开应用需联网下载约 3.36 MiB 的站点基础包。APK 固定基础包的 SHA-256，校验通过后缓存在设备上。下载失败可以重试或先打开离线片库。Android 10 及以上还会获取经过双签名验证的独立站点更新包。[发布与维护](deploy/update-server/README.md#11-站点基础包)
+开发版随包提供 39 个活跃站点的 WASM 组件和对应的本地平台站点基础包。从 v1.1.1 起，首次打开正式版需联网下载约 3.36 MiB 的站点基础包。APK 固定基础包的 SHA-256，校验通过后缓存在设备上。下载失败可以重试或先打开离线片库。Android 10 及以上还会获取经过双签名验证的独立站点更新包。[发布与维护](deploy/update-server/README.md#11-站点基础包)
 
 | 类别 | 数量 | 站点列表 |
 |---|---:|---|
@@ -99,41 +103,35 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 
 ## 快速构建（本地开发）
 
+准备 JDK 17、Android SDK 37.1、Build Tools 36.0.0、[版本目录](gradle/libs.versions.toml)指定的 NDK、PowerShell 7 和 Rust 工具链。Windows 还需 MSVC x64 工具链。按[接手指南](docs/ONBOARDING.md)配置 `sdk.dir` 或 `ANDROID_HOME`，在仓库根目录执行以下命令。
+
 ```powershell
-# 首次构建需在根目录创建 local.properties，指定 sdk.dir（已纳入 .gitignore）
+# 首次配置工具链
+rustup target add wasm32-wasip2 aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk --version 4.1.2 --locked
+
+# 构建 Debug APK
 .\gradlew.bat :app:assembleDebug --no-daemon
-
-# 运行全部 JVM 与 Android 单元测试
-.\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test testDebugUnitTest --no-daemon
-
-# 全量 Android Lint 静态检查
-.\gradlew.bat lintDebug --no-daemon
-
-# 已连接设备上的仪器测试
-.\gradlew.bat :app:connectedDebugAndroidTest --no-daemon
-
-# 本地门禁（Quick：文档基线 + 静态红线 + Detekt；Full：含全量单测、Lint 与 Debug APK）
-.\scripts\local-gate.ps1 -Mode Quick
 ```
 
-- JDK 17；SDK 基线 minSdk = 24、targetSdk = 36、compileSdk API 37.1；依赖版本以 [版本目录](gradle/libs.versions.toml) 为准，Gradle 发行版以 [Wrapper 配置](gradle/wrapper/gradle-wrapper.properties) 为准。
-- 首次接手开发者请参阅 [docs/ONBOARDING.md](docs/ONBOARDING.md)。
+默认 Debug 为 `arm64-v8a`、`armeabi-v7a` 和 `x86_64` 打包统一的 Rust 库。只需要 ARM64 时可用 `.\gradlew.bat :app:assembleDebug "-Praven.rustAbis=arm64-v8a"`。Gradle 按需准备原生库、UniFFI 绑定和站点组件。Android 的桥接与构建步骤见[原生核心说明](docs/v2/README.md)。现有 JVM 单测、Android 仪器测试、Lint 和本地门禁命令集中在[接手指南第 3 节](docs/ONBOARDING.md#3-常用命令速查表)。
 
 ---
 
 ## 工程概览
 
-仓库包含 **21 个模块**（settings.gradle.kts）：
+[默认开发构建](settings.gradle.kts)包含 21 个 Android 工程模块和原生桥接模块。
 
 | 分组 | 模块 | 职责 |
 |---|---|---|
-| 应用 | :app | 主入口、3-Activity 壳承载 34 个类型安全的 Compose 导航目的地、资源与清单 |
+| 应用 | :app | Debug 和 Release 使用同一个 Android 入口和正式版 Compose 导航 |
+| 原生桥 | :shared:core-bridge | 构建 Rust 单库、生成 UniFFI 绑定并暂存 WASM 插件，不含界面 |
 | 站点插件 | :sites:video（13 个视频站点插件）/ :sites:comic（12 个漫画站点插件）/ :sites:gallery（11 个写真和图集站点插件）/ :sites:audio（1 个音声站点插件）/ :sites:novel（2 个轻小说站点插件） | 合计 39 个活跃 SitePlugin SPI 实现，由 VPS 分发，跨站公共协议与解析工具复用 :core:site-spi；基础包另带 2 个退役冻结插件（CosersLove、Cospie），只服务历史记录渲染 |
 | 功能模块 | :feature:browse / :feature:library / :feature:player / :feature:reader / :feature:settings / :feature:widget | 发现、鸦巢下载、播放、阅读、设置与 Glance 桌面小组件 |
-| 核心 | :core:model / :core:common / :core:site-spi / :core:security / :core:network / :core:database / :core:designsystem / :core:media | 领域模型、站点 SPI、加密会话库、OkHttp 连接池、Room 35 表（Schema v20）、设计系统令牌、Media3 播放与下载引擎 |
+| 核心 | :core:model / :core:common / :core:site-spi / :core:security / :core:network / :core:database / :core:designsystem / :core:media | 领域模型、站点 SPI、加密会话库、OkHttp 连接池、Rust SQLite（兼容历史 Room 35 表，Schema v20）、设计系统令牌、Media3 播放与下载引擎 |
 | 工具 | :tools:site-canary | 无登录态站点首页、搜索与详情可用性探测 |
 
-核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 3,979 处 JVM `@Test`（739 个文件）与 224 处 `androidTest` `@Test`（80 个文件）。JVM 注解统计涵盖默认 Android 构建各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
+核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`（数据库回读测试）、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 4,060 处 JVM `@Test`（744 个文件）与 250 处 `androidTest` `@Test`（88 个文件）。注解统计范围为原 21 个模块，共享与桌面模块另计。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
 
 ---
 
@@ -145,9 +143,9 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 | [DESIGN_GUIDE.md](DESIGN_GUIDE.md) | 设计手册 v5.0（HarmonyOS 设计语言）：色彩、字阶、圆角、间隔、布局、沉浸光感、动效与红线 |
 | [docs/DESIGN_RESOURCES.md](docs/DESIGN_RESOURCES.md) | 设计资源指南：HarmonyOS 官方资源入口、已引入字体资源与许可、更新流程 |
 | [docs/ONBOARDING.md](docs/ONBOARDING.md) | 新开发者接手与日常开发指南（环境、AGP 9、API 37.1 红线、8 条代码红线） |
-| [HANDOFF.md](HANDOFF.md) | **Rust 迁移交接说明（可直接转发给他人）**：现状、已完成与未完成、第一个小时怎么过、纪律与关键文件地图 |
-| [docs/superpowers/HANDOFF.md](docs/superpowers/HANDOFF.md) | Rust 全量迁移交接记录：P0–P10 逐批次完成情况、证据索引、未完成清单与接手顺序（含「怎么向别人说明」话术） |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 系统架构与工程蓝图：21 模块依赖 DAG、Koin 装配、加密备份与站点协议 |
+| [HANDOFF.md](HANDOFF.md) | 当前架构方向、验证结果和下一批工作 |
+| [docs/superpowers/HANDOFF.md](docs/superpowers/HANDOFF.md) | Rust 迁移历史批次、原计划与证据索引 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 系统架构与工程蓝图，含 Android 主工程 21 模块依赖图、共享模块、Koin 装配、加密备份与站点协议 |
 | [docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md) | 39 站维护与新站接入：组合式 SitePlugin SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
 | [docs/SIGNING.md](docs/SIGNING.md) | 正式版签名、备份、CI 注入与验签实操 |
 | [docs/SITE_CHANNELS.md](docs/SITE_CHANNELS.md) | 39 站频道与能力速查：各原生站点的「本站频道」、目录索引与支持能力对应说明 |

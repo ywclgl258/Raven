@@ -1,6 +1,19 @@
 # Preserve source positions for retracing crash reports with the Release mapping.
 -keepattributes SourceFile,LineNumberTable
 
+# JNA registers UniFFI methods by name and resolves callback methods and native layouts reflectively.
+-keepattributes RuntimeVisibleAnnotations,AnnotationDefault,InnerClasses,EnclosingMethod
+-keep class com.sun.jna.** { *; }
+-keep class uniffi.raven_core.IntegrityCheckingUniffiLib { *; }
+-keep class uniffi.raven_core.UniffiLib { *; }
+-keep class uniffi.raven_core.** extends com.sun.jna.Structure { *; }
+-keep class uniffi.raven_core.** implements com.sun.jna.Callback { *; }
+# JNA's AWT window handles only exist on desktop Java.
+-dontwarn java.awt.Component
+-dontwarn java.awt.Window
+-dontwarn java.awt.GraphicsEnvironment
+-dontwarn java.awt.HeadlessException
+
 # JNI entry points are bound by name.
 -keep class com.raven.app.core.common.WorkerInterpreter { native <methods>; }
 -keep class com.raven.app.core.common.RustParsers {

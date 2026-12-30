@@ -88,12 +88,13 @@ private class ExoPlayerMedia3Backend(
                 .setId(track.id)
                 .setLabel(track.label)
                 .setLanguage(track.language.ifBlank { null })
-                .setMimeType(subtitleMimeType(subUrl))
+                .setMimeType(track.mimeType ?: subtitleMimeType(subUrl))
                 .build()
         }
         val mediaSource = mediaSourceFactory.buildMediaSource(
             uri = request.streamUrl,
             subtitles = subtitleConfigs,
+            forceHls = request.isHls,
         )
         player.setMediaSource(mediaSource)
         player.prepare()

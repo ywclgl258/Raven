@@ -3,7 +3,6 @@ package com.raven.app.feature.library
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.DownloadErrorCategory
 import com.raven.app.core.model.DownloadItem
-import com.raven.app.core.model.DownloadStatus
 
 /** Groups cover the entire library. Counts cover the selected site, even on filtered tabs. */
 internal data class DownloadProjection(
@@ -28,7 +27,6 @@ internal fun DownloadsSources.nativeProjection(
     selected: Set<String>,
     allTags: Boolean,
 ): DownloadProjection? {
-    if (!RustParsers.available) return null
     val positions = groups.withIndex().associate { it.value to it.index }
     return RustParsers.request(707, {
         text(controls.selectedTab.name)
@@ -77,43 +75,4 @@ internal fun DownloadsSources.nativeProjection(
             attention, failed, storageError, completedBytes, cleanableBytes,
         )
     }
-}
-
-internal fun DownloadsSources.kotlinProjection(
-    groups: List<String>,
-    activeGroup: String?,
-    tags: DownloadTagIndex,
-    selected: Set<String>,
-    allTags: Boolean,
-): DownloadProjection {
-    val scoped = controls.siteFilter?.let { site -> downloads.filter { it.siteId == site } } ?: downloads
-    val candidates = scoped.filter { item ->
-        controls.selectedTab.matches(item.status) &&
-            (controls.kindFilter.kind == null || item.kind == controls.kindFilter.kind) &&
-            (activeGroup == null || item.groupName.trim() == activeGroup) &&
-            (selected.isEmpty() || tags.tagsByItemId[item.id].orEmpty().let { options ->
-                if (allTags) options.mapTo(HashSet()) { it.key }.containsAll(selected)
-                else options.any { it.key in selected }
-            })
-    }
-    val members = if (groups.isEmpty()) emptyMap() else downloads.groupBy { it.groupName.trim() }
-    val summaries = groups.map { name ->
-        val group = members.getValue(name)
-        DownloadGroupSummary(name, group.size, group.count { it.status == DownloadStatus.COMPLETED }, group.sumOf(::downloadBytes))
-    }
-    val completed = scoped.filter { it.status == DownloadStatus.COMPLETED }
-    return DownloadProjection(
-        candidates = candidates,
-        summaries = summaries,
-        total = scoped.size,
-        active = scoped.count { it.status.isActiveTransfer() },
-        paused = scoped.count { it.status == DownloadStatus.PAUSED },
-        completed = completed.size,
-        pinned = completed.count { it.pinnedKeep },
-        attention = scoped.count { it.status.needsAttention() },
-        failed = scoped.count { it.status == DownloadStatus.FAILED },
-        storageError = scoped.any { it.status == DownloadStatus.FAILED && it.errorCategory == DownloadErrorCategory.STORAGE },
-        completedBytes = completed.sumOf(::downloadBytes),
-        cleanableBytes = completed.sumOf { if (it.pinnedKeep) 0L else downloadBytes(it) },
-    )
 }

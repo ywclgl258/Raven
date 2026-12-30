@@ -24,7 +24,7 @@ class JavGuruMirrorsTest {
     private val video = "https://files.cloudatacdn.com/fixture/sample"
     private val lu = "https://streamhihi.com/e/sample"
     private val jk = "https://maxstream.org/embed-sample.html"
-    private val vo = "https://allisonargueworker.com/e/sample"
+    private val vo = "https://brittanytotalunder.com/e/sample"
     private val dd = "https://playmogo.com/e/sample"
     private val viMaster = "https://h.s1q2105.com/hls/id/master.m3u8?token=fixture"
     private val luMaster = "https://h.tnmr.org/hls2/media/master.m3u8?t=fixture"

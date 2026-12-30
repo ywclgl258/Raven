@@ -6,7 +6,7 @@ import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.FeedEventDao
 import com.raven.app.core.database.entity.FeedEventEntity
-import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.rustRunner
 import com.raven.app.core.database.read
 import com.raven.app.core.database.write
 import com.raven.app.core.database.writeBatch
@@ -102,7 +102,7 @@ class FeedEventRepository(
             if (buffer.isEmpty()) emptyList() else buffer.toList().also { buffer.clear() }
         }
         if (pending.isNotEmpty()) {
-            val written = transactionRunner.nativeRoom?.writeBatch(
+            val written = transactionRunner.rustRunner?.writeBatch(
                 Change.AppendEvents, pending.map { arrayOf<Any?>(it.siteId, it.mediaId, it.eventType, it.occurredAt) },
             )
             if (written == null) transactionRunner { checkNotNull(dao).insertAll(pending) }

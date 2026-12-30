@@ -1,0 +1,39 @@
+{
+  "pids": [
+    22367,
+    22549
+  ],
+  "counts": [
+    1,
+    1,
+    8,
+    1
+  ],
+  "apk": "1891a4b4e893f11a86ddffdb9d871606b23de6f89dc0628e207d9aa519f1d322",
+  "api": 37,
+  "abi": "arm64-v8a",
+  "model": "25079RPDCC",
+  "build": "20261229-file-dispatch",
+  "existingApksUnchanged": 3,
+  "screenBeforeAfter": "Awake",
+  "testPackageRemoved": true,
+  "browse": {
+    "samples": 50,
+    "p50Ms": 6.808,
+    "p95Ms": 9.828,
+    "maxMs": 10.139
+  },
+  "collection": {
+    "samples": 50,
+    "p50Ms": 2.384,
+    "p95Ms": 2.672,
+    "maxMs": 2.723
+  },
+  "subsequentBuild": {
+    "apk": "35867777ddee578f5b82a0b1308a09c711eb1b83252513b601badf72396f9cd9",
+    "status": "INSTALL_FAILED_USER_RESTRICTED",
+    "testsRun": 0,
+    "existingApksUnchanged": 3,
+    "screenBeforeAfter": "Awake"
+  }
+}

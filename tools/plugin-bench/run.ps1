@@ -8,13 +8,13 @@ function Invoke-BenchAdb {
 }
 
 $apk = "$PSScriptRoot/../../app/build/outputs/apk/debug/app-debug.apk"
-$so = "$PSScriptRoot/build/libraven_parsers.so"
+$so = "$PSScriptRoot/build/libraven_core.so"
 $base = "$PSScriptRoot/build/debug-base.dex"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead($apk)
 try {
-    $entry = $zip.GetEntry('lib/arm64-v8a/libraven_parsers.so')
-    if (!$entry) { throw 'Rebuild the Debug APK with -Praven.rustPlugins=true' }
+    $entry = $zip.GetEntry('lib/arm64-v8a/libraven_core.so')
+    if (!$entry) { throw 'Rebuild the ARM64 Debug APK with libraven_core.so' }
     [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $so, $true)
     $dex = $zip.GetEntry('assets/rust-sites/classes.dex')
     $pin = $zip.GetEntry('assets/rust-sites/sha256.txt')
@@ -38,8 +38,8 @@ try {
     Invoke-BenchAdb shell chmod 400 "$dir/bench.jar"
     $launch = "CLASSPATH=$dir/bench.jar app_process -Djava.library.path=$dir /system/bin bench.ParserBench"
     if ((Invoke-BenchAdb shell "$launch fallback") -notcontains 'fallback-ok') { throw 'Fallback check failed' }
-    Invoke-BenchAdb push $so "$dir/libraven_parsers.so" | Out-Null
-    Invoke-BenchAdb shell chmod 400 "$dir/libraven_parsers.so"
+    Invoke-BenchAdb push $so "$dir/libraven_core.so" | Out-Null
+    Invoke-BenchAdb shell chmod 400 "$dir/libraven_core.so"
     Invoke-BenchAdb push $apk "$dir/host.apk" | Out-Null
     Invoke-BenchAdb push $base "$dir/base.dex" | Out-Null
     Invoke-BenchAdb shell chmod 400 "$dir/host.apk" "$dir/base.dex"
@@ -84,6 +84,6 @@ try {
     }
     $summary | ConvertTo-Csv | Set-Content -Encoding ascii -LiteralPath ([IO.Path]::ChangeExtension($Jar, 'summary.csv'))
 } finally {
-    Invoke-BenchAdb shell rm -f "$dir/bench.jar" "$dir/libraven_parsers.so" "$dir/host.apk" "$dir/base.dex"
+    Invoke-BenchAdb shell rm -f "$dir/bench.jar" "$dir/libraven_core.so" "$dir/host.apk" "$dir/base.dex"
     Invoke-BenchAdb shell rmdir $dir
 }

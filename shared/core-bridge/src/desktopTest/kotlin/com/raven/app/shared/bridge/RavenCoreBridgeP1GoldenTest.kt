@@ -15,15 +15,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeout
 
 class RavenCoreBridgeP1GoldenTest {
     @Test
@@ -88,10 +81,12 @@ class RavenCoreBridgeP1GoldenTest {
     }
 
     @Test
-    fun db_invalidation_fts4_cjk_incognito_and_settings_roundtrip() = runTest {
+    fun db_invalidation_fts4_cjk_incognito_and_settings_roundtrip() = runBlocking {
         val dbFile = Files.createTempFile("raven_p1_db_", ".db")
         try {
+            verifyLibraryRoundTrip { RavenCoreBridge.open(dbFile.toString()) }
             RavenCoreBridge.open(dbFile.toString()).use { bridge ->
+                bridge.setGlobalIncognito(false)
                 assertEquals(21, bridge.healthCheck().dbUserVersion)
                 assertFalse(bridge.isDatastoreV1Migrated())
                 bridge.markDatastoreV1Migrated()
@@ -101,37 +96,6 @@ class RavenCoreBridgeP1GoldenTest {
                 assertEquals("hanime1", bridge.settingGetString("active_site_id"))
                 bridge.settingPutBool("stream_cache_enabled", false)
                 assertEquals(false, bridge.settingGetBool("stream_cache_enabled"))
-
-                val eventDeferred = CompletableDeferred<DbInvalidationEventModel>()
-                val collector = CoroutineScope(Dispatchers.Default).launch {
-                    val event = bridge.dbInvalidations.first { it.tables.contains("favorites") }
-                    eventDeferred.complete(event)
-                }
-                // Wait briefly using real time (not virtual test clock) for SharedFlow subscription.
-                runBlocking {
-                    withTimeout(3_000) {
-                        while (eventDeferred.isActive) {
-                            bridge.upsertFavorite(
-                                FavoriteRecordModel(
-                                    siteId = "ehentai",
-                                    kind = "COMIC",
-                                    targetId = "g-42",
-                                    title = "渡鸦星空幻想曲",
-                                    url = "https://example.test/g/42",
-                                    addedAt = 1_700_000_000L,
-                                ),
-                            )
-                            delay(25)
-                        }
-                    }
-                }
-                val event = withTimeout(3_000) { eventDeferred.await() }
-                collector.cancel()
-                assertTrue(event.tables.contains("favorites"))
-
-                val hits = bridge.searchLibrary("星空", 10)
-                assertEquals(1, hits.size)
-                assertEquals("g-42", hits.first().targetId)
 
                 bridge.setSiteIncognito("hanime1", true)
                 assertTrue(bridge.isIncognito("hanime1"))

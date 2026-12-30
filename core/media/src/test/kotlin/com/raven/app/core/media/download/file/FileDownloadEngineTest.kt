@@ -52,6 +52,160 @@ class FileDownloadEngineTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    @Test
+    fun nativeFileTransitionsPreserveConcurrentEditsAndRejectStaleSnapshots() = runBlocking {
+        RustParsers.loadOrThrow()
+        NativeSqliteConnection.openInMemory().use { db ->
+            db.bootstrapSchema()
+            val rows = DownloadStateRepository(transactionRunner = RustConnectionTransactionRunner(db))
+            val original = DownloadItem(
+                "task", SiteId.LINOVELIB, "volume", "", "Novel",
+                kind = DownloadKind.NOVEL, status = DownloadStatus.RETRY_WAIT, createdAt = 10L, updatedAt = 20L,
+                retryAtEpochMs = 500L, storageLocation = StorageLocation.PRIVATE, localPath = "old",
+                completedUnits = 3, totalUnits = 4, downloadedBytes = 123L, errorMessage = "later",
+            )
+            for (changed in listOf(
+                original.copy(createdAt = 11L),
+                original.copy(status = DownloadStatus.PAUSED),
+                original.copy(status = DownloadStatus.COMPLETED),
+                original.copy(kind = DownloadKind.AUDIO),
+                original.copy(storageLocation = StorageLocation.SHARED),
+                original.copy(retryAtEpochMs = 501L),
+                original.copy(retryAtEpochMs = null),
+                null,
+            )) {
+                if (changed == null) rows.delete(original.id) else rows.upsert(changed)
+                val before = rows.getById(original.id)
+                assertFalse(rows.transitionFile(original, status = DownloadStatus.FAILED, message = "old"))
+                assertFalse(rows.transitionFile(original, StorageLocation.SHARED, DownloadStatus.QUEUED))
+                assertEquals(before, rows.getById(original.id))
+            }
+            rows.upsert(original)
+            rows.updateGroupName(original.id, "books")
+            rows.setPinnedKeep(original.id, true)
+            assertTrue(rows.transitionFile(original, StorageLocation.SHARED))
+            val moved = checkNotNull(rows.getById(original.id))
+            assertEquals(StorageLocation.SHARED, moved.storageLocation)
+            assertEquals(null, moved.localPath)
+            assertEquals(500L, moved.retryAtEpochMs)
+            assertEquals("later", moved.errorMessage)
+            assertEquals(3, moved.completedUnits)
+            assertEquals(123L, moved.downloadedBytes)
+            assertEquals("books", moved.groupName)
+            assertTrue(moved.pinnedKeep)
+            assertTrue(rows.transitionFile(moved, status = DownloadStatus.PAUSED))
+            val paused = checkNotNull(rows.getById(original.id))
+            assertEquals(DownloadStatus.PAUSED, paused.status)
+            assertEquals(null, paused.retryAtEpochMs)
+            assertEquals(null, paused.errorMessage)
+            assertTrue(rows.transitionFile(paused, StorageLocation.SHARED, DownloadStatus.QUEUED))
+            assertEquals(DownloadStatus.QUEUED, rows.getById(original.id)?.status)
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun replacementDuringTransferDoesNotReceiveProgressCompletionOrNotification() = runTest {
+        val dao = FakeDao()
+        val repo = DownloadStateRepository(dao)
+        val id = "${SiteId.ASMR100.value}:new"
+        val completed = mutableListOf<DownloadItem>()
+        var replacement: DownloadItem? = null
+        val source = object : FileDownloadSource {
+            override fun supports(kind: DownloadKind) = kind == DownloadKind.AUDIO
+            override suspend fun fetch(siteId: SiteId, unit: FileUnit, target: File): Boolean {
+                val current = checkNotNull(repo.getById(id))
+                replacement = repo.upsert(current.copy(createdAt = current.createdAt + 1, title = "replacement"))
+                target.writeText("old")
+                return true
+            }
+        }
+        val engine = FileDownloadEngine(
+            storage(), repo, this, listOf(source), onCompleted = { completed.add(it) },
+            dispatchers = CustomAppDispatchers(StandardTestDispatcher(testScheduler)),
+        )
+        val item = engine.enqueue(
+            FileDownloadSpec(SiteId.ASMR100, "new", DownloadKind.AUDIO, "old", units = listOf(FileUnit("1", "a.mp3"))),
+        )
+        assertEquals(id, item.id)
+        testScheduler.advanceUntilIdle()
+        assertEquals(checkNotNull(replacement), repo.getById(id))
+        assertTrue(completed.isEmpty())
+    }
+
+    @Test
+    fun enqueueTwiceInOneClockTickCannotReviveTheOldNativeRun() = runBlocking {
+        RustParsers.loadOrThrow()
+        NativeSqliteConnection.openInMemory().use { db ->
+            db.bootstrapSchema()
+            val repository = DownloadStateRepository(transactionRunner = RustConnectionTransactionRunner(db))
+            val engine = FileDownloadEngine(
+                storage(), repository, this, listOf(RecordingSource(DownloadKind.AUDIO)),
+                clockMs = { 10_000L }, networkAllowed = { false },
+            )
+            val spec = FileDownloadSpec(
+                SiteId.ASMR100, "same-tick", DownloadKind.AUDIO, "old", units = listOf(FileUnit("1", "a.mp3")),
+            )
+            val first = engine.enqueue(spec)
+            val second = engine.enqueue(spec.copy(title = "new"))
+            assertFalse(repository.updateFileRun(first, DownloadStatus.FAILED))
+            assertTrue(second.createdAt > first.createdAt)
+            assertEquals(second, repository.getById(first.id))
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun delayedInlineRetryCannotFetchForAReplacedDownloadingRow() = runTest {
+        val dao = FakeDao()
+        var attempts = 0
+        val source = object : FileDownloadSource {
+            override fun supports(kind: DownloadKind) = kind == DownloadKind.AUDIO
+            override suspend fun fetch(siteId: SiteId, unit: FileUnit, target: File): Boolean {
+                if (++attempts == 1) throw SiteException.Network("retry")
+                target.writeText("stale")
+                return true
+            }
+        }
+        val engine = FileDownloadEngine(
+            storage(), DownloadStateRepository(dao), this, listOf(source),
+            dispatchers = CustomAppDispatchers(StandardTestDispatcher(testScheduler)),
+            clockMs = { 10_000L + testScheduler.currentTime },
+        )
+        val first = engine.enqueue(
+            FileDownloadSpec(SiteId.ASMR100, "retry", DownloadKind.AUDIO, "old", units = listOf(FileUnit("1", "a.mp3"))),
+        )
+        testScheduler.runCurrent()
+        assertEquals(1, attempts)
+        val replacement = dao.rows.getValue(first.id).copy(createdAt = 20_000L, title = "new")
+        dao.upsert(replacement)
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, attempts)
+        assertEquals(replacement, dao.rows[first.id])
+    }
+
+    @Test
+    fun damagedManifestCannotMarkTheReplacementAsFailed() = runBlocking {
+        val dao = FakeDao()
+        val repo = DownloadStateRepository(dao)
+        val storage = storage()
+        val engine = FileDownloadEngine(
+            storage, repo, this, listOf(RecordingSource(DownloadKind.AUDIO)), networkAllowed = { false },
+        )
+        val first = engine.enqueue(
+            FileDownloadSpec(SiteId.ASMR100, "replace", DownloadKind.AUDIO, "old", units = listOf(FileUnit("1", "a.mp3"))),
+        )
+        engine.pause(first.id)
+        val folder = engine.folderFor(first.siteId, first.mediaId, first.kind, storage.layout())
+        assertTrue(File(folder, OFFLINE_FILE_MANIFEST_NAME).delete())
+        val replacement = dao.rows.getValue(first.id).copy(
+            createdAt = first.createdAt + 1, title = "new", status = DownloadStatus.QUEUED,
+        )
+        dao.replaceAfterRead = replacement
+        assertFalse(engine.resume(first.id))
+        assertEquals(replacement, dao.rows[first.id])
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun waitingWritersRespectPriorityPauseAndReleasedBackoffPermits() = runTest {
@@ -750,7 +904,16 @@ class FileDownloadEngineTest {
         override fun observeCompletedCount(): Flow<Int> =
             items.map { map -> map.values.count { it.status == DownloadStatus.COMPLETED } }
 
-        override suspend fun getById(id: String): DownloadItemEntity? = items.value[id]
+        var replaceAfterRead: DownloadItemEntity? = null
+
+        override suspend fun getById(id: String): DownloadItemEntity? {
+            val row = items.value[id]
+            replaceAfterRead?.takeIf { it.id == id }?.let {
+                replaceAfterRead = null
+                upsert(it)
+            }
+            return row
+        }
         override suspend fun getByMedia(siteId: String, mediaId: String): List<DownloadItemEntity> =
             items.value.values.filter { it.siteId == siteId && it.mediaId == mediaId }
         override suspend fun getAll(): List<DownloadItemEntity> = items.value.values.toList()

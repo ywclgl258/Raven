@@ -180,8 +180,10 @@ internal class IwaraFeedSource(
         }
         val result = try {
             api.fetchFeed(url, authEpoch = epoch)
-        } catch (e: SiteException.AuthRequired) {
-            session.reject(epoch)
+        } catch (error: SiteException) {
+            session.ensureEpoch(epoch)
+            if (error is SiteException.AuthRequired) session.reject(epoch)
+            throw error
         }
         session.ensureEpoch(epoch)
         if (result.first) throw SiteException.ParseError("无法使用缓存的账号列表", SiteId.IWARA)

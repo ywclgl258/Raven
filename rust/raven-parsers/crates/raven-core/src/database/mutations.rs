@@ -481,6 +481,17 @@ fn mutation(kind: i32, columns: i32) -> Option<Mutation> {
         703 => sql("UPDATE download_items SET status=?2,error_category=?3,error_message=?4,
             retry_at_epoch_ms=?5,updated_at=?6 WHERE id=?1 AND kind=?7 AND created_at=?8
             AND kind IN ('AUDIO','NOVEL') AND status IN ('QUEUED','DOWNLOADING','RETRY_WAIT')",8),
+        704 => sql("UPDATE download_items SET
+            storage_location=COALESCE(?7,storage_location),
+            local_path=CASE WHEN ?7 IS NOT NULL AND ?7<>storage_location THEN NULL ELSE local_path END,
+            status=COALESCE(?8,status),
+            error_category=CASE WHEN ?8 IS NULL THEN error_category END,
+            error_message=CASE WHEN ?8 IS NULL THEN error_message ELSE ?9 END,
+            retry_at_epoch_ms=CASE WHEN ?8 IS NULL THEN retry_at_epoch_ms END,
+            updated_at=?10
+            WHERE id=?1 AND kind=?2 AND created_at=?3 AND storage_location=?4 AND status=?5
+            AND retry_at_epoch_ms IS ?6 AND kind IN ('AUDIO','NOVEL')
+            AND status IN ('QUEUED','DOWNLOADING','RETRY_WAIT','FAILED','PAUSED')",10),
         _ => return None,
     };
     let expected = match &op {
@@ -645,7 +656,7 @@ mod tests {
     use super::*;
     #[test]
     fn arity_and_identifiers_fail_before_writes() {
-        for id in (510..=524).chain(550..=703) {
+        for id in (510..=524).chain(550..=704) {
             let count = (0..=27).filter(|&n| mutation(id, n).is_some()).count();
             let expected = match id {
                 599 => 23,

@@ -7,21 +7,21 @@ android {
     namespace = "com.raven.app.core.media"
 
     sourceSets {
-        if (findProject(":shared:core-bridge") != null) {
-            named("debug") { kotlin.directories.add("src/v2/kotlin") }
-            named("testDebug") { kotlin.directories.add("src/v2Test/kotlin") }
-        }
+        named("main") { kotlin.directories.add("src/v2/kotlin") }
+        named("testDebug") { kotlin.directories.add("src/v2Test/kotlin") }
         if (providers.gradleProperty("raven.rustPlugins").orNull?.toBooleanStrict() ?: true) {
             getByName("androidTest").jniLibs.directories.add(
-                rootProject.layout.projectDirectory.dir("app/build/generated/rust/jniLibs").asFile.absolutePath,
+                rootProject.layout.projectDirectory.dir("shared/core-bridge/build/native/androidCore/jniLibs").asFile.absolutePath,
             )
         }
     }
 }
 
 if (providers.gradleProperty("raven.rustPlugins").orNull?.toBooleanStrict() ?: true) {
-    tasks.matching { it.name == "mergeDebugAndroidTestJniLibFolders" }.configureEach {
-        dependsOn(":app:buildRustPlugins")
+    tasks.matching {
+        it.name == "mergeDebugAndroidTestJniLibFolders" || it.name == "mergeDebugAndroidTestNativeLibs"
+    }.configureEach {
+        dependsOn(":shared:core-bridge:buildRavenAndroidCore")
     }
 }
 

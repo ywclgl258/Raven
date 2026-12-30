@@ -238,21 +238,15 @@ $findings = @(foreach ($file in $files) {
         foreach ($match in [regex]::Matches($file.Code, '\bandroidx\s*\.\s*compose\s*\.\s*material\s*\.\s*icons\b')) {
             Write-Finding $file 'material-icons-forbidden' $match.Index
         }
-        if ($file.Module -eq ':shared:designsystem') {
-            if ($file.Path -notmatch '/theme/') {
-                Find-Calls $file 'hardcoded-color' 'Color' '\s*(?:color\s*=\s*)?0[xX][0-9a-fA-F]'
-            }
-        } else {
-            Find-Calls $file 'hardcoded-color' 'Color' '\s*(?:color\s*=\s*)?0[xX][0-9a-fA-F]'
-            Find-Calls $file 'bare-alert-dialog' 'AlertDialog'
-            Find-Calls $file 'bare-m3-button' 'Button|OutlinedButton|TextButton'
-            Find-Calls $file 'bare-m3-textfield' 'OutlinedTextField|TextField'
-            foreach ($match in [regex]::Matches($file.Code, '\b(?:RavenColors|RavenLightColors)\s*\.')) {
-                Write-Finding $file 'static-raven-colors' $match.Index
-            }
-            foreach ($match in [regex]::Matches($file.Code, '\bSurface\s*\([^)]*\bcolor\s*=\s*[^,)]*\bbrand\b')) {
-                Write-Finding $file 'brand-surface-background' $match.Index
-            }
+        Find-Calls $file 'hardcoded-color' 'Color' '\s*(?:color\s*=\s*)?0[xX][0-9a-fA-F]'
+        Find-Calls $file 'bare-alert-dialog' 'AlertDialog'
+        Find-Calls $file 'bare-m3-button' 'Button|OutlinedButton|TextButton'
+        Find-Calls $file 'bare-m3-textfield' 'OutlinedTextField|TextField'
+        foreach ($match in [regex]::Matches($file.Code, '\b(?:RavenColors|RavenLightColors)\s*\.')) {
+            Write-Finding $file 'static-raven-colors' $match.Index
+        }
+        foreach ($match in [regex]::Matches($file.Code, '\bSurface\s*\([^)]*\bcolor\s*=\s*[^,)]*\bbrand\b')) {
+            Write-Finding $file 'brand-surface-background' $match.Index
         }
     }
     foreach ($hit in (Find-SilentCatchBlocks $file)) {

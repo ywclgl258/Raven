@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import androidx.media3.common.Player
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.repository.HistoryRepository
@@ -14,7 +15,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 
 /**
  * Watch-progress ownership extracted from [PlayerViewModel]: resume-position policy, completion
@@ -140,32 +140,32 @@ internal class PlayerProgressPolicy(
         val completed = engine.isEnded
         val effectivePos = if (completed && durationMs > 0L) durationMs else rawPos
 
-        if (!completed && effectivePos <= 0L) {
-            if (!force) return null
-            val key = target.compositeKey
-            val userSeeked = userSeekedMediaKey == key
-            val reachedReady = engine.playbackState == Player.STATE_READY ||
-                engine.isVideoFrameReady ||
-                engine.isPlaying ||
-                readyMediaKey == key
-            // P0-13: Never overwrite an existing resume point with 0ms before playback actually
-            // reaches STATE_READY / renders a frame or the user explicitly scrubbed to 0ms.
-            if (!reachedReady && !userSeeked) return null
-            val resumedFromMs = local.ui.resumedFromMs
-            if (resumedFromMs != null && resumedFromMs > 0L && !userSeeked &&
-                !engine.isVideoFrameReady && !engine.isPlaying
-            ) {
-                return null
-            }
-        }
-        if (!force &&
-            !completed &&
-            lastSavedCompositeKey == target.compositeKey &&
-            lastSavedCompleted == completed &&
-            abs(effectivePos - lastSavedPositionMs) < PlayerViewModel.PROGRESS_SAVE_DELTA_MS
-        ) {
-            return null
-        }
+        val key = target.compositeKey
+        val userSeeked = userSeekedMediaKey == key
+        val reachedReady = engine.playbackState == Player.STATE_READY ||
+            engine.isVideoFrameReady ||
+            engine.isPlaying ||
+            readyMediaKey == key
+        val resumedFromMs = local.ui.resumedFromMs
+        val shouldSave = checkNotNull(
+            RustParsers.request(731, {
+                text("PROGRESS_SHOULD_SAVE")
+                flag(force)
+                flag(completed)
+                long(effectivePos)
+                flag(reachedReady)
+                flag(userSeeked)
+                flag(resumedFromMs != null)
+                long(resumedFromMs ?: 0L)
+                flag(engine.isVideoFrameReady)
+                flag(engine.isPlaying)
+                flag(lastSavedCompositeKey == key)
+                flag(lastSavedCompleted)
+                long(lastSavedPositionMs)
+                long(PlayerViewModel.PROGRESS_SAVE_DELTA_MS)
+            }) { flag() },
+        ) { "Rust player progress save policy (op 731) unavailable" }
+        if (!shouldSave) return null
 
         val title = detail?.item?.title?.takeIf { it.isNotBlank() }
             ?: target.title.ifBlank { target.mediaId }

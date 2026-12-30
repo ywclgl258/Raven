@@ -15,7 +15,7 @@ value class SiteId(val value: String) {
         require(value.isNotBlank()) { "SiteId must not be blank" }
     }
 
-    val isLive: Boolean get() = this in LIVE_SET
+    val isLive: Boolean get() = this in SiteManifest.liveSet
     val isLocal: Boolean get() = this == LOCAL
     val isGlobal: Boolean get() = this == GLOBAL
     val isRetired: Boolean get() = this in RETIRED_HOSTS
@@ -138,21 +138,19 @@ value class SiteId(val value: String) {
         val AV_SITES: Set<SiteId> = setOf(MISSAV, HOHOJ, JAVMENU, JAV_GURU)
         val ANIME_SITES: Set<SiteId> = setOf(HUAZIDM, MXFUNS)
 
-        // Derived from SiteManifest: add or remove a site there, never in this file.
-        val VIDEO_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.VIDEO)
-        val COMIC_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.COMIC)
-        val SERIAL_COMIC_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.SERIAL_COMIC)
-        val PHOTO_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.PHOTO)
-        val AUDIO_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.AUDIO)
-        val NOVEL_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.NOVEL)
+        // The manifest uses these IDs during initialization. Eager reads here would re-enter it.
+        val VIDEO_SITES: List<SiteId> get() = SiteManifest.ids(SiteGroup.VIDEO)
+        val COMIC_SITES: List<SiteId> get() = SiteManifest.ids(SiteGroup.COMIC)
+        val SERIAL_COMIC_SITES: List<SiteId> get() = SiteManifest.ids(SiteGroup.SERIAL_COMIC)
+        val PHOTO_SITES: List<SiteId> get() = SiteManifest.ids(SiteGroup.PHOTO)
+        val AUDIO_SITES: List<SiteId> get() = SiteManifest.ids(SiteGroup.AUDIO)
+        val NOVEL_SITES: List<SiteId> get() = SiteManifest.ids(SiteGroup.NOVEL)
 
         /** All live network sites in switcher display order. */
-        val ALL_LIVE: List<SiteId> = VIDEO_SITES + COMIC_SITES + SERIAL_COMIC_SITES + PHOTO_SITES + AUDIO_SITES + NOVEL_SITES
-
-        private val LIVE_SET: Set<SiteId> = ALL_LIVE.toSet()
+        val ALL_LIVE: List<SiteId> get() = SiteManifest.liveIds
 
         /** All sources that may appear in personal library records. */
-        val LIBRARY_SOURCES: List<SiteId> = ALL_LIVE + LOCAL
+        val LIBRARY_SOURCES: List<SiteId> get() = SiteManifest.librarySources
 
         val RETIRED_HOSTS: Map<SiteId, String> = mapOf(
             RETIRED_KBJ to "kbj.im",

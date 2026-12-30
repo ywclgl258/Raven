@@ -93,20 +93,12 @@ class AppLockSessionCoordinator(
     fun onSettingsLoaded(settings: AppSettings) {
         latestSettings = settings
         val hasPin = privacyLockStore.hasPin()
-        val enabled = hasPin && settings.permitsPinLock()
-        val recovery = enabled && !settings.appLockEnabled
         val attempts = if (hasPin && !_state.value.lockInitialized) {
             privacyLockStore.attemptState(wallClockMs())
         } else null
         val now = elapsedRealtimeMs()
         _state.update { current ->
-            val enteringRecovery = recovery && !current.requiresPrimaryUnlock
-            val next = current.copy(
-                lockInitialized = true,
-                isLocked = enabled && (!current.lockInitialized || current.isLocked || enteringRecovery),
-                isDecoySession = enabled && !recovery && current.isDecoySession,
-                requiresPrimaryUnlock = recovery,
-            )
+            val next = AppLockPolicy.load(current, settings, hasPin)
             current.withRevision(when {
                 !hasPin -> next.withAttempts(PinAttemptState(), now)
                 attempts != null -> next.withAttempts(attempts, now)
@@ -118,8 +110,7 @@ class AppLockSessionCoordinator(
     /** Delay before the app re-locks in the background, or null when no PIN lock is active. */
     fun backgroundLockTimeoutMillis(): Long? {
         val settings = latestSettings ?: return null
-        if (!settings.permitsPinLock() || !privacyLockStore.hasPin()) return null
-        return settings.appLockTimeoutSeconds.coerceAtLeast(0) * 1_000L
+        return AppLockPolicy.delayMillis(settings, privacyLockStore.hasPin())
     }
 
     fun onAppForegrounded(nowElapsedMs: Long = elapsedRealtimeMs()) {
@@ -131,8 +122,6 @@ class AppLockSessionCoordinator(
             _state.update { it.withRevision(it.copy(isLocked = true)) }
         }
     }
-
-    private fun AppSettings.permitsPinLock(): Boolean = appLockEnabled || !appLockExplicitlyDisabled
 
     fun onAppBackgrounded(nowElapsedMs: Long = elapsedRealtimeMs()) {
         lastBackgroundElapsedMs = nowElapsedMs
@@ -201,9 +190,13 @@ class AppLockSessionCoordinator(
         _state.update { it.withAttempts(attempts, now) }
     }
 
-    fun onBiometricUnlocked() {
+    fun biometricRevision(): Long? = _state.value.let { current ->
+        current.sessionRevision.takeIf { AppLockPolicy.acceptsBiometric(current, it) }
+    }
+
+    fun onBiometricUnlocked(revision: Long) {
         _state.update { current ->
-            if (current.lockInitialized && current.isLocked) {
+            if (AppLockPolicy.acceptsBiometric(current, revision)) {
                 current.withRevision(current.copy(isLocked = false, errorMessage = null, isDecoySession = false))
             } else current
         }
@@ -217,9 +210,11 @@ class AppLockSessionCoordinator(
         }
     }
 
-    fun onBiometricError(message: String?) {
+    fun onBiometricError(revision: Long, message: String?) {
         val clean = message?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        _state.update { it.copy(errorMessage = clean) }
+        _state.update { current ->
+            if (AppLockPolicy.acceptsBiometric(current, revision)) current.copy(errorMessage = clean) else current
+        }
     }
 
     internal fun lockoutSecondsRemaining(): Long =

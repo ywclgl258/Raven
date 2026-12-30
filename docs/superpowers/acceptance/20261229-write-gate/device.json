@@ -1,0 +1,112 @@
+{
+  "android": [
+    {
+      "api": 24,
+      "apk": {
+        "com.raven.app.debug": "a89deea373371821404d426f30e4ab70fad43078dff136ce3c2c0a59dfa72e27",
+        "com.raven.app.debug.test": "2cf74eed2dfd2d52f178147423c80d8b9deba9aeeaaff848f62a23d4cb1c497f"
+      },
+      "count": 10,
+      "tests": [
+        "androidKeyStoreVaultInteropAndNineSiteSessionAadIsolation",
+        "bundledPluginsMatchLiveSiteIdsKindsAndDigests",
+        "coldStartMatchesDefaultAndroidForAllLiveAndFrozenPreferences",
+        "collectionsRemainConsistentAfterReopen",
+        "copiesCurrentV20LibraryAndPreferencesWithoutChangingTheSource",
+        "cutoverHoldsOffBothDefaultStoresUntilTheV21LeaseCloses",
+        "libraryRoundTripMatchesDesktop",
+        "readerProgressSurvivesReopen",
+        "upgradesDbAndIdempotentlyImportsLegacyDataStoreWithFts4",
+        "verifiesPinV2Rvnbk02DualRootStorageMigrationAndLoopbackProxy"
+      ],
+      "network": "isolated",
+      "pluginRows": 39,
+      "logSha256": "b22190a7f0917d1aeb2dffcc2852a42cf9b21bc11242e8e89374bd4279730a5a"
+    },
+    {
+      "api": 34,
+      "apk": {
+        "com.raven.app.debug": "a89deea373371821404d426f30e4ab70fad43078dff136ce3c2c0a59dfa72e27",
+        "com.raven.app.debug.test": "2cf74eed2dfd2d52f178147423c80d8b9deba9aeeaaff848f62a23d4cb1c497f"
+      },
+      "count": 10,
+      "tests": [
+        "androidKeyStoreVaultInteropAndNineSiteSessionAadIsolation",
+        "bundledPluginsMatchLiveSiteIdsKindsAndDigests",
+        "coldStartMatchesDefaultAndroidForAllLiveAndFrozenPreferences",
+        "collectionsRemainConsistentAfterReopen",
+        "copiesCurrentV20LibraryAndPreferencesWithoutChangingTheSource",
+        "cutoverHoldsOffBothDefaultStoresUntilTheV21LeaseCloses",
+        "libraryRoundTripMatchesDesktop",
+        "readerProgressSurvivesReopen",
+        "upgradesDbAndIdempotentlyImportsLegacyDataStoreWithFts4",
+        "verifiesPinV2Rvnbk02DualRootStorageMigrationAndLoopbackProxy"
+      ],
+      "network": "isolated",
+      "pluginRows": 39,
+      "logSha256": "cd55a57649c808d8470f2738a3ab1a264e3fd1a58b7fc4b5336a26407f8f9824"
+    }
+  ],
+  "nativeDefaultDatabaseTests": 80,
+  "multiplatformDatabaseTests": 69,
+  "instrumentedAppNativeLibraries": {
+    "lib/arm64-v8a/libraven_core.so": "bf464f0b2b585ad122570af5cef917bb7502577acb97cbc2f227843cacda9e81",
+    "lib/armeabi-v7a/libraven_core.so": "7027009f0faec55051f3cbe9876118bb4e59d27a6c60bf7dc51bbdea291659d4",
+    "lib/x86_64/libraven_core.so": "bfdf05a00f894f93e50c19cf3d7e34aac42189e39fcf18722dedcd54d8fa043f",
+    "lib/x86_64/libraven_parsers.so": "563bad6a02b21b78340ce3694e4108613a1ea5b153847682e42dafb698c88f0f"
+  },
+  "v2": {
+    "app": {
+      "id": "com.raven.app.debug",
+      "sha256": "b7641cbb6a18f6e0a0cea2ddae34c1db0b5e5c15c4ff3d6b0c0aee45e4762896",
+      "native": [
+        "lib/arm64-v8a/libraven_core.so",
+        "lib/arm64-v8a/libraven_parsers.so",
+        "lib/armeabi-v7a/libraven_core.so",
+        "lib/x86_64/libraven_core.so"
+      ],
+      "wasm": 39
+    },
+    "test": {
+      "id": "com.raven.app.debug.test",
+      "sha256": "2cf74eed2dfd2d52f178147423c80d8b9deba9aeeaaff848f62a23d4cb1c497f",
+      "native": [],
+      "wasm": 0
+    },
+    "tests": {
+      "shared/core-bridge": 10,
+      "shared/designsystem": 17,
+      "shared/feature-reader": 10,
+      "shared/feature-browse": 10,
+      "shared/feature-player": 7,
+      "shared/feature-library": 9,
+      "shared/feature-settings": 4,
+      "shared/ui-shell": 6,
+      "apps/windowsApp": 16,
+      "app": 13,
+      "core/media": 3
+    }
+  },
+  "default": {
+    "app": {
+      "id": "com.raven.app.debug",
+      "sha256": "d760b4d9357fc1359d8261fa290bdb03bd5fa93b2871e9a3b418d9cb87126a7b",
+      "native": [
+        "lib/arm64-v8a/libraven_parsers.so"
+      ],
+      "wasm": 0
+    },
+    "test": {
+      "id": "com.raven.app.debug.test",
+      "sha256": "3fb8ba4c520cab0c7ea36a35bbffd52bcfe0cc658c5d2cac8c384ce655f60691",
+      "native": [],
+      "wasm": 0
+    }
+  },
+  "databaseTests": {
+    "LibraryFtsMigrationTest": 7,
+    "NativeSchemaMigrationTest": 3
+  },
+  "rustWorkspaceTests": 209,
+  "pluginCsvSha256": "b1e7dfbd7cee64190b99a2c6587fd9878f44fec1c2426cb45f16b07228ac645f"
+}

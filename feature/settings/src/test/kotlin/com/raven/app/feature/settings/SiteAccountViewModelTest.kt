@@ -1,14 +1,24 @@
 package com.raven.app.feature.settings
 
 import app.cash.turbine.test
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteAccountList
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.AuthMode
+import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.settings.auth.SiteAuthNavigation
 import com.raven.app.feature.settings.auth.SiteAuthPhase
 import com.raven.app.feature.settings.auth.SiteAuthPolicy
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -25,6 +35,58 @@ class SiteAccountViewModelTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun `subscription server error keeps retry available and a previous login cannot verify the new one`() = runTest {
+        val store = InMemorySiteSessionStore()
+        val original = createTestSiteRegistry(store).require(SiteId.IWARA)
+        store.saveBearerToken(original.id, "first", "A")
+        val response = CompletableDeferred<FeedPage>()
+        var calls = 0
+        val plugin = object : SitePlugin by original {
+            override val descriptor = original.descriptor.copy(sections = listOf(
+                SiteSectionSpec("subscriptions", "订阅", requiresAuth = true, accountList = SiteAccountList.SUBSCRIPTIONS),
+            ))
+            override val feedSource = object : FeedSource {
+                override suspend fun loadHome(language: ComicLanguage): HomeFeed = error("unexpected public feed")
+                override suspend fun loadFeed(request: FeedRequest): FeedPage {
+                    assertEquals("subscriptions", request.section)
+                    calls++
+                    if (calls == 1) throw SiteException.Network("HTTP 500", siteId = request.siteId)
+                    return response.await()
+                }
+            }
+        }
+        val vm = SiteAccountViewModel(
+            RavenRoute.SiteAccount(plugin.id.value), SiteRegistry(listOf(plugin)), mainDispatcherRule.appDispatchers,
+        )
+        advanceUntilIdle()
+        vm.verifySiteAccess()
+        advanceUntilIdle()
+        with(vm.uiState.value) {
+            assertFalse(isSubmitting)
+            assertTrue(authState.isAuthenticated)
+            assertEquals("subscriptions", accountSections.single().id)
+            assertFalse((accessCheckResult as SiteAccessCheck.Failed).requiresLogin)
+            assertTrue(siteAccessStatus.orEmpty().contains("重试"))
+        }
+        vm.verifySiteAccess()
+        advanceUntilIdle()
+        assertEquals(2, calls)
+        assertTrue(vm.uiState.value.isSubmitting)
+        store.saveBearerToken(plugin.id, "second", "B")
+        response.complete(FeedPage(items = emptyList()))
+        advanceUntilIdle()
+        with(vm.uiState.value) {
+            assertFalse(isSubmitting)
+            assertEquals("B", usernameInput)
+            assertEquals(store.authEpoch(plugin.id), authState.epoch)
+            assertNull(accessCheckResult)
+        }
+        vm.verifySiteAccess()
+        advanceUntilIdle()
+        assertEquals(SiteAccessCheck.Granted(store.authEpoch(plugin.id)), vm.uiState.value.accessCheckResult)
+    }
 
     @Test
     fun `single session alternative from a browser JSON export is verified without unrelated cookies`() = runTest {

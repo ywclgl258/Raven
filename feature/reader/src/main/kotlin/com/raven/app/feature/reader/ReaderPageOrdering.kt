@@ -1,6 +1,7 @@
 package com.raven.app.feature.reader
 
 import androidx.compose.runtime.getValue
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.ReaderPreferences
 
 /** Half-page slice for `autoSplitWidePages` virtual logical pages in LTR/RTL paged modes. */
@@ -36,35 +37,42 @@ internal fun buildLogicalPages(
     pageNumbers: List<Int>,
     pageAspectRatios: Map<Int, Float>,
     autoSplitWidePages: Boolean,
-): List<LogicalReaderPage> {
-    if (pageNumbers.isEmpty()) return emptyList()
-    if (!autoSplitWidePages) {
-        return pageNumbers.map { LogicalReaderPage(it, WidePageHalf.FULL) }
+): List<LogicalReaderPage> = checkNotNull(RustParsers.request(89, {
+    text("LOGICAL_PAGES")
+    flag(autoSplitWidePages)
+    int(pageNumbers.size)
+    pageNumbers.forEach { page ->
+        val ratio = pageAspectRatios[page]
+        int(page)
+        flag(ratio != null && ratio > WIDE_PAGE_ASPECT_RATIO)
     }
-    return buildList(pageNumbers.size + 4) {
-        for (page in pageNumbers) {
-            val ratio = pageAspectRatios[page]
-            if (ratio != null && ratio > WIDE_PAGE_ASPECT_RATIO) {
-                add(LogicalReaderPage(page, WidePageHalf.FIRST_HALF))
-                add(LogicalReaderPage(page, WidePageHalf.SECOND_HALF))
-            } else {
-                add(LogicalReaderPage(page, WidePageHalf.FULL))
-            }
+}) {
+    List(count(2 * Int.SIZE_BYTES)) {
+        val page = int()
+        val half = when (int()) {
+            0 -> WidePageHalf.FULL
+            1 -> WidePageHalf.FIRST_HALF
+            2 -> WidePageHalf.SECOND_HALF
+            else -> throw IllegalArgumentException("Unknown wide page half")
         }
+        LogicalReaderPage(page, half)
     }
-}
+}) { "Rust reader logical pages (op 89) unavailable" }
 
 internal fun findLogicalPageIndex(
     logicalPages: List<LogicalReaderPage>,
     pageNumber: Int,
     preferredHalf: WidePageHalf,
-): Int {
-    if (logicalPages.isEmpty()) return 0
-    val exact = logicalPages.indexOfFirst { it.pageNumber == pageNumber && it.half == preferredHalf }
-    if (exact >= 0) return exact
-    val byPage = logicalPages.indexOfFirst { it.pageNumber == pageNumber }
-    return if (byPage >= 0) byPage else 0
-}
+): Int = checkNotNull(RustParsers.request(89, {
+    text("FIND_LOGICAL_PAGE")
+    int(pageNumber)
+    int(preferredHalf.ordinal)
+    int(logicalPages.size)
+    logicalPages.forEach { item ->
+        int(item.pageNumber)
+        int(item.half.ordinal)
+    }
+}) { int() }) { "Rust reader logical page index (op 89) unavailable" }
 
 internal fun adjacentLogicalPage(
     logicalPages: List<LogicalReaderPage>,
@@ -88,11 +96,21 @@ internal fun resolveSpreadRealignmentTarget(
     currentPage: Int,
     pagerIndex: Int,
     isUserScrolling: Boolean,
-): Int? {
-    if (sheets.isEmpty() || isUserScrolling) return null
-    val targetIdx = sheets.indexOfFirst { currentPage in it }.coerceIn(0, sheets.lastIndex)
-    return targetIdx.takeIf { it != pagerIndex }
-}
+): Int? = checkNotNull(RustParsers.request(89, {
+    text("SPREAD_REALIGN")
+    int(currentPage)
+    int(pagerIndex)
+    flag(isUserScrolling)
+    int(sheets.size)
+    sheets.forEach { sheet ->
+        int(sheet.size)
+        sheet.forEach(::int)
+    }
+}) {
+    val target = int()
+    require(if (sheets.isEmpty()) target == -1 else target in -1 until sheets.size)
+    target
+}) { "Rust reader spread realignment (op 89) unavailable" }.takeIf { it >= 0 }
 
 /**
  * Effective shift-by-one flag uniting the persisted Wave 1 `spreadPageShift` column with
@@ -109,14 +127,15 @@ internal fun ReaderPreferences.isSpreadShiftedByOne(): Boolean =
  * session. Kept pure so the sheet geometry and tap-zone mirroring share one decision.
  */
 internal fun resolveSpreadRtl(explicitRtl: Boolean?, language: String?): Boolean =
-    explicitRtl ?: isJapaneseReadingLanguage(language)
+    checkNotNull(RustParsers.request(89, {
+        text("SPREAD_RTL")
+        flag(explicitRtl != null)
+        flag(explicitRtl == true)
+        text(language.orEmpty())
+    }) { flag() }) { "Rust reader spread direction (op 89) unavailable" }
 
-internal fun isJapaneseReadingLanguage(language: String?): Boolean {
-    val normalized = language?.trim()?.lowercase() ?: return false
-    if (normalized.isEmpty()) return false
-    return normalized.contains("japanese") || normalized.contains("日本語") ||
-        normalized.contains("日文") || normalized == "ja" || normalized == "jp"
-}
+internal fun isJapaneseReadingLanguage(language: String?): Boolean =
+    resolveSpreadRtl(explicitRtl = null, language = language)
 
 /**
  * Display order of a facing-page sheet. `SpreadNavigator` always emits ascending pairs so

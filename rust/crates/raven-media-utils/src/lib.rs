@@ -3,6 +3,7 @@
 pub mod cbz;
 pub mod duplicate_scanner;
 pub mod error;
+pub mod local_book;
 pub mod image_validator;
 pub mod unscrambler;
 

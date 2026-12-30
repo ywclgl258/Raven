@@ -1,6 +1,5 @@
 package com.raven.app.core.network
 
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
@@ -42,7 +41,7 @@ class FetchSiteHeadersTest {
             for (timeout in listOf(null, 8_000L, 19_000L, Long.MAX_VALUE)) {
                 val input = BrowserHeaders.facts(request, profile, kind, timeout, 8_000)
                 val expected = BrowserHeaders.kotlinPlan(input)
-                assertEquals(expected.takeIf { RustParsers.available }, BrowserHeaders.nativePlan(input))
+                assertEquals(expected, BrowserHeaders.nativePlan(input))
                 assertEquals(expected, BrowserHeaders.plan(input))
             }
         }
@@ -67,7 +66,7 @@ class FetchSiteHeadersTest {
         }
         val (first, _) = build("one.example")
         val (second, request) = build("two.example")
-        if (RustParsers.available) assertSame(first, second)
+        assertSame(first, second)
         assertEquals("Agent-two.example", request.header("User-Agent"))
         assertEquals("https://two.example/album", request.header("Referer"))
         assertEquals("application/custom", request.header("Accept"))

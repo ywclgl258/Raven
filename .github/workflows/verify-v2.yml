@@ -1,0 +1,55 @@
+name: Raven Android Rust checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-v2:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Cache downloaded dependencies only
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2/files-2.1
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+          key: v2-dependencies-${{ runner.os }}-${{ hashFiles('rust/**/Cargo.lock', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+      - name: Prepare Android and Rust toolchains
+        run: |
+          $versions = Get-Content -Raw gradle/libs.versions.toml
+          if ($versions -cnotmatch '(?m)^\s*rustNdk\s*=\s*"([0-9.]+)"') { throw "Missing rustNdk" }
+          $ndk = $Matches[1]
+          $sdkRoot = $env:ANDROID_HOME ?? $env:ANDROID_SDK_ROOT
+          $sdkManager = Join-Path $sdkRoot 'cmdline-tools/latest/bin/sdkmanager.bat'
+          if (-not (Test-Path -LiteralPath $sdkManager)) {
+              $sdkManager = (Get-Command sdkmanager.bat -ErrorAction Stop).Source
+          }
+          & $sdkManager "--sdk_root=$sdkRoot" 'platforms;android-37.1' 'build-tools;36.0.0' "ndk;$ndk"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "$sdkRoot/ndk/$ndk/source.properties")) {
+              throw "SDK installation failed for NDK $ndk"
+          }
+          rustup target add wasm32-wasip2 wasm32-unknown-unknown aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          if ($LASTEXITCODE -ne 0) { throw "Rust target installation failed" }
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Check staged catalog, Rust, UniFFI and Android sources
+        run: ./scripts/verify-v2.ps1 -Full -DebugRust

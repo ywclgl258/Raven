@@ -1,12 +1,12 @@
 # Raven（渡鸦）新开发者接手与日常开发指南 (`ONBOARDING.md`)
 
 > **适用读者**：首次接手、日常维护、评审 PR 或为 Raven 扩展新功能模块/页面的 Android 工程师  
-> **代码基准**：`d:\Raven` · Application ID `com.raven.app`（Debug：`com.raven.app.debug`）· 当前版本见 [release.properties](../release.properties)· 21 模块 Clean Architecture
+> **代码基准**：`d:\Raven` · Application ID `com.raven.app`（Debug：`com.raven.app.debug`）· 当前版本见 [release.properties](../release.properties)· Android 工程原有 21 模块，开发构建另含 8 个共享模块及 Windows 应用
 > **关联手册**：仓库与发布红线见 [AGENTS.md](../AGENTS.md) · 签名与发布指南见 [SIGNING.md](SIGNING.md) · 架构总览见 [ARCHITECTURE.md](ARCHITECTURE.md) · 站点插件见 [SITE_PLUGIN_GUIDE.md](SITE_PLUGIN_GUIDE.md) · 设计手册见 [DESIGN_GUIDE.md](../DESIGN_GUIDE.md) · 设计资源见 [DESIGN_RESOURCES.md](DESIGN_RESOURCES.md) · 数据/媒体/安全见 [DATA_MEDIA_SECURITY.md](DATA_MEDIA_SECURITY.md) · Rust 全量迁移的进度与未完成清单见 [交接记录](superpowers/HANDOFF.md)
 
 ---
 
-## 1. 5 分钟上手环境配置
+## 1. 开发环境配置
 
 ### 1.1 工具链与 SDK 基线
 
@@ -14,7 +14,8 @@
 |---|---|
 | **JDK / JVM** | 将 `JAVA_HOME` 指向已安装的 JDK 17。[守护进程配置](../gradle/gradle-daemon-jvm.properties) 固定使用 JDK 17，Java 和 Kotlin 字节码目标均为 17。 |
 | **Gradle Wrapper** | 发行版以 [Wrapper 配置](../gradle/wrapper/gradle-wrapper.properties) 的 `distributionUrl` 为准。 |
-| **插件与依赖** | Kotlin 使用 `2.4.21`。AGP、Kotlin、KSP 和依赖版本以 [版本目录](../gradle/libs.versions.toml) 为准。KSP 仅在 `:core:database` 用于 Room。 |
+| **插件与依赖** | Kotlin 使用 `2.4.21`。AGP、Kotlin、KSP 和依赖版本以 [版本目录](../gradle/libs.versions.toml) 为准。Room 处理器仅注册到 `:core:database` 的 `kspTestFixtures`。 |
+| **Rust 与原生工具链** | 安装 Rust、Cargo、PowerShell 7 和 [`rustNdk`](../gradle/libs.versions.toml) 指定的 Android NDK。Windows 开发机需要 MSVC x64 链接工具，Linux 需要本机 C/C++ 编译工具。Gradle 调用 `pwsh` 暂存 WASM 插件。 |
 | **Android SDK** | 应用使用 `minSdk = 24`、`targetSdk = 36`、`compileSdk` 使用 API 37.1。库约定使用相同的 `minSdk` 和 `compileSdk`。配置见 [app/build.gradle.kts](../app/build.gradle.kts) 和 [Android 库约定插件](../build-logic/src/main/kotlin/RavenAndroidLibraryPlugin.kt)。 |
 
 开发机和构建 Android 模块的 CI 作业需要安装 `platforms;android-37.1` 和 `build-tools;36.0.0`。调用 Android 17 API 时须按运行版本提供兼容路径。`targetSdk = 36` 采用 Android 16 的目标 SDK 行为，仍须在 Android 17 上验证适用于所有应用的变更。[Android 17 SDK 安装指南](https://developer.android.com/about/versions/17/setup-sdk) · [Android 17 全应用行为变更](https://developer.android.com/about/versions/17/behavior-changes-all)
@@ -44,23 +45,21 @@
    org.gradle.parallel=true
    org.gradle.caching=true
    android.useAndroidX=true
+   raven.rustAbis=arm64-v8a,armeabi-v7a,x86_64
    kotlin.code.style=official
    ```
    - **严禁**在项目 `gradle.properties` 中硬编码任何本机代理端口（如 `127.0.0.1:7897`）。如需在命令行临时指定代理，追加：
      ```powershell
      .\gradlew.bat :app:assembleDebug --no-daemon -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7897 -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=7897
      ```
-5. **首次跑通冒烟验证**：
+5. **准备原生目标并构建默认 Debug**
    ```powershell
-   # 1. 对照版本目录核对实际解析的 Kotlin Gradle Plugin
-   .\gradlew.bat buildEnvironment --no-daemon | Select-String "kotlin-gradle-plugin"
-
-   # 2. 运行全部 21 模块 JVM 单元测试
-   .\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test testDebugUnitTest --no-daemon
-
-   # 3. 构建 Debug APK
+   sdkmanager "platforms;android-37.1" "build-tools;36.0.0" "ndk;28.2.13676358"
+   rustup target add wasm32-wasip2 aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+   cargo install cargo-ndk --version 4.1.2 --locked
    .\gradlew.bat :app:assembleDebug --no-daemon
    ```
+   NDK 版本以 [`rustNdk`](../gradle/libs.versions.toml) 为准。Gradle 先准备当前主机的 Rust 库和 UniFFI 绑定，再按需要为 Android 合包准备同时导出 JNI 和 UniFFI 的 `libraven_core.so` 和 39 个站点 WASM。默认命令无需 `-Praven.v2=true`。仅构建 ARM64 时可在命令后追加 `"-Praven.rustAbis=arm64-v8a"`，Android Rust 目标只需 `aarch64-linux-android`，仍需 `wasm32-wasip2`。独立站点解析器工具另用 `wasm32-unknown-unknown`。
 
 ### 1.3 四大环境与工具链避坑红线
 
@@ -68,7 +67,7 @@
 - **背景**：Windows 上 Kotlin 增量编译器的 `caches-jvm` 文件句柄偶发无法释放，会导致构建报 `"Could not close incremental caches"`。部分开发机在 `%USERPROFILE%\.gradle\gradle.properties` 中全局设置了 `kotlin.incremental=false`。
 - **影响**：在该环境下，改动任一模块的 Kotlin 源码会触发**该模块内全量 Kotlin 重编**。
 - **应对策略**：
-  1. Raven 已拆分为 21 个细粒度模块，且选用 **Koin `4.2.2`**（零全局 KSP/字节码插桩，仅 `:core:database` 使用 KSP）。
+  1. Android 主工程分为 21 个模块，且选用 **Koin `4.2.2`**（零全局 KSP/字节码插桩，仅 `:core:database` 使用 KSP）。
   2. 日常迭代**务必只跑受影响的单模块测试**（例如 `.\gradlew.bat :feature:browse:testDebugUnitTest --no-daemon`），仅在提交前执行全量测试。
   3. 命令行优先附加 `--no-daemon`，避免 Windows 下残留后台 Daemon 锁定 `build/` 目录。
 
@@ -87,7 +86,9 @@
 
 ---
 
-## 2. 21 模块全景地图
+## 2. 工程模块地图
+
+[settings.gradle.kts](../settings.gradle.kts) 启用原有 21 个工程模块和原生桥 `:shared:core-bridge`。界面、主题和导航只使用 Android 模块。
 
 ### 2.1 模块层级与依赖方向
 
@@ -139,11 +140,11 @@ flowchart TB
     COM --> MOD
 ```
 
-宿主（`:app`）与站点模块源码通过 `:core:site-spi` 解耦：站点插件以独立解析包分发，运行时由 `SiteBootstrap` 加载。五个 `:sites:*` 均为 **Pure JVM**；其项目依赖仅含 `:core:model`、`:core:site-spi`、`:core:common`，不直接依赖 `:core:network`，生产 HTTP/Session 实现由 App 边界通过 SPI 注入。
+Android 平台入口通过 `:core:site-spi` 与站点模块解耦。平台站点基础包由 `SiteBootstrap` 加载，原生桥另有 WASM 插件目录。五个 `:sites:*` 均为 **Pure JVM**；其项目依赖仅含 `:core:model`、`:core:site-spi`、`:core:common`，不直接依赖 `:core:network`，生产 HTTP/Session 实现由 App 边界通过 SPI 注入。
 
-### 2.2 全部 21 模块清册
+### 2.2 Android 主工程 21 模块清册
 
-> 默认 Android 构建的源码静态计数为 **3,979 处 JVM `@Test`**（739 个文件）和 **224 处 `androidTest` `@Test`**（80 个文件）（`:app` 156 处、`:core:database` 41 处、`:core:media` 21 处、`:core:security` 6 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 17 个 Koin 模块（宿主 `allRavenKoinModules` 装配 `10` 个）。
+> 以下统计只覆盖原 21 模块。源码静态计数为 **4,060 处 JVM `@Test`**（744 个文件）和 **250 处 `androidTest` `@Test`**（88 个文件）（`:app` 167 处、`:core:database` 49 处、`:core:media` 27 处、`:core:security` 6 处、`:feature:widget` 1 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 17 个 Koin 模块（宿主 `allRavenKoinModules` 装配 `10` 个）。
 
 | # | 模块 | 类型 | 包名 / Namespace | Koin 模块 | 核心源码入口文件 | 单模块测试命令 |
 |---|---|---|---|---|---|---|
@@ -152,7 +153,7 @@ flowchart TB
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | — | `SitePlugin.kt`、`SiteCapabilities.kt`、`SiteRegistry.kt`、`SiteHttp.kt`、`SiteSessionStore.kt`、`MediaTransportHook.kt`、`ImageUnscrambler.kt` 与跨站通用工具 | `.\gradlew.bat :core:site-spi:test --no-daemon` |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `coreSecurityModule` | `CoreSecurityModule.kt`, `SessionVault.kt`, `VaultCipher.kt`, `BackupCodec.kt`, `BackupValidator.kt`, `LegacyR34vBackupAdapter.kt` | `.\gradlew.bat :core:security:testDebugUnitTest --no-daemon` |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | `coreNetworkModule` | `CoreNetworkModule.kt`, `RavenOkHttpPool.kt`, `SiteHttpClient.kt`, `HostPacer.kt`, `SiteCookieJar.kt`, `Ipv4FirstDns.kt`, `SystemProxySelector.kt`, `NetworkMonitor.kt`, `RavenImageLoaderFactory.kt` | `.\gradlew.bat :core:network:testDebugUnitTest --no-daemon` |
-| 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `RavenDatabase.kt` (35 表 / Schema v20), `LibraryFtsDao.kt`, `SettingsDataStore.kt`, `entity/*`, `dao/*`, `repository/*` (22 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
+| 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `DatabaseCutover.kt`, 测试夹具 `RavenDatabase.kt` (35 表 / Schema v20), `LibraryFtsDao.kt`, `SettingsDataStore.kt`, `entity/*`, `dao/*`, `repository/*` (22 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
 | 7 | `:core:designsystem` | Android Lib (Compose) | `com.raven.app.core.designsystem` | — | `theme/RavenTheme.kt`, `RavenColors.kt`, `RavenTypography.kt`, `RavenShapes.kt`, `RavenMotion.kt`, `component/*` | `.\gradlew.bat :core:designsystem:testDebugUnitTest --no-daemon` |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | `coreMediaModule` | `CoreMediaModule.kt`, `playback/PlayerSessionController.kt`, `reader/GalleryPageRepository.kt`, `reader/ReaderBuffer.kt`, `download/DownloadCoordinator.kt`, `storage/StorageRootManager.kt`, `LocalLibraryImporter.kt`, `DuplicateScanner.kt` | `.\gradlew.bat :core:media:testDebugUnitTest --no-daemon` |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | `videoSitesModule` | `VideoSitesModule.kt`, 13 个视频站点插件 | `.\gradlew.bat :sites:video:test --no-daemon` |
@@ -171,11 +172,10 @@ flowchart TB
 
 ### 2.3 应用启动装配顺序（`RavenApplication.kt`）
 
-`RavenApplication.onCreate()` 严格保证**零主线程阻塞 I/O**：
-1. 初始化 Koin，挂载 `workManagerFactory()` 与 `allRavenKoinModules`（宿主 `10` 个 Koin 模块；全仓共 `17` 个）。`39` 个活跃站点（+ `2` 个退役冻结站点 `CosersLove`、`Cospie`）由 `SiteBootstrap` 运行时加载基础包解析，`AppModule.kt` 的 `createOrderedSiteRegistry` 将多绑定 `SitePlugin` 按 `SiteId.ALL_LIVE` 顺序组装为不可变 `SiteRegistry`。
-2. 通过 `SingletonImageLoader.setSafe(this)` 挂载 Koin 管理的单例分站 Coil 3 `ImageLoader`。
-3. 启动 `NetworkMonitor.start()` 监听网络切换、计费网络状态与代理变化（触发 `routeEpoch` 递增与连接池刷新）。
-4. 在 `ApplicationScope` 的 `dispatchers.io` 协程中，**严格按序**先执行 `StorageRootManager.applyPendingOnColdStart()`（应用冷启动待切换存储根与重装接管），再执行 `DownloadCoordinator.start()`，确保 Media3 缓存与离线侧车在正确存储根上打开。
+1. [RavenApplication](../app/src/main/kotlin/com/raven/app/RavenApplication.kt) 先校验宿主 JNI 与 SQLite 契约。取得平台库启动租约后，初始化 Koin、WorkManager、应用锁、网络监听和偏好存储。
+2. [MainActivityContent](../app/src/main/kotlin/com/raven/app/MainActivityContent.kt) 处理应用锁和原有 Compose 导航。两个变体共用该入口。
+3. 应用启动时通过 SiteBootstrap 校验并装配平台站点，页面按原有契约访问站点。
+4. DownloadCoordinator 和 WorkManager 负责后台任务。两个变体分别构建统一的 Rust 库，Release 禁止复用 Debug 产物。
 
 ---
 
@@ -186,7 +186,7 @@ flowchart TB
 ### 3.1 测试命令
 
 ```powershell
-# 1. 运行全部 21 模块 JVM 单元测试（9 个 Pure JVM 模块 + 12 个 Android 模块）
+# 1. 运行 Android 主工程 21 模块 JVM 单元测试（9 个 Pure JVM 模块 + 12 个 Android 模块）
 .\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test testDebugUnitTest --no-daemon
 
 # 2. 运行单个 Pure JVM 模块单测（极速，数秒完成）
@@ -332,7 +332,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 .\scripts\local-gate.ps1 -Mode Screenshots -RecordScreenshots
 ```
 
-`.github/workflows/ci.yml` 采用分层触发策略：日常 `push` / `pull_request` 仅执行无模拟器快速门禁，重型模拟器回归下沉至每日夜间 `schedule`（UTC 19:17 / 北京时间 03:17）及手动 `workflow_dispatch`：
+[开发 CI](../.github/workflows/ci.yml) 根据事件和变更路径选择任务。Ubuntu 上的 JVM、Lint 和截图任务使用 ARM64 Debug 参数，设备任务使用各自的目标 ABI。构建 Debug 的任务安装 NDK、`cargo-ndk`、对应 Android Rust 目标及 `wasm32-wasip2`。这些 Debug 任务将 Cargo 并行度设为 2，并关闭 Rust 开发配置的调试信息。Windows 手动任务见[多平台构建说明](v2/README.md)。正式包的签名与发布流程保持独立。
 
 | CI Job | 触发时机 | 覆盖范围 |
 |---|---|---|
@@ -341,7 +341,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 | `lint-and-build` | 每次 `push` / `pull_request` / `schedule` / `workflow_dispatch` | 并行运行全模块 `lintDebug`、`:app:assembleDebug` 与各模块 `androidTest` Kotlin 编译 |
 | `screenshot-verify` | Push / PR 命中应用源码、设计系统、功能模块或相关构建配置（diff 失败时兜底），或每日夜间 `schedule`、手动 `workflow_dispatch`（`run_screenshots`，默认 `true`） | Ubuntu 24.04 下 `verifyRoborazziDebug` 截图回归 |
 | `r8-preflight` | 混淆规则、构建配置、生产 Kotlin、Rust、CI action 或 Manifest 等路径变更（diff 失败时兜底），或每日夜间 `schedule`、手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 无模拟器单次调用运行空签名 `:app:minifyReleaseWithR8` 与 `:app:lintRelease`（复用 Release 编译产物），验证正式版 R8 混淆与裁剪规则；并对 R8 产物执行 dex `method_ids` 闸门（`audit-apk-size.ps1 -DexDirectory`，主 DEX ≤ 64,000 与单 DEX ≤ 65,536 硬失败，次级 DEX 超 64,000 仅 `[WARN]`） |
-| `r8-device-smoke` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_r8_smoke`，默认 `true`），不阻塞日常 `push` | 构建 `-Praven.r8Smoke=true` Debug 混淆包并在 Android 14 模拟器执行 `RavenR8SmokeInstrumentation` |
+| `r8-device-smoke` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_r8_smoke`，默认 `true`），不阻塞日常 `push` | 构建 `-Praven.r8Smoke=true` Debug 混淆包并在 Android 14 模拟器执行 `RavenR8SmokeInstrumentation`。此变体关闭调试标志，离线复验须先在隔离模拟器的普通 Debug 沙箱预置[固定摘要](../app/site-base.sha256)匹配的只读站点 DEX，再覆盖安装混淆包。预置方法见[兼容测试脚本](../scripts/ci-device-suite.ps1)的 `compatibility` 分支 |
 | `device-pr-gate` | PR / push 且 `device_sensitive` 路径变更 | API 34（`-gpu software`）运行 `navigation`（`RavenSmokeAndroidTest` 与 `:core:database` 全套测试，含 `RavenDatabaseMigrationTest`）、`security` 与 `media` 仪器测试门禁 |
 | `device-tests` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_device_tests`，默认 `true`），不阻塞日常 `push` | API 34（`-gpu software`）分别运行导航与 Room、运行时与媒体、安全用例；API 27（`x86` Rust ABI）与 API 36（`x86_64` Rust ABI）使用 Debug APK 验证系统验签路径与离线图库导入 |
 
@@ -355,11 +355,11 @@ Release APK 双体积闸门（总包 ≤ 32,000,000 B 含完整字体、非字�
 
 | # | 红线规则 | 正确做法 / 验证方式 |
 |---|---|---|
-| 1 | **严禁全局可变站点状态（无 `SiteRegistry.current`）** | `SiteRegistry` 严格不可变；所有 Model、Room Entity、DAO、ViewModel、Route 均显式传递 `SiteId`。 |
+| 1 | **严禁全局可变站点状态（无 `SiteRegistry.current`）** | `SiteRegistry` 严格不可变；所有 Model、数据库记录、DAO、ViewModel、Route 均显式传递 `SiteId`。 |
 | 2 | **严禁 `:sites:*` 之外出现跨模块 `when (siteId)`** | 站点差异通过 `SiteDescriptor` 与 SPI 能力接口暴露。各站点协议实现放在所属插件模块，跨站通用工具放在 `:core:site-spi`。 |
 | 3 | **严禁 `Thread.sleep` 与每请求重建 `OkHttpClient`** | 限速必须在 `suspend` 层通过 `HostPacer`（`Mutex + delay`）执行；禁止在 OkHttp `Interceptor` 阻塞线程或调用 `OkHttpClient.newBuilder().build()`，统一注入 `:core:network` 的命名客户端（`signedSite` / `externalApi` / `externalDownload` / `page` / `api` / `image` / `media` / `lan` / `probe`）。 |
 | 4 | **严禁硬编码 `Color(0x...)` 或私造主题分支** | `:feature:*` 与 `:app` 必须消费 `LocalRavenColors.current` / `RavenTheme.colors` / `MaterialTheme.colorScheme`；绝不允许引入旧版 R34V 粉红 `#FF8DB4`（由 `RavenDesignTokensTest` 守护）。 |
-| 5 | **严禁套娃 `AlertDialog` 与 `revision++` 强刷** | 复杂筛选/设置/表单一律使用单屏 `RavenBottomSheet` 或独立子路由 + `RavenGroupedSection`；所有界面通过 Room/DataStore `Flow` -> `StateFlow<UiState>` 响应式驱动。 |
+| 5 | **严禁套娃 `AlertDialog` 与 `revision++` 强刷** | 复杂筛选/设置/表单一律使用单屏 `RavenBottomSheet` 或独立子路由 + `RavenGroupedSection`；所有界面通过 Rust SQLite / DataStore `Flow` -> `StateFlow<UiState>` 响应式驱动。 |
 | 6 | **Android ART ICU `PatternNative` 正则 `}` / `]` 必须显式转义** | 详见下方 **§4.1** 专题警示（真实线上坑位，提交 `8d4a7b3`）。 |
 | 7 | **视频自动播放绝不自动全屏** | 详见下方 **§4.2** 专题规则（提交 `2210c8d`）。 |
 | 8 | **凭据零明文降级、零外泄** | 所有站点登录态统一由 `SessionVault`（AndroidKeyStore AES-256-GCM）加密；严禁向媒体 CDN 或更新服务器附加 Cookie / Bearer Token；严禁将 Cookie / Token / 密钥写入备份。 |

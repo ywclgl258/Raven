@@ -6,9 +6,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal enum class ScheduleEvent { RESUME, RETRY, RECOVER, WAKE, CHECK, TIMER, PAUSE, INTERRUPT, CLAIM, CONTINUE }
+internal enum class ScheduleEvent { RESUME, RETRY, RECOVER, WAKE, CHECK, TIMER, PAUSE, INTERRUPT, CLAIM, CONTINUE, PUBLISHED }
 
-internal enum class ScheduleAction { IGNORE, QUEUE, START, WAIT, JOIN, RETRY_LATER, PAUSE, CLAIM }
+internal enum class ScheduleAction { IGNORE, QUEUE, START, WAIT, JOIN, RETRY_LATER, PAUSE, CLAIM, NOTIFY }
 
 internal data class DownloadSchedule(val action: ScheduleAction, val waitMs: Long)
 
@@ -19,7 +19,17 @@ internal fun DownloadItem.scheduleDownload(
     online: Boolean,
     writable: Boolean,
     expectedDeadline: Long? = null,
+    owner: DownloadItem? = null,
 ): DownloadSchedule = checkNotNull(RustParsers.request(858, {
+    if (owner != null) {
+        require(owner.id == id)
+        text("FILE_RUN")
+        text(owner.kind.name)
+        long(owner.createdAt)
+        long(createdAt)
+        flag(expectedDeadline != null)
+        expectedDeadline?.let(::long)
+    }
     text(event.name)
     text(kind.name)
     text(status.name)
@@ -29,7 +39,7 @@ internal fun DownloadItem.scheduleDownload(
     flag(active)
     flag(online)
     flag(writable)
-    if (event == ScheduleEvent.TIMER) long(requireNotNull(expectedDeadline))
+    if (owner == null && event == ScheduleEvent.TIMER) long(requireNotNull(expectedDeadline))
 }) {
     val action = ScheduleAction.valueOf(text())
     DownloadSchedule(action, if (action == ScheduleAction.WAIT) long().also { require(it > 0) } else 0L)

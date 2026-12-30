@@ -49,6 +49,7 @@ impl OsVaultCipher for FfiVaultCipherAdapter {
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiDbInvalidationEvent {
+    /// An empty list means the dispatcher missed commits. Refresh all observed state.
     pub tables: Vec<String>,
     pub timestamp_ms: i64,
 }

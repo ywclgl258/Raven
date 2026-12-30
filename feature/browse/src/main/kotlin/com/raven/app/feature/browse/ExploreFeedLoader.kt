@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.MediaDateParser
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.ExploreFilterState
@@ -224,7 +225,15 @@ internal class ExploreFeedLoader(
                 if (request != epochs(key)) return@launch
                 val failure = error.feedFailure("ExploreFeed", requests.requestedSection(plugin, key.filter, key.kind))
                 state.update { current ->
-                    if ((isRefresh || showingSnapshot) && current.loadedKey == key && current.rawItems.isNotEmpty() && !failure.authRequired) {
+                    val keepCurrent = checkNotNull(RustParsers.request(877, {
+                        text("EXPLORE_FAILED")
+                        flag(isRefresh)
+                        flag(showingSnapshot)
+                        flag(current.loadedKey == key)
+                        flag(current.rawItems.isNotEmpty())
+                        flag(failure.authRequired)
+                    }) { flag() }) { "Rust explore failure policy (op 877) unavailable" }
+                    if (keepCurrent) {
                         current.copy(isLoading = false, isRefreshing = false, errorMessage = failure.message, connectionIssue = failure.connectionIssue)
                     } else {
                         ExploreLoadState(
@@ -337,8 +346,19 @@ internal class ExploreFeedLoader(
 
     private fun retainCurrentIfEligible(candidate: ExploreLoadState) {
         val key = candidate.loadedKey ?: return
-        if (key.isPrivate || key.requiresAuth || key.accountEpoch != null || !key.isBrowsing || key == unverifiedSnapshotKey) return
-        if (candidate.isLoading || candidate.authGateRequired || candidate.errorMessage != null || candidate.rawItems.isEmpty()) return
+        val canRetain = checkNotNull(RustParsers.request(877, {
+            text("EXPLORE_RETAIN")
+            flag(key.isPrivate)
+            flag(key.requiresAuth)
+            flag(key.accountEpoch != null)
+            flag(key.isBrowsing)
+            flag(key == unverifiedSnapshotKey)
+            flag(candidate.isLoading)
+            flag(candidate.authGateRequired)
+            flag(candidate.errorMessage != null)
+            flag(candidate.rawItems.isNotEmpty())
+        }) { flag() }) { "Rust explore retention policy (op 877) unavailable" }
+        if (!canRetain) return
         retainedStates[key] = RetainedExploreState(
             state = candidate.copy(isRefreshing = false, isLoadingMore = false, paginationErrorMessage = null),
             savedAtMs = clockMs(),

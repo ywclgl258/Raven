@@ -1,0 +1,11 @@
+api,abi,provider,phase,pid,status,suite_seconds
+24,x86_64,DocumentsUI,write,4679,PASS,16.63
+24,x86_64,DocumentsUI,reopen,4811,PASS,3.115
+25,x86_64,DocumentsUI,write,5307,PASS,12.925
+25,x86_64,DocumentsUI,reopen,5707,PASS,3.284
+34,x86_64,DocumentsUI,write,4613,PASS,46.321
+34,x86_64,DocumentsUI,reopen,5108,PASS,5.518
+34,x86_64,BookTestProvider,write,5369,PASS,0.546
+34,x86_64,BookTestProvider,reopen,5412,PASS,0.418
+37,arm64-v8a,BookTestProvider,write,27942,PASS,0.149
+37,arm64-v8a,BookTestProvider,reopen,27993,PASS,0.135

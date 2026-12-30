@@ -14,7 +14,7 @@ internal data class HttpResponsePlan(
 
 /** A null check means a raw request: expose HTTP failures to the plugin without throwing. */
 internal fun responsePlan(code: Int, check: Boolean?, reporter: Boolean): HttpResponsePlan =
-    nativeResponsePlan(code, check, reporter) ?: kotlinResponsePlan(code, check, reporter)
+    checkNotNull(nativeResponsePlan(code, check, reporter)) { "Rust HTTP response plan unavailable" }
 
 internal fun nativeResponsePlan(code: Int, check: Boolean?, reporter: Boolean): HttpResponsePlan? =
     RustParsers.request(600, {
@@ -29,19 +29,3 @@ internal fun nativeResponsePlan(code: Int, check: Boolean?, reporter: Boolean): 
             require(it.penalize == (code == 429))
         }
     }
-
-internal fun kotlinResponsePlan(code: Int, check: Boolean?, reporter: Boolean): HttpResponsePlan {
-    val map = check != null || (code >= 400 && reporter)
-    val outcome = if (!map) HttpOutcome.OK else when (code) {
-        in 200..299 -> HttpOutcome.OK
-        401 -> HttpOutcome.AUTH
-        403 -> HttpOutcome.FORBIDDEN
-        404 -> HttpOutcome.MISSING
-        429 -> HttpOutcome.RATE_LIMIT
-        509 -> HttpOutcome.QUOTA
-        else -> HttpOutcome.NETWORK
-    }
-    val inspect = map && (code == 403 || code == 503 || (code in 200..299 && check == true))
-    val possibleError = outcome != HttpOutcome.OK || inspect
-    return HttpResponsePlan(outcome, inspect, possibleError && check != null, possibleError && reporter, code == 429)
-}

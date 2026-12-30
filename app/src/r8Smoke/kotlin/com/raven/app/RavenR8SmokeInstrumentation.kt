@@ -17,7 +17,9 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.size.Size
-import com.raven.app.core.database.RavenDatabase
+import com.raven.app.core.database.DatabaseTransactionRunner
+import com.raven.app.core.database.RustConnectionTransactionRunner
+import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
@@ -25,6 +27,8 @@ import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.security.BackupCodec
+import com.raven.app.core.sitespi.AccountReadPlugin.Companion.baseClassLoader
+import dalvik.system.DexClassLoader
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetAddress
@@ -36,6 +40,7 @@ import java.net.URI
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.koin.core.context.GlobalContext
@@ -54,7 +59,7 @@ class RavenR8SmokeInstrumentation : Instrumentation() {
             "typed_route" to ::checkTypedRoute,
             "portable_backup" to ::checkPortableBackup,
             "coil_loopback" to ::checkCoilLoopback,
-            "room_dao" to ::checkRoomDao,
+            "rust_favorite" to ::checkFavoriteQuery,
         )
         val report = StringBuilder("\n")
         var failed = 0
@@ -81,13 +86,19 @@ class RavenR8SmokeInstrumentation : Instrumentation() {
     private fun checkSiteBase() = runBlocking {
         val koin = GlobalContext.get()
         val sites = koin.get<SiteBootstrap>()
-        withTimeout(60_000) {
-            check(sites.awaitNavigation() == SiteStartup.READY)
-        }
+        val state = withTimeout(60_000) { sites.state.first { it != SiteStartup.LOADING } }
+        check(state == SiteStartup.READY) { "Site startup ended in $state. Check the pinned site base cache." }
         val registry = koin.get<com.raven.app.core.sitespi.SiteRegistry>()
         check(registry.builtIns.map { it.id } == SiteId.ALL_LIVE + SiteId.FROZEN)
+        for (id in SiteId.FROZEN) {
+            val record = checkNotNull(registry.record(id)) { "Missing frozen record reader for ${id.value}" }
+            check(record.id == id && registry.get(id) == null && registry.allPlugins().none { it.id == id })
+            check(registry.findForHost(record.descriptor.defaultHost)?.id != id)
+        }
+        val loader = registry.builtIns.first().baseClassLoader
+        check(loader is DexClassLoader && loader !== targetContext.classLoader) { "Expected a separate site DEX" }
         registry.builtIns.forEach {
-            check(it.javaClass.classLoader !== targetContext.classLoader)
+            check(it.baseClassLoader === loader) { "Unexpected site loader for ${it.id.value}" }
             check(it.descriptor.displayName.isNotBlank())
             check(it.feedSource != null)
             it.authProvider.currentAuthState()
@@ -192,13 +203,15 @@ class RavenR8SmokeInstrumentation : Instrumentation() {
         }
     }
 
-    private fun checkRoomDao() = runBlocking {
-        val favoriteDao = GlobalContext.get().get<RavenDatabase>().favoriteDao()
+    private fun checkFavoriteQuery() = runBlocking {
+        val runner = GlobalContext.get().get<DatabaseTransactionRunner>()
+        check(runner is RustConnectionTransactionRunner)
+        val favorites = FavoriteRepository(transactionRunner = runner)
         val unusedId = "r8-smoke-${UUID.randomUUID()}"
         val exists = withTimeout(CHECK_TIMEOUT_MS) {
-            favoriteDao.exists(SiteId.NHENTAI.value, FavoriteKind.COMIC, unusedId)
+            favorites.isFavorite(SiteId.NHENTAI, FavoriteKind.COMIC, unusedId)
         }
-        check(!exists) { "Room returned a favorite for a fresh synthetic ID" }
+        check(!exists) { "Library returned a favorite for a fresh synthetic ID" }
     }
 
     private fun samplePng(): ByteArray {

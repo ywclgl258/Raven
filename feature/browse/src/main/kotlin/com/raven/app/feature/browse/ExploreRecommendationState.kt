@@ -117,8 +117,9 @@ internal fun rankRecommendationCards(
     if (matches.size == CARD_LIMIT) return matches
 
     val remaining = CARD_LIMIT - matches.size
-    val supplement = nativeSupplement(likes, candidates, matches, remaining)
-        ?: supplementByAffinity(likes, candidates, matches, remaining)
+    val supplement = checkNotNull(nativeSupplement(likes, candidates, matches, remaining)) {
+        "Rust recommendation supplement (op 29) unavailable"
+    }
     return matches + supplement.map { (item, reason) ->
         SmartRecommendationCard(item, siteLabel(item.siteId), reason, matchedTags = emptyList(), score = 0.0)
     }
@@ -155,27 +156,6 @@ internal fun nativeSupplement(
             add(item to affinity.reason)
         }
     }
-}
-
-private fun supplementByAffinity(
-    likes: List<LikedMedia>,
-    candidates: List<MediaItem>,
-    matches: List<SmartRecommendationCard>,
-    limit: Int,
-): List<Pair<MediaItem, String>> {
-    val likedKeys = likes.mapTo(mutableSetOf()) { it.compositeKey }
-    val shown = matches.mapTo(mutableSetOf()) { it.item.browseKey }
-    val likedSites = likes.mapTo(mutableSetOf()) { it.siteId }
-    val likedKinds = likes.mapTo(mutableSetOf()) { it.kind }
-    return candidates.asSequence().filterNot { it.compositeKey in likedKeys || it.browseKey in shown }
-        .distinctBy { it.browseKey }
-        .map { item ->
-            item to when {
-                item.siteId in likedSites -> FeedAffinity.SAME_SITE
-                item.kind in likedKinds -> FeedAffinity.SAME_KIND
-                else -> FeedAffinity.GENERAL
-            }
-        }.sortedBy { it.second }.take(limit).map { (item, affinity) -> item to affinity.reason }.toList()
 }
 
 internal inline fun <T> readRecommendationInput(fallback: T, read: () -> T): T = try {

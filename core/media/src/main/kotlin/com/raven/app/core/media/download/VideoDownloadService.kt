@@ -9,6 +9,8 @@ import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.PlatformScheduler
 import androidx.media3.exoplayer.scheduler.Scheduler
+import com.raven.app.core.media.finishBlockedStart
+import com.raven.app.core.database.isRuntimeReady
 import com.raven.app.core.media.MediaEffect.*
 import com.raven.app.core.media.MediaEvent
 import com.raven.app.core.media.R
@@ -25,14 +27,31 @@ class VideoDownloadService : DownloadService(
     R.string.raven_video_download_channel,
     0,
 ) {
+    private val admitted by lazy { isRuntimeReady }
     private val engine: VideoDownloadEngine
         get() = GlobalContext.get().get()
+
+    // Media3 1.11.1 creates and resumes the manager in onCreate, then requires
+    // that exact helper in onDestroy. Only run this pair for an admitted instance.
+    override fun onCreate() {
+        if (admitted) super.onCreate()
+    }
+
+    override fun onDestroy() {
+        if (admitted) super.onDestroy()
+    }
 
     override fun getDownloadManager(): DownloadManager = engine.manager
 
     override fun getScheduler(): Scheduler = PlatformScheduler(this, PLATFORM_SCHEDULER_JOB_ID)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!admitted) {
+            return finishBlockedStart(
+                startId, FOREGROUND_NOTIFICATION_ID, NOTIFICATION_CHANNEL_ID,
+                R.string.raven_video_download_channel, R.drawable.ic_raven_notification_download,
+            )
+        }
         if (intent?.action == ACTION_PAUSE_ALL) {
             withDownloadFallback("VideoDownloadService", "Unable to pause video downloads from notification", Unit) {
                 engine.pauseAll()
@@ -116,6 +135,10 @@ class VideoDownloadService : DownloadService(
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        if (!admitted) {
+            stopSelfResult(startId)
+            return
+        }
         driveMedia(MediaEvent.VIDEO_TIMEOUT) { effect ->
             when (effect) {
                 PAUSE_TIMEOUT -> withDownloadFallback("VideoDownloadService", "Unable to pause timed-out video downloads", Unit) {

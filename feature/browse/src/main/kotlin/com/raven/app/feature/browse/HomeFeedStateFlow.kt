@@ -220,17 +220,10 @@ internal class HomeFeedStateFlow(
     )
 }
 
-internal fun unreadFollowChapters(follows: List<SeriesFollow>, inbox: List<UpdateInboxItem>): List<MediaItem> {
-    nativeUnreadChapters(follows, inbox)?.let { return it }
-    val active = follows.associateBy { "${it.siteId.value}:${it.seriesId}" }
-    return inbox.asSequence()
-        .filter { !it.isRead && it.sourceKind == InboxSourceKind.SERIES_FOLLOW && it.item.siteId == active[it.sourceId]?.siteId }
-        .sortedByDescending { it.discoveredAt }
-        .map { it.item }
-        .distinctBy { it.browseKey }
-        .take(12)
-        .toList()
-}
+internal fun unreadFollowChapters(follows: List<SeriesFollow>, inbox: List<UpdateInboxItem>): List<MediaItem> =
+    checkNotNull(nativeUnreadChapters(follows, inbox)) {
+        "Rust unread follow chapters (op 93) unavailable"
+    }
 
 internal fun nativeUnreadChapters(
     follows: List<SeriesFollow>,

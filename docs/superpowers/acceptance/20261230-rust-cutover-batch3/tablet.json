@@ -1,0 +1,42 @@
+{
+  "device": "25079RPDCC",
+  "api": 37,
+  "abi": "arm64-v8a",
+  "package": "com.raven.app.debug",
+  "appId": 10381,
+  "versionCode": 63,
+  "firstInstallTime": "2026-12-20 02:09:28",
+  "lastUpdateTime": "2026-12-30 02:08:12",
+  "signatureMatches": true,
+  "installAttempts": 1,
+  "launches": 1,
+  "installedSha256": "09085b06c5615590b97893772757d2dff3e3227ac5e3b93b40d47d39cd274232",
+  "sameInstallation": true,
+  "systemLaunchOk": true,
+  "foreground": true,
+  "labels": [
+    "首页",
+    "发现",
+    "搜索",
+    "鸦巢",
+    "我的"
+  ],
+  "officialNavigation": true,
+  "visitedTabs": [
+    "发现",
+    "搜索",
+    "鸦巢",
+    "我的",
+    "首页"
+  ],
+  "pid": 17924,
+  "samePidThroughout": true,
+  "processAlive": true,
+  "coreMapped": true,
+  "separateParserMapped": false,
+  "fatalErrors": 0,
+  "rustUnavailableErrors": 0,
+  "releaseUnchanged": true,
+  "debugTestUnchanged": true,
+  "powerAfter": "Awake"
+}

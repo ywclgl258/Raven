@@ -1,21 +1,19 @@
 package com.raven.app
 
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.database.model.AppSettings
-import com.raven.app.core.designsystem.theme.RavenTheme
-import com.raven.app.feature.settings.RavenPrivacyGate
-import java.util.concurrent.atomic.AtomicInteger
 import android.content.Context
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -23,16 +21,21 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.filters.SdkSuppress
+import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.security.PrivacyLockStore
 import com.raven.app.feature.settings.AppLockSessionCoordinator
+import com.raven.app.feature.settings.RavenPrivacyGate
 import com.raven.app.feature.settings.auth.SiteAuthActivity
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -205,19 +208,33 @@ class RavenColdLockTest {
         try {
             val lock = AppLockSessionCoordinator(vault, GlobalContext.get().get<AppDispatchers>())
             val entries = AtomicInteger()
+            lateinit var window: android.view.Window
+            fun protected() = window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
             compose.setContent {
                 RavenTheme {
+                    val activity = checkNotNull(LocalActivity.current)
+                    SideEffect { window = activity.window }
+                    activity.SecureHostWindow(false, false, lock.state.collectAsState().value, true)
                     RavenPrivacyGate(lock) { SideEffect { entries.incrementAndGet() } }
                 }
             }
             compose.runOnIdle {
                 assertEquals(0, entries.get())
-                lock.onSettingsLoaded(AppSettings(appLockEnabled = true))
+                assertTrue(protected())
+                lock.onSettingsLoaded(AppSettings(appLockEnabled = true, appLockTimeoutSeconds = 0))
             }
             compose.onNodeWithTag("raven_app_lock_overlay").assertIsDisplayed()
             assertEquals(0, entries.get())
+            compose.runOnIdle { assertTrue(protected()) }
             runBlocking { assertTrue(lock.verifyPin("498162")) }
-            compose.runOnIdle { assertTrue(entries.get() > 0) }
+            compose.runOnIdle {
+                assertTrue(entries.get() > 0)
+                assertTrue(!protected())
+                lock.onAppBackgrounded(1_000)
+                lock.onAppForegrounded(2_000)
+            }
+            compose.onNodeWithTag("raven_app_lock_overlay").assertIsDisplayed()
+            compose.runOnIdle { assertTrue(protected()) }
         } finally {
             vault.clearPin()
         }

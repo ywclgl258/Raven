@@ -9,6 +9,8 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.media.finishBlockedStart
+import com.raven.app.core.database.isRuntimeReady
 import com.raven.app.core.media.MediaEffect.*
 import com.raven.app.core.media.MediaEvent
 import com.raven.app.core.media.R
@@ -25,6 +27,7 @@ import org.koin.android.ext.android.inject
 
 /** Owns the system media session for a requested background playback handoff. */
 class RavenPlaybackService : MediaSessionService() {
+    private val admitted by lazy { isRuntimeReady }
     private val controller: PlayerSessionController by inject()
     private val settingsDataStore: SettingsDataStore by inject()
     private val scope = MainScope()
@@ -53,10 +56,11 @@ class RavenPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        if (!admitted) return
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this)
                 .setNotificationId(NOTIFICATION_ID)
-                .setChannelId("raven-playback")
+                .setChannelId(PLAYBACK_CHANNEL_ID)
                 .setChannelName(R.string.raven_playback_channel)
                 .build()
                 .apply { setSmallIcon(R.drawable.ic_raven_notification_video) },
@@ -68,6 +72,13 @@ class RavenPlaybackService : MediaSessionService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!admitted) {
+            super.onStartCommand(null, flags, startId)
+            return finishBlockedStart(
+                startId, NOTIFICATION_ID, PLAYBACK_CHANNEL_ID,
+                R.string.raven_playback_channel, R.drawable.ic_raven_notification_video,
+            )
+        }
         if (intent?.action == ACTION_START_PLAYBACK) {
             val pending = controller.backgroundPlayback.request
             val start = PlaybackSignal.VideoStart(
@@ -85,13 +96,13 @@ class RavenPlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
-        session?.takeIf { request === controller.backgroundPlayback.request }
+        session?.takeIf { admitted && request === controller.backgroundPlayback.request }
 
-    override fun onTaskRemoved(rootIntent: Intent?) = stopPlayback()
+    override fun onTaskRemoved(rootIntent: Intent?) = if (admitted) stopPlayback() else stopSelf()
 
     override fun onDestroy() {
         try {
-            dispatch(MediaEvent.VIDEO_DESTROY)
+            if (admitted) dispatch(MediaEvent.VIDEO_DESTROY) else scope.cancel()
         } finally {
             super.onDestroy()
         }
@@ -195,6 +206,7 @@ class RavenPlaybackService : MediaSessionService() {
     }
 
     companion object {
+        private const val PLAYBACK_CHANNEL_ID = "raven-playback"
         private const val NOTIFICATION_ID = 43
         internal const val ACTION_START_PLAYBACK = "com.raven.app.action.START_BACKGROUND_PLAYBACK"
     }

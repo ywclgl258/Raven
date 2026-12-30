@@ -34,6 +34,19 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.koin.core.context.GlobalContext
 
+internal fun fixtureWebp(width: Int, height: Int): ByteArray = ByteArrayOutputStream().apply {
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val webp = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else {
+        @Suppress("DEPRECATION") // API 24–29 has only the original WebP encoder.
+        Bitmap.CompressFormat.WEBP
+    }
+    try {
+        check(bitmap.compress(webp, 90, this))
+    } finally {
+        bitmap.recycle()
+    }
+}.toByteArray()
+
 class FourKhdReaderAndroidTest {
     @get:Rule val temp = TemporaryFolder(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
     private val url = "https://www.4khd.com/content/14/album.html"
@@ -62,14 +75,7 @@ class FourKhdReaderAndroidTest {
         )
         val detail = GalleryDetail(item, pageCount = pages.size, pages = pages)
         val requests = mutableListOf<String>()
-        val imgBytes = ByteArrayOutputStream().apply {
-            val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-            val webp = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else {
-                @Suppress("DEPRECATION") // API 24–29 has only the original WebP encoder.
-                Bitmap.CompressFormat.WEBP
-            }
-            check(bitmap.compress(webp, 90, this))
-        }.toByteArray()
+        val imgBytes = fixtureWebp(64, 64)
         val cert = HeldCertificate.Builder()
             .addSubjectAlternativeName("i0.wp.com")
             .build()

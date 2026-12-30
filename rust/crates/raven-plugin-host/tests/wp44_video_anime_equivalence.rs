@@ -486,32 +486,24 @@ impl PluginHttpTransport for Wp44MockHttp {
     }
 }
 
-fn wasm_path(id: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../../target/wasm-wp44/wasm32-wasip2/release/{id}.wasm"))
-}
-
 fn load_plugin(host: &WasmPluginHost, id: &str) -> (PathBuf, usize) {
-    let path = wasm_path(id);
-    if !path.exists() {
-        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("../../plugins/{id}/Cargo.toml"));
-        let target_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/wasm-wp44");
+    let expected_id = if id == "jav_guru" { "javguru" } else { id };
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let path = if id == "cospie" {
+        // Frozen: keep the historical fixture out of the live catalog.
+        let target = root.join("rust/target/wasm-canary");
         let status = Command::new("cargo")
-            .args([
-                "build",
-                "--manifest-path",
-                manifest.to_str().expect("manifest path"),
-                "--target",
-                "wasm32-wasip2",
-                "--release",
-                "--target-dir",
-                target_dir.to_str().expect("target dir"),
-            ])
+            .args(["build", "--locked", "--manifest-path"])
+            .arg(root.join("rust/plugins/cospie/Cargo.toml"))
+            .args(["--target", "wasm32-wasip2", "--release", "--target-dir"])
+            .arg(&target)
             .status()
-            .expect("spawn cargo build");
-        assert!(status.success(), "failed to auto-build plugin {id}");
-    }
+            .expect("build frozen fixture");
+        assert!(status.success());
+        target.join("wasm32-wasip2/release/cospie.wasm")
+    } else {
+        root.join(format!("shared/core-bridge/build/generated/wasm-plugins/v2-plugins/{expected_id}.wasm"))
+    };
     let bytes = std::fs::read(&path)
         .unwrap_or_else(|e| panic!("missing built wasm {}: {e}", path.display()));
     assert!(
@@ -520,7 +512,6 @@ fn load_plugin(host: &WasmPluginHost, id: &str) -> (PathBuf, usize) {
         bytes.len()
     );
     let summary = host.load_component(&bytes).expect("load component");
-    let expected_id = if id == "jav_guru" { "javguru" } else { id };
     assert_eq!(summary.id, expected_id);
     (path, bytes.len())
 }

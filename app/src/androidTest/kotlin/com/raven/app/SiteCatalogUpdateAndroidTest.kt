@@ -7,8 +7,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
+import com.raven.app.core.security.InMemoryVaultStorage
 import com.raven.app.core.security.SessionVault
-import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.security.VaultCipher
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.settings.SiteCatalogEndpoints
@@ -203,7 +204,10 @@ class SiteCatalogUpdateAndroidTest {
         }
         assertTrue("the base package must finish loading", started == true)
         android.util.Log.i("RavenUpdate", "base package loaded")
-        val basePlugins = appRegistry.builtIns
+        val sessions = SessionVault(koin.get<VaultCipher>(), InMemoryVaultStorage())
+        val replay = SignedUpdateReplay()
+        val local = context.installAccountReads(replay.originals(sessions).values.toList()).associateBy { it.id }
+        val basePlugins = appRegistry.builtIns.map { local[it.id] ?: it }
         assertTrue("The base package must provide the built-in sites", basePlugins.isNotEmpty())
 
         val packages = listOf("worker.dex", "mangacopy.dex", "copynovel.dex", "hanime1.dex", "asmr100.dex")
@@ -219,8 +223,7 @@ class SiteCatalogUpdateAndroidTest {
         )
         channel.server.dispatcher = channel.dispatcher()
         channel.server.start()
-        val sessions = koin.get<SessionVault>()
-        val runner = IsolatedSiteRunner(context, koin.get<HttpClientAdapter>(), sessions)
+        val runner = IsolatedSiteRunner(context, replay.worker, sessions)
         try {
             val entry = { id: String, version: Long, file: String, sha: String? ->
                 "{\"id\":\"" + id + "\",\"status\":\"active\",\"version\":" + version +
@@ -245,6 +248,9 @@ class SiteCatalogUpdateAndroidTest {
             val store = PreferenceDataStoreFactory.create { storeFile }
             val registry = SiteRegistry(basePlugins)
             fun codeLoader(original: SitePlugin, bundle: SiteCodeBundle): SitePlugin {
+                assertEquals(entryClass(original.id.value), bundle.entry)
+                assertTrue(packages.getValue("${original.id.value}.dex").contentEquals(bundle.site))
+                assertTrue(packages.getValue("worker.dex").contentEquals(bundle.worker))
                 val auth = original.authProvider
                 val provider = if (original.id.isLive && auth.credentialEndpoints.isNotEmpty()) {
                     SiteWorkerAuth(original, sessions) { login ->
@@ -260,6 +266,7 @@ class SiteCatalogUpdateAndroidTest {
                     authProvider = provider,
                     onWorkerIncompatible = { incompatible.set(true) },
                 ) { operation, payload ->
+                    replay.calls.add(operation)
                     runner.call(original.descriptor, bundle, operation, payload, index = original.videoSource?.publicIndex)
                 }
             }
@@ -329,36 +336,23 @@ class SiteCatalogUpdateAndroidTest {
             assertTrue("hanime1 foreign probe: ${baseResolvers[SiteId.HANIME1]}", baseResolvers.getValue(SiteId.HANIME1)[1].endsWith("resolved=null"))
             android.util.Log.i("RavenUpdate", "base state verified")
 
-            // The signed channel switches the three sites to the served packages without a reinstall.
+            fun assertUpdate(target: SiteRegistry, id: SiteId) {
+                val source = target.catalog.value.sources.getValue(id)
+                assertEquals("update", source.origin)
+                assertEquals(99L, source.version)
+                assertEquals("kotlin-dex", source.engine)
+                assertEquals(DeviceChannel.sha256(packages.getValue("${id.value}.dex")), source.digest)
+                assertEquals(source.version, target.version(id))
+            }
+
             syncer.refresh()
             assertEquals(1, menuReads)
-            assertEquals("update", registry.catalog.value.sources[SiteId.ASMR100]?.origin)
-            android.util.Log.i("RavenUpdate", "refresh finished")
-            val switched = registry.catalog.value.sources[SiteId.MANGACOPY]
-            assertNotNull("mangacopy must resolve to the update", switched)
-            assertEquals("update", switched!!.origin)
-            assertEquals(99L, switched.version)
-            assertEquals("kotlin-dex", switched.engine)
-            assertEquals(DeviceChannel.sha256(packages.getValue("mangacopy.dex")), switched.digest)
-            assertEquals("update", registry.catalog.value.sources[SiteId.COPYNOVEL]?.origin)
-            assertEquals("update", registry.catalog.value.sources[SiteId.HANIME1]?.origin)
-            assertEquals(99L, registry.version(SiteId.MANGACOPY))
-
-            // The updated site runs inside the isolated worker, not in the host process.
-            val updated = registry.get(SiteId.MANGACOPY)
-            assertNotNull(updated)
-            assertTrue(
-                "the updated site must run through the worker",
-                updated!!.javaClass.name.contains("PublicSitePlugin"),
-            )
+            local.keys.forEach { assertUpdate(registry, it) }
+            assertTrue(registry.require(SiteId.MANGACOPY) is PublicSitePlugin)
 
             val updateResolvers = listOf(SiteId.MANGACOPY, SiteId.COPYNOVEL, SiteId.HANIME1).associateWith { resolverProbe(it) }
             assertEquals(baseResolvers, updateResolvers)
-            for ((siteId, probes) in updateResolvers) {
-                android.util.Log.i("RavenUpdate", "resolverProbe ${siteId.value}: $probes")
-            }
-            android.util.Log.i("RavenUpdate", "link resolver matched base/update: ${updateResolvers.keys}")
-            android.util.Log.i("RavenUpdate", "switch verified")
+            replay.verify(registry, sessions)
             // A tampered package changes nothing: the switch is atomic. The channel announces the
             // digest of a new package but serves different bytes under it.
             val tamperedDigest = DeviceChannel.sha256(tamperedBytes)
@@ -374,9 +368,7 @@ class SiteCatalogUpdateAndroidTest {
             )
             val failure = runCatching { syncer.refresh() }.exceptionOrNull()
             assertNotNull("a tampered package must fail the refresh", failure)
-            assertEquals(99L, registry.version(SiteId.MANGACOPY))
-            assertEquals(99L, registry.version(SiteId.COPYNOVEL))
-            assertEquals("update", registry.catalog.value.sources[SiteId.COPYNOVEL]?.origin)
+            local.keys.forEach { assertUpdate(registry, it) }
             channel.corrupt.clear()
 
             android.util.Log.i("RavenUpdate", "tamper verified")
@@ -392,8 +384,7 @@ class SiteCatalogUpdateAndroidTest {
             ).joinToString(",")
             channel.publish(baseRevision + 3, blocked)
             syncer.refresh()
-            assertEquals(99L, registry.version(SiteId.MANGACOPY))
-            assertEquals("update", registry.catalog.value.sources[SiteId.MANGACOPY]?.origin)
+            assertUpdate(registry, SiteId.MANGACOPY)
 
             android.util.Log.i("RavenUpdate", "host gate verified")
             // A restart reads the persisted state and keeps the same trusted resolution.
@@ -402,8 +393,8 @@ class SiteCatalogUpdateAndroidTest {
             assertTrue(menuReads >= 2)
             assertTrue(restarted.require(SiteId.ASMR100).descriptor.sections.single { it.id == "favourites" }.requiresAuth)
             android.util.Log.i("RavenUpdate", "restart verified")
-            assertEquals(99L, restarted.version(SiteId.MANGACOPY))
-            assertEquals("update", restarted.catalog.value.sources[SiteId.MANGACOPY]?.origin)
+            assertUpdate(restarted, SiteId.MANGACOPY)
+            assertEquals(registry.catalog.value.sources, restarted.catalog.value.sources)
         } finally {
             runner.close()
             channel.server.shutdown()

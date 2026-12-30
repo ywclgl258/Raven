@@ -117,7 +117,9 @@ internal fun rankDiscoveryInterests(
     label: String,
 ): List<SmartRecommendationCard> {
     if (!interest.enabled) return emptyList()
-    val matches = nativeDiscoveryMatches(interest, candidates, homeKeys) ?: discoveryMatches(interest, candidates, homeKeys)
+    val matches = checkNotNull(nativeDiscoveryMatches(interest, candidates, homeKeys)) {
+        "Rust discovery interest matching (op 90) unavailable"
+    }
     return matches.map { SmartRecommendationCard(it.item, siteLabel, "兴趣命中 · $label", emptyList(), 0.0) }
 }
 
@@ -159,26 +161,6 @@ internal fun nativeDiscoveryMatches(
     }) {
         indices(candidates.size).also { require(it.isEmpty() || it.size in 3..6) }.map(candidates::get)
     }
-}
-
-private fun discoveryMatches(
-    interest: DiscoveryInterest,
-    candidates: List<DiscoveryCandidate>,
-    homeKeys: Set<String>,
-): List<DiscoveryCandidate> {
-    val selectedTag = interest.tag?.discoveryTagKey()
-    val matches = candidates.asSequence()
-        .filter { (item, sectionId) ->
-            item.siteId == interest.scope.siteId && item.kind == interest.scope.kind &&
-                item.id.isNotBlank() && item.title.isNotBlank() && item.url.isNotBlank() && !item.isDirectoryEntryItem() &&
-                (interest.sectionId == null || sectionId == interest.sectionId) &&
-                (interest.tag == null || selectedTag != null && item.tags.any { it.discoveryTagKey() == selectedTag })
-        }
-        .distinctBy { it.item.discoveryWorkKey() }
-        .sortedBy { it.item.discoveryWorkKey() in homeKeys }
-        .take(6)
-        .toList()
-    return matches.takeIf { it.size >= 3 }.orEmpty()
 }
 
 internal fun TagRef.discoveryTagKey(): Pair<String, String>? =

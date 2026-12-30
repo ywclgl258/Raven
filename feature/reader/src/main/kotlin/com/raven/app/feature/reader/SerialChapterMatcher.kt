@@ -1,5 +1,6 @@
 package com.raven.app.feature.reader
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteId
@@ -47,10 +48,14 @@ internal fun isMatchingSerialChapter(
     currentChapterId: String,
     currentChapterUrl: String,
     hints: List<String>,
-): Boolean =
-    chapter.id == currentChapterId ||
-        (currentChapterUrl.isNotBlank() && chapter.url == currentChapterUrl) ||
-        hints.any { hint -> hint.isNotBlank() && (chapter.id == hint || chapter.id.endsWith(":$hint")) }
+): Boolean = checkNotNull(RustParsers.request(89, {
+    text("MATCH_SERIAL_CHAPTER")
+    text(chapter.id)
+    text(chapter.url)
+    text(currentChapterId)
+    text(currentChapterUrl)
+    strings(hints)
+}) { flag() }) { "Rust serial chapter match (op 89) unavailable" }
 
 /**
  * Optional read-state bundle consumed by the shared chapter picker.
@@ -146,18 +151,21 @@ internal fun findNextUnreadChapter(
     currentChapter: MediaItem,
     progressByMediaId: Map<String, ReadingProgress>,
 ): MediaItem? {
-    if (chapters.isEmpty()) return null
-    val currentIndex = chapters.indexOfFirst { chapter ->
-        isMatchingSerialChapter(
-            chapter = chapter,
-            currentChapterId = currentChapter.id,
-            currentChapterUrl = currentChapter.extra["chapterUrl"].orEmpty(),
-            hints = serialChapterHints(currentChapter),
-        )
-    }
-    val startIndex = (currentIndex + 1).coerceAtLeast(0)
-    if (startIndex >= chapters.size) return null
-    return chapters.subList(startIndex, chapters.size).firstOrNull { chapter ->
-        progressByMediaId[chapter.id]?.completed != true
-    }
+    val index = checkNotNull(RustParsers.request(89, {
+        text("NEXT_UNREAD_CHAPTER")
+        text(currentChapter.id)
+        text(currentChapter.extra["chapterUrl"].orEmpty())
+        strings(serialChapterHints(currentChapter))
+        int(chapters.size)
+        chapters.forEach { chapter ->
+            text(chapter.id)
+            text(chapter.url)
+            flag(progressByMediaId[chapter.id]?.completed == true)
+        }
+    }) {
+        val idx = int()
+        require(if (chapters.isEmpty()) idx == -1 else idx in -1 until chapters.size)
+        idx
+    }) { "Rust next unread chapter (op 89) unavailable" }
+    return index.takeIf { it >= 0 }?.let(chapters::get)
 }

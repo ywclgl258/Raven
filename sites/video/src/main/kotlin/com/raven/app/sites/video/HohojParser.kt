@@ -58,7 +58,7 @@ internal object HohojParser {
         val id = videoId(resolvedSiteUri(card.links.first().href)) ?: return null
         if (card.title.isBlank()) return null
         return MediaItem(
-            SiteId.HOHOJ, id, videoUrl(id), MediaKind.VIDEO, card.title, coverUrl(card.images.firstOrNull()),
+            SiteId.HOHOJ, id, videoUrl(id), MediaKind.VIDEO, card.title, cardCover(card.images),
             durationSeconds = card.duration, extra = card.extra, rating = card.rating,
         )
     }
@@ -67,13 +67,20 @@ internal object HohojParser {
         val id = videoId(resolvedSiteUri(anchor.attr("href"))) ?: return null
         val title = VideoCardFields.title(anchor.selectFirst(".video-item-title")?.text())
         if (title.isBlank()) return null
+        val image = anchor.selectFirst("img[data-src],img[data-original]")
+        val cover = image?.let {
+            cardCover(listOf(it.attr("data-src"), it.attr("data-original"), it.attr("src")))
+        }.orEmpty().ifBlank {
+            val fallback = anchor.selectStream("img[src]").filter { it !== image }.findFirst().orElse(null)
+            coverUrl(fallback?.attr("src"))
+        }
         return MediaItem(
             siteId = SiteId.HOHOJ,
             id = id,
             url = videoUrl(id),
             kind = MediaKind.VIDEO,
             title = title,
-            coverUrl = coverUrl(anchor.selectFirst("img[src]")?.attr("src")),
+            coverUrl = cover,
             durationSeconds = anchor.listingDuration(),
             extra = anchor.videoLabels(),
             rating = VideoSiteSupport.parseRatingStars(anchor.selectFirst(".video-item-rating")?.text()),
@@ -255,6 +262,9 @@ internal object HohojParser {
     }
 
     private fun resolvedSiteUri(raw: String): URI? = siteUri(VideoSiteSupport.resolveAbsolute(BASE_URL, raw))
+
+    private fun cardCover(candidates: List<String>): String =
+        candidates.firstNotNullOfOrNull { coverUrl(it).ifBlank { null } }.orEmpty()
 
     private fun coverUrl(raw: String?): String {
         val url = VideoSiteSupport.resolveAbsolute(BASE_URL, raw)

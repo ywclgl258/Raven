@@ -30,25 +30,3 @@ fn disk_scan_validates_prefix_and_never_follows_a_parent_component() {
     std::fs::remove_file(file).unwrap();
     std::fs::remove_dir(folder).unwrap();
 }
-
-#[test]
-fn resume_requires_same_object_and_contiguous_bytes() {
-    use super::audio_transfer::{decide, Action};
-    for (status, range, length, matched, expected) in [
-        (206, "bytes 3-7/8", 5, true, Action::Append),
-        (206, "bytes 3-7/8", 5, false, Action::Restart),
-        (206, "bytes 2-7/8", 6, true, Action::Restart),
-        (206, "bytes 3-8/9", 6, true, Action::Restart),
-        (206, "bytes 3-7/8", 4, true, Action::Restart),
-        (206, "bytes 3-4/8", 2, true, Action::Restart),
-        (416, "bytes */8", 0, true, Action::Restart),
-        (200, "", 8, false, Action::Replace),
-        (200, "", 7, true, Action::Reject),
-        (403, "", 0, true, Action::Reject),
-    ] {
-        assert_eq!(decide(status, 3, 8, range, length, matched), expected);
-    }
-    assert_eq!(decide(416, 8, 8, "bytes */8", 0, true), Action::Complete);
-    assert_eq!(decide(416, 8, 8, "bytes */8", 0, false), Action::Restart);
-    assert_eq!(decide(206, 0, 8, "bytes 2-7/8", 6, true), Action::Reject);
-}

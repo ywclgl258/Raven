@@ -165,7 +165,7 @@ class NativeSiteExchangeTest {
             List(12) { IOException() },
         )) {
             val expected = kotlinFailure(chain)
-            if (RustParsers.available) assertEquals(expected, nativeFailure(chain))
+            assertEquals(expected, nativeFailure(chain))
         }
         assertSame(quota, SiteHttpErrorMapper.fromThrowable(IOException(quota)))
         val mapped = SiteHttpErrorMapper.fromThrowable(IOException(cancelled))
@@ -200,7 +200,7 @@ class NativeSiteExchangeTest {
         val statuses = listOf(100, 199, 200, 204, 299, 300, 302, 399, 400, 401, 403, 404, 429, 500, 503, 509, 599)
         for (check in listOf(null, false, true)) for (reporter in listOf(false, true)) for (status in statuses) {
             val expected = kotlinResponsePlan(status, check, reporter)
-            if (RustParsers.available) assertEquals(expected, nativeResponsePlan(status, check, reporter))
+            assertEquals(expected, nativeResponsePlan(status, check, reporter))
             assertEquals(expected, responsePlan(status, check, reporter))
         }
     }

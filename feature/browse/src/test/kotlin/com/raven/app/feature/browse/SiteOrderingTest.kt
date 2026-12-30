@@ -81,6 +81,9 @@ class SiteOrderingTest {
         val visible = listOf(a, b, c)
         // Missing one entry -> leave storage untouched.
         assertEquals(stored, SiteOrdering.applyVisibleReorder(stored, visible, listOf(b, a)))
+        assertSame(stored, SiteOrdering.applyVisibleReorder(stored, visible, listOf(b, a, b)))
+        assertSame(stored, SiteOrdering.applyVisibleReorder(stored, listOf(a, d), listOf(d, a)))
+        assertSame(stored, SiteOrdering.applyVisibleReorder(stored, listOf(c, a), listOf(a, c)))
     }
 
     @Test

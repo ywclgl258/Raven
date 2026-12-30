@@ -16,22 +16,23 @@ $profile = if ($Debug) { "debug" } else { "release" }
 $wasmOutDir = Join-Path $repoRoot "shared\core-bridge\build\generated\wasm"
 $desktopNativeDir = Join-Path $repoRoot "shared\core-bridge\build\native\desktop\win32-x86-64"
 $uniffiOutDir = Join-Path $repoRoot "shared\core-bridge\build\generated\uniffi\kotlin"
-$androidJniDir = Join-Path $repoRoot "shared\core-bridge\build\native\android\jniLibs"
+$androidJniDir = Join-Path $repoRoot "shared\core-bridge\build\native\androidCore\jniLibs"
 
 New-Item -ItemType Directory -Force -Path $wasmOutDir, $desktopNativeDir, $uniffiOutDir | Out-Null
 
-Write-Host "==> Building WASM plugin: sample-echo ($profile)..." -ForegroundColor Cyan
-& cargo build --manifest-path $pluginManifestPath --target wasm32-wasip2 @profileFlag
+# Match staged plugins and the host's size limit even when building a debug host.
+Write-Host "==> Building WASM test fixture: sample-echo (release)..." -ForegroundColor Cyan
+& cargo build --locked --manifest-path $pluginManifestPath --target wasm32-wasip2 --release
 if ($LASTEXITCODE -ne 0) { throw "Failed to build sample-echo WASM component" }
 
-$wasmSrc = Join-Path $rustDir "plugins\sample-echo\target\wasm32-wasip2\$profile\sample_echo.wasm"
+$wasmSrc = Join-Path $rustDir "plugins\sample-echo\target\wasm32-wasip2\release\sample_echo.wasm"
 $wasmDst = Join-Path $wasmOutDir "sample_echo.wasm"
 Copy-Item -Force $wasmSrc $wasmDst
 $wasmSizeKb = [Math]::Round((Get-Item $wasmDst).Length / 1KB, 2)
 Write-Host "    Copied sample_echo.wasm ($wasmSizeKb KB)" -ForegroundColor Green
 
 Write-Host "==> Building Rust core library for Windows x64 ($profile)..." -ForegroundColor Cyan
-& cargo build --manifest-path $manifestPath -p raven-ffi @profileFlag
+& cargo build --locked --manifest-path $manifestPath -p raven-ffi @profileFlag
 if ($LASTEXITCODE -ne 0) { throw "Failed to build raven-ffi for Windows x64" }
 
 $dllSrc = Join-Path $rustDir "target\$profile\raven_core.dll"
@@ -43,7 +44,7 @@ Write-Host "    Copied raven_core.dll ($dllSizeMb MB)" -ForegroundColor Green
 Write-Host "==> Generating UniFFI Kotlin bindings..." -ForegroundColor Cyan
 Push-Location $rustDir
 try {
-    & cargo run --manifest-path $manifestPath -p uniffi-bindgen -- generate `
+    & cargo run --locked --manifest-path $manifestPath -p uniffi-bindgen -- generate `
         --library $dllSrc `
         --language kotlin `
         --no-format `
@@ -62,34 +63,40 @@ if ($Android) {
             $sdkDir = ($sdkLine -replace "^sdk\.dir=", "").Replace("\:", ":").Replace("\\", "\").Trim()
         }
     }
-    if (-not $sdkDir -or -not (Test-Path $sdkDir)) {
-        $sdkDir = "D:\androidsdk"
-    }
+    $sdkDir = @($sdkDir, $env:ANDROID_HOME, $env:ANDROID_SDK_ROOT) |
+        Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } |
+        Select-Object -First 1
+    if (-not $sdkDir) { throw "Set sdk.dir in local.properties or ANDROID_HOME to the Android SDK." }
+    $versions = Get-Content -Raw -LiteralPath (Join-Path $repoRoot "gradle/libs.versions.toml")
+    if ($versions -cnotmatch '(?m)^\s*rustNdk\s*=\s*"([0-9.]+)"') { throw "Missing rustNdk version" }
+    $ndk = Join-Path $sdkDir "ndk/$($Matches[1])"
+    if (-not (Test-Path -LiteralPath (Join-Path $ndk "source.properties"))) { throw "Missing required NDK: $ndk" }
+    $oldNdkHome = $env:ANDROID_NDK_HOME
+    $oldNdkRoot = $env:ANDROID_NDK_ROOT
 
-    $ndkRoot = Join-Path $sdkDir "ndk"
-    $preferredNdk = Join-Path $ndkRoot "27.3.13750724"
-    if (Test-Path $preferredNdk) {
-        $env:ANDROID_NDK_HOME = $preferredNdk
-    } elseif (Test-Path $ndkRoot) {
-        $latestNdk = Get-ChildItem $ndkRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1
-        if (-not $latestNdk) { throw "No NDK found under $ndkRoot" }
-        $env:ANDROID_NDK_HOME = $latestNdk.FullName
-    } else {
-        throw "Android NDK directory not found under $sdkDir"
-    }
-
-    Write-Host "==> Building Rust core for Android ABIs using NDK: $env:ANDROID_NDK_HOME" -ForegroundColor Cyan
+    Write-Host "==> Building Rust core for Android ABIs using NDK: $ndk" -ForegroundColor Cyan
     New-Item -ItemType Directory -Force -Path $androidJniDir | Out-Null
     Push-Location $rustDir
     try {
+        $env:ANDROID_NDK_HOME = $ndk
+        $env:ANDROID_NDK_ROOT = $ndk
+        $cargoOutput = Join-Path (Split-Path -Parent $androidJniDir) "cargo"
         & cargo ndk `
+            --platform 24 `
             -t arm64-v8a `
             -t armeabi-v7a `
             -t x86_64 `
-            -o $androidJniDir `
-            build -p raven-ffi @profileFlag
+            -o $cargoOutput `
+            build --locked -p raven-ffi @profileFlag
         if ($LASTEXITCODE -ne 0) { throw "Failed to build raven-ffi for Android ABIs" }
+        foreach ($abi in @("arm64-v8a", "armeabi-v7a", "x86_64")) {
+            $destination = Join-Path $androidJniDir $abi
+            New-Item -ItemType Directory -Path $destination -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $cargoOutput "$abi\libraven_core.so") -Destination $destination -Force
+        }
     } finally {
+        $env:ANDROID_NDK_HOME = $oldNdkHome
+        $env:ANDROID_NDK_ROOT = $oldNdkRoot
         Pop-Location
     }
     Write-Host "    Android .so libraries written to $androidJniDir" -ForegroundColor Green

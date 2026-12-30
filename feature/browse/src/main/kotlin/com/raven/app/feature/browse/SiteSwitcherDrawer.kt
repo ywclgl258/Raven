@@ -117,8 +117,10 @@ private fun SiteSwitcherResults(
     management: @Composable (String?) -> Unit,
 ) {
     var pinnedExpanded by rememberSaveable { mutableStateOf(true) }
-    var dragOrder by remember(pinnedSiteIds) { mutableStateOf<List<SiteId>?>(null) }
-    val showPins = category == SiteSwitcherCategory.ALL && query.isEmpty() && !tiles.startupSiteMode
+    val showPins = query.isEmpty() && !tiles.startupSiteMode
+    var dragOrder by remember(pinnedSiteIds, category, showPins, dynamicSiteSorting) {
+        mutableStateOf<List<SiteId>?>(null)
+    }
     val listing = rememberSiteListing(
         sites, pinnedSiteIds, tiles.startupDefaultSiteId, siteOpenCounts, dynamicSiteSorting, category, query, showPins, dragOrder,
     )

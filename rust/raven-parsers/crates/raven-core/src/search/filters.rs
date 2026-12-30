@@ -126,10 +126,11 @@ pub(super) fn filter(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let mut values = Vec::new();
     for i in 0..r.count()? {
         let facets = fields(&mut r)?;
+        let has_author = crate::wire::flag(&mut r)?;
         let author = r.text()?;
         let tags = r.strings()?;
         let eligible = selected.iter().all(|&(key, value)| match key {
-            "创作者" => author == value,
+            "创作者" => has_author && author == value,
             "常见标签" => tags.contains(&value),
             _ => facets.contains(&(key, value)),
         });
@@ -214,6 +215,7 @@ mod tests {
         put_int(&mut data, 2);
         for id in ["42", "142"] {
             put_int(&mut data, 0);
+            put_int(&mut data, 1);
             put_text(&mut data, "a");
             texts(&mut data, &["tag"]);
             put_text(&mut data, id);
@@ -222,5 +224,26 @@ mod tests {
         assert_eq!(run(92, &data), Some(indices([0])));
         data.push(0);
         assert!(run(92, &data).is_none());
+    }
+
+    #[test]
+    fn empty_creator_filter_distinguishes_absent_author_from_empty_name() {
+        let mut data = Vec::new();
+        put_int(&mut data, 1);
+        put_text(&mut data, "创作者");
+        put_text(&mut data, "");
+        texts(&mut data, &[]);
+        put_int(&mut data, 2);
+        // Item 0: author == null
+        put_int(&mut data, 0);
+        put_int(&mut data, 0);
+        put_text(&mut data, "");
+        texts(&mut data, &[]);
+        // Item 1: author == AuthorRef(name = "")
+        put_int(&mut data, 0);
+        put_int(&mut data, 1);
+        put_text(&mut data, "");
+        texts(&mut data, &[]);
+        assert_eq!(run(92, &data), Some(indices([1])));
     }
 }

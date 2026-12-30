@@ -1,0 +1,49 @@
+{
+  "device": "25079RPDCC",
+  "api": 37,
+  "abi": "arm64-v8a",
+  "package": "com.raven.app.debug",
+  "appId": 10381,
+  "versionCode": 63,
+  "firstInstallTime": "2026-12-20 02:09:28",
+  "lastUpdateTime": "2026-12-30 08:49:26",
+  "signatureMatches": true,
+  "installAttempts": 1,
+  "launches": 1,
+  "launchState": "COLD",
+  "totalTimeMs": 930,
+  "installedSha256": "20e2f4a9e79abaa27522b5b0dbedd8320dcad5b015d5970682ed0a5695f28d1d",
+  "sameInstallation": true,
+  "systemLaunchOk": true,
+  "foreground": true,
+  "labels": [
+    "首页",
+    "发现",
+    "搜索",
+    "鸦巢",
+    "我的"
+  ],
+  "officialNavigation": true,
+  "visitedTabs": [
+    "发现",
+    "搜索",
+    "鸦巢",
+    "我的",
+    "首页"
+  ],
+  "subpageChecks": {
+    "鸦巢": ["收藏", "片单", "离线下载", "本地导入", "单图收藏"],
+    "我的": ["历史记录", "订阅与更新", "使用统计", "继续观看与阅读"],
+    "首页": ["站点账号", "原站收藏", "稍后再看", "全部频道", "本周热门", "最新更新", "角色与作品", "作者字母索引", "标签索引"]
+  },
+  "pid": 997,
+  "samePidThroughout": true,
+  "processAlive": true,
+  "coreMapped": true,
+  "separateParserMapped": false,
+  "fatalErrors": 0,
+  "rustUnavailableErrors": 0,
+  "releaseUnchanged": true,
+  "debugTestUnchanged": true,
+  "powerAfter": "Awake"
+}

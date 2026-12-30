@@ -438,4 +438,116 @@ class HomeSpeedOptimizationsTest {
                 tempDir.deleteRecursively()
             }
         }
+
+    @Test
+    fun `restricted sections block snapshot write and retain while load failure preserves content unless auth required`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val tempDir = Files.createTempDirectory("raven-home-op877-gates").toFile()
+            try {
+                val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+                val snapshotStore = HomeFeedSnapshotStore(directory = tempDir, ttlMs = 60_000L, clockMs = { 10_000L })
+                var mode = "ok"
+                val gatedSite = FakeSitePlugin(
+                    descriptor = SiteDescriptor(
+                        id = SiteId.HANIME1,
+                        displayName = "Hanime1",
+                        primaryKind = MediaKind.VIDEO,
+                        defaultHost = "hanime1.me",
+                        capabilities = setOf(SiteCapability.FEED),
+                        sections = listOf(SiteSectionSpec("vip", "VIP", requiresAuth = true)),
+                    ),
+                    homeHandler = {
+                        when (mode) {
+                            "restricted" -> HomeFeed(
+                                siteId = SiteId.HANIME1,
+                                sections = listOf(
+                                    FeedSection(
+                                        id = "vip",
+                                        title = "VIP",
+                                        items = listOf(sampleMediaItem(SiteId.HANIME1, "vip-1", MediaKind.VIDEO)),
+                                        seeAllRequest = FeedRequest(SiteId.HANIME1, section = "vip"),
+                                    ),
+                                ),
+                            )
+                            "transient_error" -> throw IllegalStateException("offline")
+                            "auth_error" -> throw com.raven.app.core.model.SiteException.AuthRequired("expired")
+                            else -> HomeFeed(
+                                siteId = SiteId.HANIME1,
+                                primaryFeedPage = FeedPage(
+                                    items = listOf(sampleMediaItem(SiteId.HANIME1, "pub-1", MediaKind.VIDEO)),
+                                ),
+                            )
+                        }
+                    },
+                )
+                val otherSite = FakeSitePlugin(
+                    descriptor = SiteDescriptor(
+                        id = SiteId.MISSAV,
+                        displayName = "MissAV",
+                        primaryKind = MediaKind.VIDEO,
+                        defaultHost = "missav.ws",
+                        capabilities = setOf(SiteCapability.FEED),
+                    ),
+                    homeHandler = {
+                        HomeFeed(
+                            siteId = SiteId.MISSAV,
+                            primaryFeedPage = FeedPage(
+                                items = listOf(sampleMediaItem(SiteId.MISSAV, "ms-1", MediaKind.VIDEO)),
+                            ),
+                        )
+                    },
+                )
+                harness.preferencesRepository.sites.selectActiveSiteAndRecordOpen(SiteId.HANIME1)
+                val vm = HomeViewModel(
+                    siteRegistry = SiteRegistry(listOf(gatedSite, otherSite)),
+                    preferencesRepository = harness.preferencesRepository,
+                    historyRepository = harness.historyRepository,
+                    favoriteRepository = harness.favoriteRepository,
+                    shelfRepository = harness.shelfRepository,
+                    browsePositionRepository = harness.browsePositionRepository,
+                    dispatchers = harness.dispatchers,
+                    dependencies = HomeViewModelDependencies(snapshotStore = snapshotStore),
+                )
+                vm.uiState.test {
+                    advanceUntilIdle()
+                    assertEquals(listOf("pub-1"), expectMostRecentItem().primaryItems.map { it.id })
+
+                    // Transient refresh failure keeps current content.
+                    mode = "transient_error"
+                    vm.refresh()
+                    advanceUntilIdle()
+                    val transientState = expectMostRecentItem()
+                    assertEquals(listOf("pub-1"), transientState.primaryItems.map { it.id })
+                    assertFalse(transientState.authGateRequired)
+
+                    // AuthRequired refresh failure clears content and raises auth gate.
+                    mode = "auth_error"
+                    vm.refresh()
+                    advanceUntilIdle()
+                    val authState = expectMostRecentItem()
+                    assertTrue(authState.primaryItems.isEmpty())
+                    assertTrue(authState.authGateRequired)
+
+                    // Restricted section is neither written to disk snapshot nor retained in memory.
+                    tempDir.listFiles()?.forEach { it.delete() }
+                    mode = "restricted"
+                    vm.refresh()
+                    advanceUntilIdle()
+                    val restrictedState = expectMostRecentItem()
+                    assertEquals(listOf("vip-1"), restrictedState.sections.single().items.map { it.id })
+                    assertTrue(tempDir.listFiles().orEmpty().isEmpty())
+
+                    vm.selectSite(SiteId.MISSAV)
+                    advanceUntilIdle()
+                    assertEquals(SiteId.MISSAV, expectMostRecentItem().activeSite?.id)
+                    val callsBeforeReturn = gatedSite.homeRequests.size
+                    vm.selectSite(SiteId.HANIME1)
+                    advanceUntilIdle()
+                    assertEquals(callsBeforeReturn + 1, gatedSite.homeRequests.size)
+                    cancelAndIgnoreRemainingEvents()
+                }
+            } finally {
+                tempDir.deleteRecursively()
+            }
+        }
 }

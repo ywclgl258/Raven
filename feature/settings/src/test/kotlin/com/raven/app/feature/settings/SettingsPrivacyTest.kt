@@ -100,7 +100,7 @@ class SettingsPrivacyTest {
         val coldStart = coordinator(store)
         coldStart.onSettingsLoaded(reset)
         assertTrue(coldStart.state.value.isLocked)
-        coldStart.onBiometricUnlocked()
+        coldStart.onBiometricUnlocked(checkNotNull(coldStart.biometricRevision()))
         assertTrue(coldStart.state.value.allowsOwnerAccess)
 
         settings.privacy.setAppLockEnabled(false)

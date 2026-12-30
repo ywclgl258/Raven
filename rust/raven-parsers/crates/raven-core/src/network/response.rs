@@ -56,6 +56,10 @@ pub(super) fn plan(mut r: Reader<'_>) -> Option<Vec<u8>> {
     Some(out)
 }
 
+pub(super) fn is_redirect(code: i32) -> bool {
+    matches!(code, 300..=303 | 307 | 308)
+}
+
 // A non-following range probe needs bytes of the target representation only.
 // A redirect's HTML is unrelated to that byte range, even when it has a length.
 pub(super) fn should_read(mut r: Reader<'_>) -> Option<Vec<u8>> {
@@ -65,7 +69,7 @@ pub(super) fn should_read(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let ranged = flag(&mut r)?;
     let follow = flag(&mut r)?;
     r.finish()?;
-    let redirect = matches!(code, 300..=303 | 307 | 308);
+    let redirect = is_redirect(code);
     let skip = head
         || matches!(code, 100..=199 | 204 | 205 | 304)
         || (media && ranged && !follow && redirect);

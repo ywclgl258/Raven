@@ -1,7 +1,7 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.DatabaseTransactionRunner
-import com.raven.app.core.database.RavenDatabase
+import com.raven.app.core.database.DEFAULT_WATCH_LATER_NAME
 import com.raven.app.core.database.Select
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.read
@@ -31,7 +31,7 @@ internal class BackupSnapshotReader(
                 listOf(
                     Shelf(
                         id = Shelf.WATCH_LATER_ID,
-                        name = RavenDatabase.DEFAULT_WATCH_LATER_NAME,
+                        name = DEFAULT_WATCH_LATER_NAME,
                         isSystem = true,
                         createdAt = now,
                         modifiedAt = now,

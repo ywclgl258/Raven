@@ -11,7 +11,7 @@ import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.entity.InboxDismissedEntity
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
-import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.rustRunner
 import com.raven.app.core.database.read
 import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.database.write
@@ -140,7 +140,7 @@ internal class SubscriptionInboxStore(
             }
             // Resolve duplicate IDs against the same pre-sync snapshot. The last
             // payload wins while the database retains already-read flags and newer timestamps.
-            if (transactionRunner.nativeRoom != null && writeDistinctInTransaction(normalized.associateBy { it.id }.values)) {
+            if (transactionRunner.rustRunner != null && writeDistinctInTransaction(normalized.associateBy { it.id }.values)) {
                 return@transactionRunner
             }
             val existingById = normalized
@@ -170,9 +170,9 @@ internal class SubscriptionInboxStore(
     /** Saved searches have already removed duplicate results against the same snapshot. */
     internal suspend fun writeDistinctInTransaction(entries: Collection<UpdateInboxItem>): Boolean {
         if (entries.isEmpty()) return true
-        val room = transactionRunner.nativeRoom ?: return false
-        room.writeBatch(Change.MergeInbox, entries.map { it.toEntity().arguments() }) ?: return false
-        checkNotNull(room.write(Change.PruneInbox, UpdateInboxDao.MAX_INBOX_ITEMS))
+        val runner = transactionRunner.rustRunner ?: return false
+        checkNotNull(runner.writeBatch(Change.MergeInbox, entries.map { it.toEntity().arguments() }))
+        checkNotNull(runner.write(Change.PruneInbox, UpdateInboxDao.MAX_INBOX_ITEMS))
         return true
     }
 
@@ -183,7 +183,7 @@ internal class SubscriptionInboxStore(
 
     suspend fun markRead(ids: Collection<String>) {
         if (ids.isEmpty()) return
-        val written = transactionRunner.nativeRoom?.writeBatch(Change.SetRead, ids.distinct().map { arrayOf<Any?>(it, true) })
+        val written = transactionRunner.rustRunner?.writeBatch(Change.SetRead, ids.distinct().map { arrayOf<Any?>(it, true) })
         if (written == null) transactionRunner {
             ids.distinct().chunked(SubscriptionRepository.SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
                 checkNotNull(updateInboxDao).markReadByIds(chunk)

@@ -1,5 +1,6 @@
 package com.raven.app.feature.library
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.sortedByNaturalName
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.domain.CompletionPolicy
@@ -227,28 +228,35 @@ private fun filterAndSort(
     filters: ShelfDetailFilterState,
     now: Long,
 ): List<ShelfEntryUi> {
-    val query = filters.searchQuery.trim().lowercase()
+    if (entries.isEmpty()) return emptyList()
     val windowMs = filters.addedWindow.windowMs
-    val filtered = entries.filter { entry ->
-        val matchesQuery = query.isEmpty() ||
-            entry.title.lowercase().contains(query) ||
-            entry.siteLabel.lowercase().contains(query) ||
-            entry.siteId.value.lowercase().contains(query) ||
-            entry.mediaId.lowercase().contains(query)
-        val matchesCompletion = when (filters.completionFilter) {
-            ShelfCompletionFilter.ALL -> true
-            ShelfCompletionFilter.UNCOMPLETED -> !entry.completed
-            ShelfCompletionFilter.COMPLETED -> entry.completed
-        }
-        val matchesKind = filters.mediaKindFilter == null || entry.kind == filters.mediaKindFilter
-        val matchesSite = filters.siteIdFilter == null || entry.siteId == filters.siteIdFilter
-        val matchesWindow = windowMs == null || (entry.addedAt > 0L && (now - entry.addedAt) <= windowMs)
-        matchesQuery && matchesCompletion && matchesKind && matchesSite && matchesWindow
-    }
-    return when (filters.viewSort) {
-        ShelfViewSort.MANUAL -> filtered.sortedBy { it.position }
-        ShelfViewSort.NEWEST -> filtered.sortedByDescending { it.addedAt }
-        ShelfViewSort.OLDEST -> filtered.sortedBy { it.addedAt }
-        ShelfViewSort.TITLE_AZ -> filtered.sortedByNaturalName { it.title }
-    }
+    val ordered = checkNotNull(
+        RustParsers.request(733, {
+            text("SHELF_DETAIL_FILTER_SORT")
+            text(filters.searchQuery)
+            text(filters.completionFilter.name)
+            flag(filters.mediaKindFilter != null)
+            text(filters.mediaKindFilter?.name.orEmpty())
+            flag(filters.siteIdFilter != null)
+            text(filters.siteIdFilter?.value.orEmpty())
+            flag(windowMs != null)
+            long(windowMs ?: 0L)
+            long(now)
+            text(filters.viewSort.name)
+            int(entries.size)
+            entries.forEach { entry ->
+                text(entry.title)
+                text(entry.siteLabel)
+                text(entry.siteId.value)
+                text(entry.mediaId)
+                flag(entry.completed)
+                text(entry.kind.name)
+                long(entry.addedAt)
+                int(entry.position)
+            }
+        }) {
+            indices(entries.size).map { entries[it] }
+        },
+    ) { "Rust shelf detail filter and sort (op 733) unavailable" }
+    return if (filters.viewSort == ShelfViewSort.TITLE_AZ) ordered.sortedByNaturalName { it.title } else ordered
 }

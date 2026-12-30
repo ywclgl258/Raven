@@ -116,7 +116,7 @@ struct ReadV2 {
     cached_client: Option<Client>,
 }
 
-fn is_public_ip(addr: IpAddr) -> bool {
+pub(super) fn is_public_ip(addr: IpAddr) -> bool {
     match addr {
         IpAddr::V4(v4) => {
             let o = v4.octets();
@@ -435,11 +435,9 @@ fn client_v2_for(route: &RouteV2, raw_roots: Option<&[Vec<u8>]>) -> Result<Clien
         ),
         None => builder.resolve_to_addrs(&route.host, &route.addresses),
     };
-    if let Some(certs) = raw_roots {
-        for der in certs {
-            let cert = Certificate::from_der(der).map_err(|_| Failure::Setup)?;
-            builder = builder.add_root_certificate(cert);
-        }
+    if let Some(certs) = raw_roots.filter(|c| !c.is_empty()) {
+        let tls = super::tls_chain::build_client_config(certs, &[b"h2", b"http/1.1"])?;
+        builder = builder.use_preconfigured_tls(tls);
     } else if let Some(certs) = ROOTS.get() {
         for cert in certs {
             builder = builder.add_root_certificate(cert.clone());
@@ -486,6 +484,7 @@ async fn produce_reqwest(mut read: ReadV2, tx: &mpsc::Sender<Event>) -> Result<(
 
     let open = async {
         let mut attempt = 0;
+        let mut aia_attempted = false;
         loop {
             let req = client
                 .request(read.method.clone(), read.url.clone())
@@ -500,6 +499,27 @@ async fn produce_reqwest(mut read: ReadV2, tx: &mpsc::Sender<Event>) -> Result<(
                 Ok(Ok(resp)) => return Ok(resp),
                 Ok(Err(err)) => {
                     let failure = network_error(err);
+                    if failure == Failure::Tls
+                        && !aia_attempted
+                        && !read.route.isolated
+                        && !read.route.lan_http
+                    {
+                        aia_attempted = true;
+                        if let Some(host) = read.url.host_str() {
+                            let urls = super::tls_chain::take_aia_urls(host);
+                            if !urls.is_empty()
+                                && super::tls_chain::fetch_aia_intermediates(
+                                    urls,
+                                    read.route.proxy,
+                                    read.route.connect_ms,
+                                    deadline,
+                                )
+                                .await
+                            {
+                                continue;
+                            }
+                        }
+                    }
                     if attempt == 0
                         && read.retry
                         && read.route.proxy.is_none()
@@ -541,7 +561,7 @@ async fn produce_reqwest(mut read: ReadV2, tx: &mpsc::Sender<Event>) -> Result<(
         .unwrap_or_default();
     let headers = encode_response_headers(response.headers())?;
     let redirect = read.follow
-        && matches!(code, 300..=303 | 307 | 308)
+        && crate::network::response::is_redirect(i32::from(code))
         && response.headers().contains_key("location");
     let no_body = head_request || redirect || matches!(code, 100..=199 | 204 | 205 | 304);
     if !no_body
@@ -602,8 +622,7 @@ mod android_bound {
     use hyper::body::Bytes;
     use hyper::Request as HyperRequest;
     use hyper_util::rt::TokioIo;
-    use rustls::pki_types::{CertificateDer, ServerName};
-    use rustls::{ClientConfig, RootCertStore};
+    use rustls::pki_types::ServerName;
     use std::os::fd::AsRawFd;
     use tokio::net::TcpSocket;
     use tokio_rustls::TlsConnector;
@@ -613,24 +632,9 @@ mod android_bound {
         fn android_setsocknetwork(network: u64, fd: std::ffi::c_int) -> std::ffi::c_int;
     }
 
-    #[allow(deprecated)]
     fn build_tls_connector(raw_roots: Option<&[Vec<u8>]>) -> Result<TlsConnector, Failure> {
-        let mut store = RootCertStore::empty();
-        if let Some(certs) = raw_roots {
-            for der in certs {
-                store
-                    .add(CertificateDer::from(der.clone()))
-                    .map_err(|_| Failure::Setup)?;
-            }
-        } else {
-            return Err(Failure::Setup);
-        }
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let config = ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|_| Failure::Setup)?
-            .with_root_certificates(store)
-            .with_no_client_auth();
+        let certs = raw_roots.filter(|c| !c.is_empty()).ok_or(Failure::Setup)?;
+        let config = super::super::tls_chain::build_client_config(certs, &[b"http/1.1"])?;
         Ok(TlsConnector::from(Arc::new(config)))
     }
 
@@ -731,7 +735,7 @@ mod android_bound {
         let code = resp.status().as_u16();
         let headers = encode_response_headers(resp.headers())?;
         let redirect = read.follow
-            && matches!(code, 300..=303 | 307 | 308)
+            && crate::network::response::is_redirect(i32::from(code))
             && resp.headers().contains_key("location");
         let no_body = head_request || redirect || matches!(code, 100..=199 | 204 | 205 | 304);
         send_event(

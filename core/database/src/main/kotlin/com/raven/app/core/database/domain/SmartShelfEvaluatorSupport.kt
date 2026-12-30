@@ -13,13 +13,12 @@ import com.raven.app.core.model.TagRef
 
 internal const val DAY_MS: Long = 24L * 60L * 60L * 1000L
 
-internal fun rustShelf(
+internal fun RustParsers.Packet.shelfFilter(
     shelf: SmartShelf,
     spec: SmartShelfFilterSpec,
-    catalog: List<SmartShelfEntry>,
     now: Long,
     limit: Int,
-): Pair<Int, List<SmartShelfEntry>>? = RustParsers.request(20, {
+): Boolean {
     long(now)
     int(limit)
     text(if (spec.isEmpty) shelf.rule.name else "")
@@ -37,6 +36,17 @@ internal fun rustShelf(
             text(name)
         }
     }
+    return include.isNotEmpty() || exclude.isNotEmpty()
+}
+
+internal fun rustShelf(
+    shelf: SmartShelf,
+    spec: SmartShelfFilterSpec,
+    catalog: List<SmartShelfEntry>,
+    now: Long,
+    limit: Int,
+): Pair<Int, List<SmartShelfEntry>>? = RustParsers.request(20, {
+    val needsTags = shelfFilter(shelf, spec, now, limit)
     int(catalog.size)
     for (entry in catalog) {
         text(entry.siteId.value)
@@ -46,7 +56,7 @@ internal fun rustShelf(
         int(if (entry.isOffline) 1 else 0)
         int(if (entry.started) 1 else 0)
         int(if (entry.completed) 1 else 0)
-        val tags = if (include.isEmpty() && exclude.isEmpty()) emptyList() else entry.tags
+        val tags = if (needsTags) entry.tags else emptyList()
         int(tags.size * 2)
         for (tag in tags) {
             for (raw in listOf(tag.slug, tag.label)) {

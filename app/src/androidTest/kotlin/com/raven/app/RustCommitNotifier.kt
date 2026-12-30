@@ -29,8 +29,11 @@ internal class RustCommitNotifier(private val database: RavenDatabase) {
         incrementVersions = observedTableVersions.javaClass
             .getDeclaredMethod("increment", Set::class.java)
             .apply { isAccessible = true }
-        notifyObserversByTableNames = InvalidationTracker::class.java
-            .getMethod("notifyObserversByTableNames\$room_runtime", Set::class.java)
+        // WorkManager's Room and the standalone fixture use different Kotlin module suffixes.
+        notifyObserversByTableNames = InvalidationTracker::class.java.declaredMethods.single {
+            it.name.substringBefore('$') == "notifyObserversByTableNames" &&
+                it.parameterTypes.contentEquals(arrayOf(Set::class.java))
+        }
     }
 
     fun notifyCommitted(tables: Collection<String>) {

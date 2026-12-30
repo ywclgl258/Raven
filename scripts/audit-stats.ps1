@@ -61,10 +61,10 @@ function Get-MatchCount($Files, [string]$Pattern) {
 
 # 1. 模块与代码量（模块清单来自 settings.gradle.kts）
 $settings = Get-Content -Raw -LiteralPath "settings.gradle.kts"
-# 文档基线对应默认 Android 构建，只统计顶层 include，排除 raven.v2 条件块。
+# 文档基线对应默认 Android 构建，统计原生应用模块，单独维护的 Rust 桥接层不计入应用模块数。
 $modules = [regex]::Matches($settings, '(?m)^include\s*\(([^)]*)\)') |
     ForEach-Object { [regex]::Matches($_.Groups[1].Value, '"(:[^"]+)"') } |
-    ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+    ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne ':shared:core-bridge' } | Sort-Object -Unique
 
 $moduleSources = foreach ($module in $modules) {
     $relative = $module.TrimStart(":").Replace(":", "/")
@@ -82,10 +82,10 @@ $unitTestCount = Get-MatchCount $unitFiles '@Test\b'
 $androidTestCount = Get-MatchCount $androidFiles '@Test\b'
 
 # 3. Room schema
-$databaseSource = Get-Content -Raw -LiteralPath "core/database/src/main/kotlin/com/raven/app/core/database/RavenDatabase.kt"
+$databaseSource = Get-Content -Raw -LiteralPath "core/database/src/testFixtures/kotlin/com/raven/app/core/database/RavenDatabase.kt"
 $entities = ([regex]::Matches($databaseSource, '\w+Entity::class')).Count
 $schemaVersion = [regex]::Match($databaseSource, 'SCHEMA_VERSION:\s*Int\s*=\s*(\d+)').Groups[1].Value
-$migrationSource = Get-Content -Raw -LiteralPath "core/database/src/main/kotlin/com/raven/app/core/database/NativeSchemaMigration.kt"
+$migrationSource = Get-Content -Raw -LiteralPath "core/database/src/testFixtures/kotlin/com/raven/app/core/database/NativeSchemaMigration.kt"
 $countsRaw = [regex]::Match($migrationSource, 'nativeSchemaStatementCounts\s*=\s*intArrayOf\(([^)]+)\)').Groups[1].Value
 $migrations = if ($countsRaw) { @($countsRaw.Split(',') | Where-Object { $_.Trim().Length -gt 0 }).Count - 1 } else { 0 }
 $exportedSchemas = @(Get-ChildItem -Path "core/database/schemas/com.raven.app.core.database.RavenDatabase" -Filter *.json -File).Count

@@ -17,6 +17,14 @@ pub struct DynamicProxyConfig {
     pub bypass_hosts: Vec<String>,
 }
 
+pub(crate) fn is_proxy_domain(config: &RwLock<Option<DynamicProxyConfig>>, domain: &str) -> bool {
+    config.read().is_ok_and(|proxy| {
+        proxy
+            .as_ref()
+            .is_some_and(|p| p.proxy_url.domain() == Some(domain))
+    })
+}
+
 /// Returns `true` when `host` matches any OS proxy bypass pattern (exact host, `*.domain` /
 /// `*domain` suffix, `.domain` suffix, or IP prefix wildcard like `127.*` / `192.168.*`).
 pub fn should_bypass_proxy(host: &str, patterns: &[String]) -> bool {
@@ -47,7 +55,7 @@ pub fn should_bypass_proxy(host: &str, patterns: &[String]) -> bool {
     })
 }
 
-use crate::dns::Ipv4FirstResolver;
+use crate::dns::{Ipv4FirstResolver, MediaResolver};
 use crate::error::NetError;
 
 /// Embedded Let's Encrypt ISRG Root X1 certificate matching v1 `res/raw/isrg_root_x1.pem`.
@@ -267,13 +275,25 @@ fn profile_config(profile: ClientProfile) -> ProfileConfig {
     }
 }
 
-fn build_client(
+fn build_client<R: reqwest::dns::Resolve + 'static>(
     cfg: ProfileConfig,
     isrg_cert: &Certificate,
-    resolver: Arc<Ipv4FirstResolver>,
+    resolver: Arc<R>,
     dynamic_proxy: Arc<RwLock<Option<DynamicProxyConfig>>>,
     force_no_redirect: bool,
 ) -> Result<Client, NetError> {
+    client_builder(cfg, isrg_cert, resolver, dynamic_proxy, force_no_redirect)
+        .build()
+        .map_err(|err| NetError::ClientBuild(err.to_string()))
+}
+
+fn client_builder<R: reqwest::dns::Resolve + 'static>(
+    cfg: ProfileConfig,
+    isrg_cert: &Certificate,
+    resolver: Arc<R>,
+    dynamic_proxy: Arc<RwLock<Option<DynamicProxyConfig>>>,
+    force_no_redirect: bool,
+) -> reqwest::ClientBuilder {
     let mut builder = Client::builder()
         .add_root_certificate(isrg_cert.clone())
         .dns_resolver(resolver)
@@ -303,8 +323,6 @@ fn build_client(
     }
 
     builder
-        .build()
-        .map_err(|err| NetError::ClientBuild(err.to_string()))
 }
 
 /// Pre-built pool of specialized `reqwest::Client` instances matching v1 `RavenOkHttpPool`.
@@ -326,6 +344,7 @@ pub struct RavenHttpPool {
     page_no_redirect: Client,
     api_no_redirect: Client,
     image_no_redirect: Client,
+    media_identity: Client,
     media_no_redirect: Client,
     external_api_no_redirect: Client,
     external_download_no_redirect: Client,
@@ -339,12 +358,13 @@ impl RavenHttpPool {
             .map_err(|err| NetError::Tls(format!("Failed to parse ISRG Root X1 PEM: {err}")))?;
         let resolver = Arc::new(Ipv4FirstResolver);
         let dynamic_proxy = Arc::new(RwLock::new(None));
+        let media_resolver = Arc::new(MediaResolver(Arc::clone(&dynamic_proxy)));
 
         Ok(Self {
             page: build_client(profile_config(ClientProfile::Page), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), false)?,
             api: build_client(profile_config(ClientProfile::Api), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), false)?,
             image: build_client(profile_config(ClientProfile::Image), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), false)?,
-            media: build_client(profile_config(ClientProfile::Media), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), false)?,
+            media: build_client(profile_config(ClientProfile::Media), &isrg_cert, Arc::clone(&media_resolver), Arc::clone(&dynamic_proxy), false)?,
             probe: build_client(profile_config(ClientProfile::Probe), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
             lan: build_client(profile_config(ClientProfile::Lan), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
             external_api: build_client(profile_config(ClientProfile::ExternalApi), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), false)?,
@@ -352,7 +372,22 @@ impl RavenHttpPool {
             page_no_redirect: build_client(profile_config(ClientProfile::Page), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
             api_no_redirect: build_client(profile_config(ClientProfile::Api), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
             image_no_redirect: build_client(profile_config(ClientProfile::Image), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
-            media_no_redirect: build_client(profile_config(ClientProfile::Media), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
+            // A byte range and its strong validator refer to the wire representation.
+            // Keep unexpected encodings visible so a download can refuse the response.
+            media_identity: client_builder(
+                profile_config(ClientProfile::Media),
+                &isrg_cert,
+                Arc::clone(&media_resolver),
+                Arc::clone(&dynamic_proxy),
+                true,
+            )
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
+            .build()
+            .map_err(|err| NetError::ClientBuild(err.to_string()))?,
+            media_no_redirect: build_client(profile_config(ClientProfile::Media), &isrg_cert, media_resolver, Arc::clone(&dynamic_proxy), true)?,
             external_api_no_redirect: build_client(profile_config(ClientProfile::ExternalApi), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
             external_download_no_redirect: build_client(profile_config(ClientProfile::ExternalDownload), &isrg_cert, Arc::clone(&resolver), Arc::clone(&dynamic_proxy), true)?,
             dynamic_proxy,
@@ -420,13 +455,35 @@ pub async fn execute_with_redirect_guard(
     profile: ClientProfile,
     method: Method,
     url: &Url,
-    mut headers: HeaderMap,
+    headers: HeaderMap,
     body: Option<Bytes>,
     max_redirects: usize,
 ) -> Result<Response, NetError> {
+    execute_with_redirect_policy(pool, profile, method, url, headers, body, max_redirects, |_| true).await
+}
+
+/// Check the destination before the first request and before each redirect is sent.
+pub async fn execute_with_redirect_policy(
+    pool: &RavenHttpPool,
+    profile: ClientProfile,
+    method: Method,
+    url: &Url,
+    mut headers: HeaderMap,
+    body: Option<Bytes>,
+    max_redirects: usize,
+    allow: impl Fn(&Url) -> bool,
+) -> Result<Response, NetError> {
     sanitize_headers_for_profile(profile, &mut headers);
 
-    let client = pool.no_redirect_client(profile);
+    let client = if profile == ClientProfile::Media
+        && headers
+            .get(reqwest::header::ACCEPT_ENCODING)
+            .is_some_and(|v| v == "identity")
+    {
+        &pool.media_identity
+    } else {
+        pool.no_redirect_client(profile)
+    };
     let origin_url = url.clone();
     let mut current_url = url.clone();
     let mut current_method = method;
@@ -434,6 +491,13 @@ pub async fn execute_with_redirect_guard(
     let mut redirects_followed = 0usize;
 
     loop {
+        // Only the configured proxy may use its own DNS exception. A bypass rule
+        // must not turn that name into a direct media destination on any hop.
+        let targets_proxy = profile == ClientProfile::Media
+            && current_url.domain().is_some_and(|host| is_proxy_domain(&pool.dynamic_proxy, host));
+        if targets_proxy || !allow(&current_url) {
+            return Err(NetError::CredentialViolation("Download destination denied".into()));
+        }
         let mut req = client
             .request(current_method.clone(), current_url.clone())
             .headers(headers.clone());

@@ -1,0 +1,5 @@
+siteId,分组,能力,插件来源,场景,批次,更新版本,入口,执行引擎,回退次数,包SHA256,结论,范围
+hohoj,VIDEO,链接解析,update,正常,all,8,linkResolver,APK-host,0,3494e56c3d06a353bfa8445019bd396c9db55b6b640d1064fd754ba80a12364e,已核验,宿主解析同站链接与基础包一致
+hohoj,VIDEO,链接解析,update,错误,all,8,linkResolver,APK-host,0,3494e56c3d06a353bfa8445019bd396c9db55b6b640d1064fd754ba80a12364e,已核验,基础包和更新后均拒绝异站域名
+hohoj,VIDEO,限流,update,错误,all,8,feed-429,kotlin-dex+APK,1,3494e56c3d06a353bfa8445019bd396c9db55b6b640d1064fd754ba80a12364e,已核验,默认列表 HTTP 429 与基础包均返回 RateLimited，重试提示一致，工作进程调用后由宿主回退处理
+hohoj,VIDEO,错误,update,错误,all,8,feed-503,kotlin-dex+APK,1,3494e56c3d06a353bfa8445019bd396c9db55b6b640d1064fd754ba80a12364e,已核验,默认列表 HTTP 503 与基础包均返回 Network，工作进程调用后由宿主回退处理

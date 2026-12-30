@@ -1,6 +1,7 @@
 package com.raven.app.core.database.domain
 
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.WatchProgress
 
@@ -60,6 +61,9 @@ object CompletionPolicy {
         }
         return progress.positionMs >= threshold
     }
+
+    internal fun watchKind(progress: WatchProgress): MediaKind =
+        if (progress.audioTrackMarker() != null) MediaKind.AUDIO else MediaKind.VIDEO
 
     private fun WatchProgress.audioTrackMarker(): String? = quality?.takeIf { it.startsWith("track:") }
         ?.substringAfter(':')

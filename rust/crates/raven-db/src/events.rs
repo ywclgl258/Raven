@@ -14,6 +14,7 @@ pub enum DbTable {
     ImageFavorites,
     TagSubscriptions,
     SavedSearches,
+    SubscriptionTotals,
     UpdateInbox,
     InboxDismissed,
     BlockedTerms,

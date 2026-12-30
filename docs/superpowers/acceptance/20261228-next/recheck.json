@@ -1,0 +1,53 @@
+{
+  "methods": {
+    "pilot": "com.raven.app.SiteCatalogUpdateAndroidTest#deviceSwitchesToTheUpdatedPackageAndRollsBack",
+    "all": "com.raven.app.SiteIsolationTest#allPackagesLoadAndPublicPageParsesOutsideHost"
+  },
+  "revision": 13,
+  "indexWorkerSha256": "b1514e7a3d84608ece823cf9cd5888584eaae4f13d364b84b7af50d584bcc31d",
+  "inputSha256": {
+    "pilot": "148a828ef7a7e7a32dcc2a0a690b90676558b2da2d123561bf825f77603efd07",
+    "all": "d8e8ef984cce509ef332afaeb5ba0ea72d92810ed745209b0302baa57dc325d5",
+    "index": "32c0d06889e02f676a3ca43c59a30d7098de201d2738ead0fd9263512c014420"
+  },
+  "outputSha256": {
+    "replay.csv": "90244268b3678bc1bdb5e69fb5c8367b2442c509c752caea7fe0ed68e61e4df9",
+    "pending.csv": "149b8179ed0ae68ca219ea67f6e57134494883362c28ae20e03a4bad81091fb3"
+  },
+  "counts": {
+    "已核验": 166,
+    "受阻": 4,
+    "未覆盖": 687
+  },
+  "byMethod": {
+    "pilot": {
+      "已核验": 14
+    },
+    "all": {
+      "已核验": 152,
+      "受阻": 4
+    }
+  },
+  "engines": {
+    "kotlin-dex": 10,
+    "kotlin-dex+APK": 76,
+    "APK-host": 80
+  },
+  "changedRows": {
+    "link": "hohoj-recheck.csv",
+    "count": 4,
+    "changes": "Only the package SHA-256 changed in these four rows. All other replay rows and pending.csv are identical."
+  },
+  "apks": {
+    "finish2": {
+      "candidate.apk": "987759079db625e710d63f96d8346382160248428ceeff41c234308c0298d7f3",
+      "tests.apk": "a372d1bd542ee6b24b7fe84348d78963189b148f8a0fd5a03edb48b9fa9e1bfa"
+    },
+    "finish3": {
+      "candidate.apk": "987759079db625e710d63f96d8346382160248428ceeff41c234308c0298d7f3",
+      "tests.apk": "782153f83acb9380edff4b83fabbf41b9c38c909fe0d193e1c0ba870f96e6e8f"
+    }
+  },
+  "v2IndexSha256": "08708f619f3e4a3177605c3d9713a5091975923b912a9a7f6c1ecd30bd46567c",
+  "debugSiteDexSha256": "9ee060f5f3de177611e260f37df5afe31f025f94031246a1a732da9097fd618e"
+}

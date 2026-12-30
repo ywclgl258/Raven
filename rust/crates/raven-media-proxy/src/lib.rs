@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod cache;
 pub mod error;
+mod hls;
 pub mod refresh;
 pub mod server;
 pub mod unwrap;
@@ -14,6 +15,7 @@ pub use cache::{
     MP4_SEEK_MAX_BYTES, OPTIONAL_STREAM_MAX_BYTES,
 };
 pub use error::ProxyError;
+pub use hls::{allowed as allowed_media_target, is_playlist as is_hls_playlist};
 pub use refresh::{
     should_refresh_on_status, BoxFuture, RefreshCoordinator, RefreshedStreamTarget,
     StreamUrlRefresher,

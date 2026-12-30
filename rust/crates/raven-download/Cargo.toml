@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+raven-transfer = { path = "../../raven-parsers/crates/raven-transfer" }
 raven-model.workspace = true
 raven-db.workspace = true
 raven-net.workspace = true

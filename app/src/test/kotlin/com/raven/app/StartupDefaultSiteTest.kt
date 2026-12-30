@@ -19,7 +19,7 @@ class StartupDefaultSiteTest {
     fun `remember last used does not override active site`() {
         val settings = AppSettings(activeSiteId = SiteId.NHENTAI)
 
-        assertNull(resolveStartupDefaultSite(settings, registeredSiteIds))
+        assertEquals(StartupSitePlan(SiteId.NHENTAI, false, SiteId.NHENTAI), startupSitePlan(settings, registeredSiteIds))
     }
 
     @Test
@@ -30,8 +30,8 @@ class StartupDefaultSiteTest {
         )
 
         assertEquals(
-            SiteId.MANGACOPY,
-            resolveStartupDefaultSite(settings, registeredSiteIds),
+            StartupSitePlan(SiteId.MANGACOPY, true, SiteId.MANGACOPY),
+            startupSitePlan(settings, registeredSiteIds),
         )
     }
 
@@ -42,7 +42,7 @@ class StartupDefaultSiteTest {
             startupDefaultSiteId = SiteId.MANGACOPY,
         )
 
-        assertNull(resolveStartupDefaultSite(settings, registeredSiteIds))
+        assertEquals(StartupSitePlan(SiteId.MANGACOPY, false, SiteId.MANGACOPY), startupSitePlan(settings, registeredSiteIds))
     }
 
     @Test
@@ -52,7 +52,7 @@ class StartupDefaultSiteTest {
             startupDefaultSiteId = SiteId.RETIRED_KBJ,
         )
 
-        assertNull(resolveStartupDefaultSite(settings, registeredSiteIds))
+        assertEquals(StartupSitePlan(SiteId.R34V, false, SiteId.R34V), startupSitePlan(settings, registeredSiteIds))
     }
 
     @Test
@@ -64,7 +64,7 @@ class StartupDefaultSiteTest {
     fun `retired vomic active site is replaced by registered fallback`() {
         val settings = AppSettings(activeSiteId = SiteId.RETIRED_VOMIC)
 
-        assertNull(resolveStartupDefaultSite(settings, registeredSiteIds))
+        assertEquals(StartupSitePlan(SiteId.R34V, true, null), startupSitePlan(settings, registeredSiteIds))
         assertTrue(settings.activeSiteId !in registeredSiteIds)
     }
 
@@ -81,7 +81,23 @@ class StartupDefaultSiteTest {
 
         assertTrue(frozen !in visibleIds)
         val settings = AppSettings(activeSiteId = frozen, startupDefaultSiteId = frozen)
-        assertNull(resolveStartupDefaultSite(settings, visibleIds))
+        assertEquals(StartupSitePlan(SiteId.R34V, true, null), startupSitePlan(settings, visibleIds))
+    }
+
+    @Test
+    fun hiddenAndPrivateSitesDoNotLeakIntoPreconnect() {
+        val settings = AppSettings(
+            activeSiteId = SiteId.NHENTAI,
+            startupDefaultSiteId = SiteId.R34V,
+            hiddenSiteIds = setOf(SiteId.R34V),
+        )
+        assertEquals(StartupSitePlan(SiteId.NHENTAI, false, SiteId.NHENTAI), startupSitePlan(settings, registeredSiteIds))
+        val private = settings.copy(incognitoSiteIds = setOf(SiteId.NHENTAI.value))
+        assertEquals(StartupSitePlan(SiteId.NHENTAI, false, null), startupSitePlan(private, registeredSiteIds))
+        assertNull(startupSitePlan(settings.copy(incognitoMode = true), registeredSiteIds).preconnect)
+        val hidden = settings.copy(hiddenSiteIds = registeredSiteIds.toSet())
+        assertEquals(StartupSitePlan(null, false, null), startupSitePlan(hidden, registeredSiteIds))
+        assertEquals(StartupSitePlan(null, false, null), startupSitePlan(settings, emptyList()))
     }
 
     private fun stubSitePlugin(id: SiteId): SitePlugin = object : SitePlugin {

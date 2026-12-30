@@ -5,7 +5,9 @@ import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -13,6 +15,218 @@ import org.junit.Test
 
 /** P4 step 3: drives the JNI SQLite connection layer (host library built with `sqlite`). */
 class NativeSqliteConnectionTest {
+    @Test
+    fun failed_journal_write_preserves_the_previous_phase_and_all_live_records() {
+        RustParsers.loadOrThrow()
+        val dir = Files.createTempDirectory("raven-cutover-journal").toFile()
+        try {
+            val file = File(dir, "raven.db")
+            val journal = DatabaseCutover(file).journalFile
+            openLibraryDatabase(file).use { it.writePreference("settings", "key", "string", "value", 1) }
+            journal.writeText("SWITCHING")
+            val blocked = File(journal.path + ".tmp")
+            check(blocked.mkdir())
+            assertThrows(IllegalStateException::class.java) { openLibraryDatabase(file).close() }
+            assertEquals("SWITCHING", journal.readText())
+            check(blocked.delete())
+            repeat(2) {
+                openLibraryDatabase(file).use {
+                    assertEquals(listOf(listOf("value")), it.query("SELECT value FROM preference_values"))
+                }
+                assertEquals("SWITCHED", journal.readText())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun switched_corruption_keeps_the_last_snapshot_and_never_rolls_back_silently() {
+        RustParsers.loadOrThrow()
+        val dir = Files.createTempDirectory("raven-cutover-damaged").toFile()
+        try {
+            val file = File(dir, "raven.db")
+            val snapshot = File(dir, "raven.db.cutover-snapshot")
+            val journal = DatabaseCutover(file).journalFile
+            openLibraryDatabase(file).use { it.snapshotTo(snapshot.absolutePath) }
+            val saved = snapshot.readBytes()
+            journal.writeText("SWITCHED")
+            file.writeText("damaged")
+            assertThrows(IllegalStateException::class.java) { openLibraryDatabase(file).close() }
+            assertEquals("damaged", file.readText())
+            assertEquals("SWITCHED", journal.readText())
+            assertTrue("last snapshot lost", snapshot.isFile)
+            assertArrayEquals(saved, snapshot.readBytes())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun unsealed_snapshot_logs_are_preserved_before_any_sqlite_open() {
+        RustParsers.loadOrThrow()
+        val dir = Files.createTempDirectory("raven-cutover-unsealed").toFile()
+        try {
+            val file = File(dir, "raven.db")
+            val snapshot = File(dir, "raven.db.cutover-snapshot")
+            val journal = DatabaseCutover(file).journalFile
+            openLibraryDatabase(file).use { it.snapshotTo(snapshot.absolutePath) }
+            val saved = snapshot.readBytes()
+            check(file.delete())
+            for (phase in listOf("VERIFIED", "SWITCHING")) {
+                journal.writeText(phase)
+                for (suffix in listOf("-wal", "-journal")) {
+                    val log = File(snapshot.path + suffix).apply { writeText("unsealed") }
+                    assertThrows(IllegalStateException::class.java) { openLibraryDatabase(file).close() }
+                    assertFalse(file.exists())
+                    assertEquals(phase, journal.readText())
+                    assertArrayEquals(saved, snapshot.readBytes())
+                    assertEquals("unsealed", log.readText())
+                    check(log.delete())
+                }
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun startup_recovers_only_a_verified_snapshot_and_never_replays_it_after_switch() {
+        RustParsers.loadOrThrow()
+        val dir = Files.createTempDirectory("raven-cutover-startup").toFile()
+        try {
+            val file = File(dir, "raven.db")
+            val journal = DatabaseCutover(file).journalFile
+            val snapshot = File(dir, "raven.db.cutover-snapshot")
+            openLibraryDatabase(file).use { db ->
+                db.execute("INSERT INTO favorites VALUES ('local','COMIC','before','Original','','',1,'{}')")
+                db.snapshotTo(snapshot.absolutePath)
+            }
+            check(file.delete())
+            for (phase in listOf(null, "PREPARED", "SEALED", "SWITCHED", "invalid")) {
+                if (phase != null) journal.writeText(phase)
+                assertThrows(IllegalStateException::class.java) { openLibraryDatabase(file).close() }
+                assertTrue(snapshot.isFile)
+                assertFalse(file.exists())
+            }
+            journal.writeText("SWITCHING")
+            openLibraryDatabase(file).use { db ->
+                assertEquals(listOf(listOf("before", "Original")), db.query("SELECT target_id,title FROM favorites"))
+                assertEquals("SWITCHED", journal.readText())
+                db.snapshotTo(snapshot.absolutePath)
+                db.execute("INSERT INTO favorites VALUES ('local','COMIC','after','Later','','',2,'{}')")
+            }
+            openLibraryDatabase(file).use { db ->
+                assertEquals(listOf(listOf("before"), listOf("after")), db.query("SELECT target_id FROM favorites ORDER BY added_at"))
+                assertEquals("ok", db.integrityCheck())
+                assertTrue(db.query("PRAGMA foreign_key_check").isEmpty())
+            }
+            check(file.delete())
+            journal.writeText("VERIFIED")
+            assertThrows(IllegalStateException::class.java) { openLibraryDatabase(file).close() }
+            assertFalse(file.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun incompatible_snapshot_cannot_replace_a_live_library_or_advance_its_journal() {
+        RustParsers.loadOrThrow()
+        val dir = Files.createTempDirectory("raven-cutover-schema").toFile()
+        try {
+            val file = File(dir, "raven.db")
+            val journal = DatabaseCutover(file).journalFile
+            val snapshot = File(dir, "raven.db.cutover-snapshot")
+            openLibraryDatabase(file).use { db ->
+                db.execute("INSERT INTO favorites VALUES ('local','COMIC','book','Original','','',1,'{}')")
+                db.snapshotTo(snapshot.absolutePath)
+                db.execute("UPDATE favorites SET title='Updated' WHERE target_id='book'")
+                assertEquals(0, db.walCheckpointTruncate().first)
+            }
+            val original = file.readBytes()
+            val compatible = snapshot.readBytes()
+            val changes = listOf(
+                "PRAGMA user_version = 21" to "user_version",
+                "PRAGMA user_version = 0" to "user_version",
+                "UPDATE room_master_table SET identity_hash='bad' WHERE id = 42" to "identity_hash",
+                "DELETE FROM room_master_table WHERE id = 42" to "identity_hash",
+            )
+            for (phase in listOf("VERIFIED", "SWITCHING")) {
+                journal.writeText(phase)
+                for ((sql, field) in changes) {
+                    snapshot.writeBytes(compatible)
+                    NativeSqliteConnection.openForCutover(snapshot.absolutePath).use { it.execute(sql) }
+                    val incompatible = snapshot.readBytes()
+                    val failure = assertThrows(IllegalStateException::class.java) { openLibraryDatabase(file).close() }
+                    assertTrue(failure.message.orEmpty().contains(field))
+                    assertArrayEquals(original, file.readBytes())
+                    assertArrayEquals(incompatible, snapshot.readBytes())
+                    assertEquals(phase, journal.readText())
+                }
+            }
+
+            // Even with a compatible snapshot and identical key counts, reopening must retain the update.
+            snapshot.writeBytes(compatible)
+            assertEquals(0L, File(dir, "raven.db-wal").length())
+            repeat(2) {
+                openLibraryDatabase(file).use { db ->
+                    assertEquals(listOf(listOf("Updated")), db.query("SELECT title FROM favorites WHERE target_id='book'"))
+                    assertEquals("SWITCHED", journal.readText())
+                    assertFalse(snapshot.exists())
+                }
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun interrupted_cutover_preserves_commits_in_a_newer_wal_and_rejects_an_orphan_log() {
+        RustParsers.loadOrThrow()
+        val dir = Files.createTempDirectory("raven-cutover-wal").toFile()
+        try {
+            val file = File(dir, "raven.db")
+            val journal = DatabaseCutover(file).journalFile
+            val snapshot = File(dir, "raven.db.cutover-snapshot")
+            val wal = File(dir, "raven.db-wal")
+            val (main, log) = openLibraryDatabase(file).use { db ->
+                db.execute("INSERT INTO favorites VALUES ('local','COMIC','before','Original','','',1,'{}')")
+                assertEquals(0, db.walCheckpointTruncate().first)
+                db.snapshotTo(snapshot.absolutePath)
+                val sealed = file.readBytes()
+                db.execute("INSERT INTO favorites VALUES ('local','COMIC','wal','Committed','','',2,'{}')")
+                // Capture a process-death image before closing the final handle checkpoints it.
+                assertArrayEquals(sealed, file.readBytes())
+                sealed to wal.readBytes()
+            }
+            assertTrue(log.isNotEmpty())
+            journal.writeText("SWITCHING")
+            check(file.delete())
+            wal.writeBytes(log)
+            assertThrows(IllegalStateException::class.java) { openLibraryDatabase(file).close() }
+            assertFalse(file.exists())
+            assertArrayEquals(log, wal.readBytes())
+            assertTrue(snapshot.isFile)
+            assertEquals("SWITCHING", journal.readText())
+
+            file.writeBytes(main)
+            repeat(2) {
+                openLibraryDatabase(file).use { db ->
+                    assertEquals(
+                        listOf(listOf("before", "Original"), listOf("wal", "Committed")),
+                        db.query("SELECT target_id,title FROM favorites ORDER BY added_at"),
+                    )
+                    assertEquals("ok", db.integrityCheck())
+                    assertEquals("SWITCHED", journal.readText())
+                    assertFalse(snapshot.exists())
+                }
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun stats_use_utc_cutoffs_between_local_calendar_days() = runBlocking {
         assumeTrue(RustParsers.load())

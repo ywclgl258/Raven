@@ -3,13 +3,15 @@ package com.raven.app.core.database.repository
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
-import com.raven.app.core.database.Select
+import com.raven.app.core.database.PrivateLibraryVisibility
+import com.raven.app.core.database.RustConnectionTransactionRunner
 import com.raven.app.core.database.dao.DownloadCatalogRow
 import com.raven.app.core.database.domain.SmartShelfEvaluator
-import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.model.SmartShelfEntry
-import com.raven.app.core.database.read
+import com.raven.app.core.database.model.SmartShelfOverview
+import com.raven.app.core.database.rustRunner
+import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.FavoriteItem
@@ -47,23 +49,15 @@ internal class ShelfCatalogFlow(
     private val clock: () -> Long,
 ) {
     @OptIn(FlowPreview::class)
-    private fun buildCatalogFlow(): Flow<List<SmartShelfEntry>> {
+    private fun daoCatalog(): Flow<List<SmartShelfEntry>> {
         val progressAndFavs = combine(
-            transactionRunner.read(Select.Watches, native = { watches(it) }) {
-                checkNotNull(daos.watchProgressDao).observeAll()
-            }.map { rows -> rows.map { it.toDomain() } },
-            transactionRunner.read(Select.Readings, native = { readings(it) }) {
-                checkNotNull(daos.readingProgressDao).observeAll()
-            }.map { rows -> rows.map { it.toDomain() } },
-            transactionRunner.read(Select.MediaFavorites, native = { favorites(it) }) {
-                checkNotNull(daos.favoriteDao).observeMediaFavorites()
-            }.map { rows -> rows.map { it.toDomain() } },
+            checkNotNull(daos.watchProgressDao).observeAll().map { rows -> rows.map { it.toDomain() } },
+            checkNotNull(daos.readingProgressDao).observeAll().map { rows -> rows.map { it.toDomain() } },
+            checkNotNull(daos.favoriteDao).observeMediaFavorites().map { rows -> rows.map { it.toDomain() } },
         ) { watches, readings, favs -> Triple(watches, readings, favs) }
 
         val catalogDownloads = (
-            transactionRunner.read(Select.DownloadCatalog, native = { catalogDownloads(it) }) {
-                daos.libraryQueryDao?.observeDownloadCatalogRows()
-            }
+            daos.libraryQueryDao?.observeDownloadCatalogRows()
                 ?: checkNotNull(daos.downloadItemDao).observeAll().map { rows ->
                     rows.map { row ->
                         DownloadCatalogRow(
@@ -84,9 +78,7 @@ internal class ShelfCatalogFlow(
             .map { rows -> rows.map(DownloadCatalogRow::toCatalogDownloadItem) }
 
         val shelvesAndDownloads = combine(
-            transactionRunner.read(Select.AllShelfItems, native = { observeItems(it) }) {
-                checkNotNull(daos.shelfItemDao).observeAll()
-            }.map { rows -> rows.map { it.toDomain() } },
+            checkNotNull(daos.shelfItemDao).observeAll().map { rows -> rows.map { it.toDomain() } },
             catalogDownloads,
         ) { shelfItems, downloads -> shelfItems to downloads }
 
@@ -123,7 +115,36 @@ internal class ShelfCatalogFlow(
             .flowOn(dispatchers.default)
     }
 
-    private val sharedCatalog: Flow<List<SmartShelfEntry>>? = catalogRuntime.scope?.let { scope ->
+    private data class Snapshot<T>(
+        val entries: List<T>,
+        val visibility: PrivateLibraryVisibility?,
+    )
+
+    private fun buildCatalogFlow(): Flow<Snapshot<SmartShelfEntry>> {
+        val runner = transactionRunner.rustRunner
+            ?: return daoCatalog().map { Snapshot(it, null) }
+        return nativeSnapshots(runner) { runner.rustQueries.smartCatalog(it) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> nativeSnapshots(
+        runner: RustConnectionTransactionRunner,
+        query: suspend (PrivateLibraryVisibility?) -> List<T>,
+    ): Flow<Snapshot<T>> {
+        val visibility = privateLibrary?.observe() ?: flowOf(null)
+        val tables = setOf(
+            "shelves", "shelf_items", "favorites", "watch_progress", "reading_progress",
+            "download_items", "media_tag_cache", "backup_restore_journal",
+        )
+        return visibility.flatMapLatest { policy ->
+            if (policy?.restoring == true) flowOf(Snapshot(emptyList<T>(), policy))
+            else runner.observeTables(tables, catalogRuntime.debounceMs) {
+                Snapshot(query(policy), policy)
+            }
+        }.distinctUntilChanged()
+    }
+
+    private val sharedCatalog: Flow<Snapshot<SmartShelfEntry>>? = catalogRuntime.scope?.let { scope ->
         buildCatalogFlow().shareIn(
             scope = scope,
             started = SharingStarted.WhileSubscribed(CATALOG_SHARE_STOP_TIMEOUT_MS),
@@ -131,10 +152,22 @@ internal class ShelfCatalogFlow(
         )
     }
 
-    // Apply visibility after replay, in the consumer's flow.
-    fun observeCatalog(): Flow<List<SmartShelfEntry>> = (sharedCatalog ?: buildCatalogFlow())
-        .filterLibraryMedia(privateLibrary, SmartShelfEntry::siteId, SmartShelfEntry::mediaId)
-        .distinctUntilChanged()
+    // Discard stale results, including counts and inherited chapter metadata from unlocked reads.
+    private fun <T> Flow<Snapshot<T>>.visible(): Flow<List<T>> =
+        withLibraryVisibility(privateLibrary) { snapshot, current ->
+            if (current?.restoring == true || snapshot.visibility != current) emptyList() else snapshot.entries
+        }.distinctUntilChanged()
+
+    fun observeCatalog(): Flow<List<SmartShelfEntry>> {
+        val snapshots = sharedCatalog ?: buildCatalogFlow()
+        if (transactionRunner.rustRunner != null) return snapshots.visible()
+        return snapshots.withLibraryVisibility(privateLibrary) { snapshot, current ->
+            snapshot.entries.visibleTo(current)
+        }.distinctUntilChanged()
+    }
+
+    private fun List<SmartShelfEntry>.visibleTo(policy: PrivateLibraryVisibility?): List<SmartShelfEntry> =
+        if (policy == null) this else filter { policy.allowsMedia(it.siteId, it.mediaId) }
 
     private class CatalogInputs(
         val watches: List<WatchProgress>,
@@ -145,18 +178,53 @@ internal class ShelfCatalogFlow(
         val cachedTags: Map<String, List<TagRef>>,
     )
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeSmartShelfOverviews(
+        policy: PrivateLibraryVisibility?,
+        nowProvider: () -> Long,
+    ): Flow<List<SmartShelfOverview>> =
+        smartShelves.observeSmartShelves().flatMapLatest { shelves ->
+            if (shelves.isEmpty()) flowOf(emptyList()) else overviews(shelves, policy, nowProvider)
+        }
+
+    private fun overviews(
+        shelves: List<SmartShelf>,
+        policy: PrivateLibraryVisibility?,
+        nowProvider: () -> Long,
+    ): Flow<List<SmartShelfOverview>> {
+        val runner = transactionRunner.rustRunner
+        if (runner == null || (privateLibrary == null && policy != null)) {
+            return observeCatalog().map { catalog ->
+                val visible = catalog.visibleTo(policy)
+                val now = nowProvider()
+                shelves.map { SmartShelfEvaluator.overview(it, visible, now) }
+            }
+        }
+        return nativeSnapshots(runner) { current ->
+            if (policy != null && policy != current) return@nativeSnapshots emptyList()
+            val now = nowProvider()
+            runner.readLocked { it.shelfOverviews(current, shelves, now) }
+                ?: runner.rustQueries.smartCatalog(current).let { catalog ->
+                    shelves.map { SmartShelfEvaluator.overview(it, catalog, now) }
+                }
+        }.visible()
+    }
+
     fun observeSmartShelfEntries(
         smartShelf: SmartShelf,
         nowProvider: () -> Long = clock,
-    ): Flow<List<SmartShelfEntry>> =
-        observeCatalog().map { catalog ->
-            SmartShelfEvaluator.evaluate(smartShelf, catalog, now = nowProvider())
-        }
+    ): Flow<List<SmartShelfEntry>> {
+        val runner = transactionRunner.rustRunner
+            ?: return observeCatalog().map { SmartShelfEvaluator.evaluate(smartShelf, it, nowProvider()) }
+        return nativeSnapshots(runner) { current ->
+            val now = nowProvider()
+            runner.readLocked { it.shelfEntries(current, smartShelf, now) }
+                ?: SmartShelfEvaluator.evaluate(smartShelf, runner.rustQueries.smartCatalog(current), now)
+        }.visible()
+    }
 
     fun observeSmartShelfMatchCount(smartShelf: SmartShelf): Flow<Int> =
-        observeCatalog().map { catalog ->
-            SmartShelfEvaluator.countMatches(smartShelf, catalog, now = clock())
-        }.distinctUntilChanged()
+        overviews(listOf(smartShelf), null, clock).map { it.singleOrNull()?.matchCount ?: 0 }.distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeSmartShelfEntries(

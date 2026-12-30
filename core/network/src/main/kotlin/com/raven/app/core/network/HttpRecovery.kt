@@ -2,6 +2,7 @@ package com.raven.app.core.network
 
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.sitespi.SiteHttpRequest
+import okhttp3.HttpUrl
 
 internal data class BrowserPlan(
     val inspectBody: Boolean,
@@ -63,3 +64,40 @@ internal fun redirectDecision(
         require(!it.refresh || (it.invalidate && retry && current && !cancelled))
     }
 }) { "Rust redirect decision (op 604) unavailable" }
+
+internal enum class HttpFollowUp {
+    REVALIDATE, CHECK_CACHE, RETURN, FOLLOW, FOLLOW_GET,
+    REJECT_IMAGE, REJECT_IMAGE_DOWNGRADE, REJECT_DIRECT, REJECT_DOWNGRADE, LIMIT,
+}
+
+internal fun RavenHttpClient.followUp(
+    status: Int,
+    method: String,
+    hops: Int,
+    hasLocation: Boolean,
+    target: HttpUrl?,
+    secure: Boolean,
+    cached: Boolean,
+    allowRedirects: Boolean,
+    noImageRedirects: Boolean,
+    tag: SiteRequestTag?,
+): HttpFollowUp = checkNotNull(RustParsers.request(656, {
+    text("HOP")
+    int(status)
+    text(method)
+    int(hops)
+    text(when {
+        !hasLocation -> "ABSENT"
+        target == null -> "INVALID"
+        target.isHttps -> "HTTPS"
+        else -> "HTTP"
+    })
+    flag(secure)
+    flag(cached)
+    flag(allowRedirects)
+    flag(followSslRedirects)
+    flag(imageRedirectGuard)
+    flag(noImageRedirects)
+    flag(singleExchangeGuard)
+    flag(directRouteOnly && target != null && !useCopyDirect(true, tag?.siteId, target))
+}) { HttpFollowUp.valueOf(text()) }) { "Rust HTTP follow-up unavailable" }

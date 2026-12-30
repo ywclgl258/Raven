@@ -44,7 +44,7 @@ class RustConnectionTransactionRunner(
 ) : DatabaseTransactionRunner {
     private val mutex = Mutex()
     private val invalidationBus = RustTableInvalidationBus()
-    internal val rustQueries: NativeQueries = RustNativeQueries(this)
+    internal val rustQueries = RustNativeQueries(this)
 
     private class TransactionElement(
         override val key: CoroutineContext.Key<*>,
@@ -135,8 +135,11 @@ class RustConnectionTransactionRunner(
     }
 
     /** Observes committed mutations on [tables] and re-runs [query] outside [mutex]. */
-    internal fun <T> observeTables(tables: Set<String>, query: suspend () -> T): Flow<T> =
-        invalidationBus.observe(tables, dispatchers, query)
+    internal fun <T> observeTables(
+        tables: Set<String>,
+        minimumWindowMs: Long = 0,
+        query: suspend () -> T,
+    ): Flow<T> = invalidationBus.observe(tables, dispatchers, minimumWindowMs, query)
 
     /**
      * P4 step 4 maintenance window: waits for the in-flight transaction (if any) and blocks

@@ -18,7 +18,10 @@ class SiteManifestTest {
         assertEquals(SiteManifest.ids(SiteGroup.PHOTO), SiteId.PHOTO_SITES)
         assertEquals(SiteManifest.ids(SiteGroup.AUDIO), SiteId.AUDIO_SITES)
         assertEquals(SiteManifest.ids(SiteGroup.NOVEL), SiteId.NOVEL_SITES)
-        assertEquals(SiteManifest.entries.map { it.id }, SiteId.ALL_LIVE)
+        val byGroup = SiteGroup.entries.flatMap { group -> SiteManifest.ids(group) }
+        assertEquals(SiteManifest.entries.map { it.id }, byGroup)
+        assertEquals(byGroup, SiteId.ALL_LIVE)
+        assertEquals(byGroup + SiteId.LOCAL, SiteId.LIBRARY_SOURCES)
     }
 
     @Test
@@ -28,6 +31,8 @@ class SiteManifestTest {
         assertEquals(ids.toSet(), SiteId.ALL_LIVE.toSet())
         assertTrue(SiteManifest.entries.all { it.id.isLive })
         assertTrue(SiteManifest.entries.none { it.id.isRetired })
+        assertTrue(SiteId.FROZEN.none { it.isLive })
+        assertTrue(!SiteId.LOCAL.isLive)
     }
 
     @Test

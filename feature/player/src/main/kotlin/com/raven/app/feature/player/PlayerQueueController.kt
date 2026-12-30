@@ -1,5 +1,6 @@
 package com.raven.app.feature.player
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.download.PlaybackQueueSession
@@ -37,13 +38,13 @@ private fun canAdvanceQueue(
     itemCount: Int,
     repeatMode: QueueRepeatMode,
     shuffle: Boolean,
-): Boolean = when {
-    repeatMode == QueueRepeatMode.ONE -> false
-    shuffle && itemCount > 1 -> true
-    currentIndex + 1 < itemCount -> true
-    repeatMode == QueueRepeatMode.ALL && itemCount > 1 -> true
-    else -> false
-}
+): Boolean = checkNotNull(RustParsers.request(731, {
+    text("QUEUE_CAN_ADVANCE")
+    int(currentIndex)
+    int(itemCount)
+    text(repeatMode.name)
+    flag(shuffle)
+}) { flag() }) { "Rust player queue advance rule (op 731) unavailable" }
 
 /** Resolves the next queue index, honoring repeat-all wrap-around and shuffle selection. */
 private fun resolveQueueAdvanceIndex(
@@ -52,17 +53,20 @@ private fun resolveQueueAdvanceIndex(
     repeatMode: QueueRepeatMode,
     shuffle: Boolean,
     randomIndex: (Int) -> Int,
-): Int? = when {
-    itemCount <= 0 -> null
-    repeatMode == QueueRepeatMode.ONE -> null
-    shuffle && itemCount > 1 -> {
-        // Pick among the other `itemCount - 1` entries, then skip past the current index.
-        val offset = randomIndex(itemCount - 1).coerceIn(0, itemCount - 2)
-        if (offset >= currentIndex) offset + 1 else offset
-    }
-    currentIndex + 1 < itemCount -> currentIndex + 1
-    repeatMode == QueueRepeatMode.ALL && itemCount > 1 -> 0
-    else -> null
+): Int? {
+    val randomOffset = if (shuffle && itemCount > 1 && repeatMode != QueueRepeatMode.ONE) randomIndex(itemCount - 1) else 0
+    return checkNotNull(RustParsers.request(731, {
+        text("QUEUE_ADVANCE_INDEX")
+        int(currentIndex)
+        int(itemCount)
+        text(repeatMode.name)
+        flag(shuffle)
+        int(randomOffset)
+    }) {
+        val next = int()
+        require(next in -1 until itemCount)
+        next
+    }) { "Rust player queue index rule (op 731) unavailable" }.takeIf { it >= 0 }
 }
 
 /**

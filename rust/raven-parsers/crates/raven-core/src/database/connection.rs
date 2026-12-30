@@ -3,9 +3,7 @@
 //! Owns connection lifecycle, pragmas, parameter binding, prepared statements, cursor → row
 //! mapping, and transactions that roll back on drop. Dirty-table notification uses a TEMP
 //! table fed by TEMP triggers so SAVEPOINT rollbacks and failed COMMITs can never publish a
-//! table that was not committed. Still open for step 3: statement cache limits, the JNI
-//! surface and the cutover. Nothing outside tests uses this yet, so the release cdylib stays
-//! SQLite-free until the feature is enabled.
+//! table that was not committed. See cutover for exclusive startup and live for JNI handles.
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{
@@ -39,6 +37,8 @@ const PREFERENCE_VALUES_DDL: &str = "CREATE TABLE IF NOT EXISTS preference_value
 pub(crate) struct Connection {
     pub(super) inner: RawConnection,
     pub(super) restore: std::cell::RefCell<Option<super::mutations::restore::Pending>>,
+    // Fields drop in declaration order, so SQLite closes before releasing this lease.
+    _v20_access: Option<std::fs::File>,
     committed: Mutex<Vec<String>>,
 }
 
@@ -211,16 +211,32 @@ impl Connection {
         Ok(Self {
             inner,
             restore: Default::default(),
+            _v20_access: None,
             committed: Mutex::new(Vec::new()),
         })
     }
 
     pub(crate) fn open(path: &Path) -> Result<Self, SqliteError> {
-        let inner = RawConnection::open_with_flags(path, OpenFlags::default())?;
+        Self::open_file(path, OpenFlags::default())
+    }
+
+    pub(super) fn open_existing(path: &Path) -> Result<Self, SqliteError> {
+        Self::open_file(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+    }
+
+    fn open_file(path: &Path, flags: OpenFlags) -> Result<Self, SqliteError> {
+        let access = raven_library::upgrade_gate::default_access(path).map_err(|e| {
+            SqliteError::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                Some(format!("Default database unavailable: {e}")),
+            )
+        })?;
+        let inner = RawConnection::open_with_flags(path, flags)?;
         configure(&inner, true)?;
         Ok(Self {
             inner,
             restore: Default::default(),
+            _v20_access: access,
             committed: Mutex::new(Vec::new()),
         })
     }

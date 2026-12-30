@@ -8,6 +8,62 @@ use crate::{
 use std::collections::HashMap;
 use std::{fs, path::Path};
 
+pub use raven_transfer::{valid_name, MAX_NAME_BYTES};
+
+// File metadata is checked without sending signed URLs, headers or file contents.
+pub(super) fn restore(r: &mut Reader<'_>) -> Option<Vec<u8>> {
+    match r.text()? {
+        "GENERATION" => {
+            let now = r.long()?;
+            let next = if flag(r)? {
+                // The wall clock can stall or move backwards during a replacement.
+                now.max(r.long()?.checked_add(1)?)
+            } else {
+                now
+            };
+            Some(next.to_be_bytes().to_vec())
+        }
+        "NAMES" => {
+            let names = r.strings()?;
+            Some(indices(names.iter().enumerate().filter_map(
+                |(index, name)| valid_name(name).then_some(index),
+            )))
+        }
+        "RESTORE" => {
+            let kind = r.text()?;
+            if !matches!(kind, "AUDIO" | "NOVEL") {
+                return None;
+            }
+            let site = r.text()?;
+            let media = r.text()?;
+            let requeue = flag(r)?;
+            let moved = flag(r)?;
+            let valid = if flag(r)? {
+                let saved_kind = r.text()?;
+                let saved_site = r.text()?;
+                let saved_media = r.text()?;
+                let complete = flag(r)?;
+                saved_kind == kind && saved_site == site && saved_media == media && complete
+            } else {
+                false
+            };
+            let action = if !valid {
+                "FAIL"
+            } else if requeue {
+                "QUEUE"
+            } else if moved {
+                "MOVE"
+            } else {
+                "READY"
+            };
+            let mut out = Vec::new();
+            crate::put_text(&mut out, action);
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
 // Last update wins, but a replacement must keep the original chapter position.
 pub(super) fn manifest(r: &mut Reader<'_>) -> Option<Vec<u8>> {
     let old = r.count()?;
@@ -47,13 +103,6 @@ pub(super) fn scan(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         return None;
     }
     checkpoint(r, Some(folder))
-}
-
-pub(super) fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.contains(['/', '\\', '\0', ':'])
-        && !matches!(name, "." | "..")
-        && !name.eq_ignore_ascii_case("raven-download.json")
 }
 
 pub(super) fn size(dir: &Path, name: &str) -> Option<i64> {
@@ -122,6 +171,83 @@ fn checkpoint(r: &mut Reader<'_>, folder: Option<&Path>) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generation_stays_distinct_on_a_stalled_or_reversed_clock() {
+        for (now, previous, expected) in [(20_i64, 10_i64, 20_i64), (10, 10, 11), (1, 10, 11)] {
+            let mut packet = Vec::new();
+            crate::put_text(&mut packet, "GENERATION");
+            packet.extend(now.to_be_bytes());
+            put_int(&mut packet, 1);
+            packet.extend(previous.to_be_bytes());
+            assert_eq!(
+                crate::media::run(729, &packet).unwrap(),
+                expected.to_be_bytes()
+            );
+            packet.push(0);
+            assert!(crate::media::run(729, &packet).is_none());
+        }
+    }
+
+    #[test]
+    fn metadata_checks_reject_reserved_temporary_files_before_probing() {
+        let names = [
+            "a.mp3",
+            "..",
+            "x/y",
+            ".raven-track.PART",
+            ".RAVEN-.part",
+            "Raven-Download.json",
+            " ",
+            "第一章.json",
+            "b:c",
+            "a\\b",
+            "x\0y",
+            "\u{3000}",
+        ];
+        let mut packet = Vec::new();
+        crate::put_text(&mut packet, "NAMES");
+        put_int(&mut packet, names.len() as i32);
+        for name in names {
+            crate::put_text(&mut packet, name);
+        }
+        assert_eq!(crate::media::run(729, &packet), Some(indices([0, 7])));
+        assert!(!valid_name(&"x".repeat(MAX_NAME_BYTES + 1)));
+    }
+
+    #[test]
+    fn manifest_identity_precedes_relocation_or_resume() {
+        let plan = |saved: [&str; 3], complete: bool, requeue: bool, moved: bool| {
+            let mut data = Vec::new();
+            for tag in ["RESTORE", "NOVEL", "s", "chapter"] {
+                crate::put_text(&mut data, tag);
+            }
+            for value in [requeue, moved, true] {
+                put_int(&mut data, value as i32);
+            }
+            for tag in saved {
+                crate::put_text(&mut data, tag);
+            }
+            put_int(&mut data, complete as i32);
+            let result = crate::media::run(729, &data).unwrap();
+            let mut reader = Reader(&result);
+            let action = reader.text().unwrap().to_owned();
+            reader.finish().unwrap();
+            data.pop();
+            assert!(crate::media::run(729, &data).is_none());
+            action
+        };
+        let actual = ["NOVEL", "s", "chapter"];
+        assert_eq!(plan(actual, true, false, false), "READY");
+        assert_eq!(plan(actual, true, false, true), "MOVE");
+        assert_eq!(plan(actual, true, true, true), "QUEUE");
+        assert_eq!(plan(actual, false, true, true), "FAIL");
+        for i in 0..3 {
+            let mut stale = actual;
+            stale[i] = "other";
+            assert_eq!(plan(stale, true, true, true), "FAIL");
+        }
+    }
 
     #[test]
     fn manifest_requires_a_nonempty_update_and_consistent_counts() {

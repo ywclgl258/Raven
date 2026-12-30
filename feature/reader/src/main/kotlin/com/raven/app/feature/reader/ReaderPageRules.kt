@@ -1,5 +1,6 @@
 package com.raven.app.feature.reader
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.media.reader.ReaderBufferState
 import com.raven.app.core.media.reader.SpreadNavigator
 import com.raven.app.core.model.GalleryDetail
@@ -91,48 +92,43 @@ internal fun ReaderUiState.buildSpreadLayout(): ReaderSpreadLayout? {
             ).sheets,
         )
     }
-    val sheets = buildList {
-        var index = 0
-        var shiftRun = shiftByOne
-        while (index < pageNumbers.size) {
-            val page = pageNumbers[index++]
-            val solo = page in widePages || (page == 1 && !preferences.combineCover)
-            val next = pageNumbers.getOrNull(index)
-            if (solo || shiftRun || next == null || next in widePages) {
-                add(listOf(page))
-            } else {
-                add(listOf(page, next))
-                index++
-            }
-            // Each solo cover or wide scan starts a new run of facing pages.
-            shiftRun = solo && shiftByOne
+    val sheets = checkNotNull(RustParsers.request(89, {
+        text("SPREAD_LAYOUT")
+        flag(preferences.combineCover)
+        flag(shiftByOne)
+        int(pageNumbers.size)
+        pageNumbers.forEach { page ->
+            int(page)
+            flag(page in widePages)
         }
-    }
+    }) {
+        List(count(Int.SIZE_BYTES)) {
+            List(count(Int.SIZE_BYTES)) { int() }
+        }
+    }) { "Rust reader spread layout (op 89) unavailable" }
     return ReaderSpreadLayout(sheets)
 }
 
-internal fun nearestPageIn(pages: List<Int>, target: Int): Int {
-        if (pages.isEmpty()) return 1
-        val idx = pages.binarySearch(target)
-        if (idx >= 0) return pages[idx]
-        val insert = (-idx - 1).coerceIn(0, pages.lastIndex)
-        return pages[insert]
-    }
+internal fun nearestPageIn(pages: List<Int>, target: Int): Int =
+    checkNotNull(RustParsers.request(89, {
+        text("NEAREST_PAGE")
+        int(target)
+        int(pages.size)
+        pages.forEach(::int)
+    }) { int() }) { "Rust reader nearest page (op 89) unavailable" }
 
 internal fun resolveInitialPage(
-        requestedStartPage: Int,
-        pageNumbers: List<Int>,
-        startPosition: ReaderStartPosition,
-        savedProgress: ReadingProgress?,
-    ): Int {
-        if (pageNumbers.isEmpty()) return 1
-        if (requestedStartPage > 0) return nearestPageIn(pageNumbers, requestedStartPage)
-        val target = when {
-            startPosition == ReaderStartPosition.LAST -> pageNumbers.last()
-            startPosition == ReaderStartPosition.FIRST -> pageNumbers.first()
-            savedProgress != null && !savedProgress.completed && savedProgress.currentPage in pageNumbers ->
-                savedProgress.currentPage
-            else -> pageNumbers.first()
-        }
-        return nearestPageIn(pageNumbers, target)
-    }
+    requestedStartPage: Int,
+    pageNumbers: List<Int>,
+    startPosition: ReaderStartPosition,
+    savedProgress: ReadingProgress?,
+): Int = checkNotNull(RustParsers.request(89, {
+    text("INITIAL_PAGE")
+    int(requestedStartPage)
+    text(startPosition.name)
+    flag(savedProgress != null)
+    flag(savedProgress?.completed == true)
+    int(savedProgress?.currentPage ?: 0)
+    int(pageNumbers.size)
+    pageNumbers.forEach(::int)
+}) { int() }) { "Rust reader initial page (op 89) unavailable" }

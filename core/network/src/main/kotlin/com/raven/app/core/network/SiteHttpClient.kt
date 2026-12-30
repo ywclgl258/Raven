@@ -15,7 +15,6 @@ import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.MirrorProbePlan
 import com.raven.app.core.sitespi.MirrorProbeResponse
-import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePacingPolicy
@@ -165,11 +164,9 @@ class SiteHttpClient(
         hostPacer.paceForRequest(
             host = httpUrl.host,
             encodedPath = httpUrl.encodedPath,
-            kind = request.kind,
+            request = request,
             descriptor = plugin?.descriptor,
             pacingPolicy = pacingPolicy,
-            burstable = request.authEpoch == null &&
-                (request.method == SiteHttpMethod.GET || request.method == SiteHttpMethod.HEAD),
         )
 
         // Re-check authEpoch in case session changed while waiting in HostPacer.

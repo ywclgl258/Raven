@@ -59,13 +59,10 @@ internal fun rememberSiteListing(
     dragOrder: List<SiteId>?,
 ): SiteSwitcherListing {
     val sitesById = remember(sites) { sites.associateBy { it.id } }
-    val orderedPins = remember(pinnedSiteIds, sitesById, siteOpenCounts, dynamicSiteSorting) {
-        rankSites(pinnedSiteIds.mapNotNull(sitesById::get), siteOpenCounts, dynamicSiteSorting)
-    }
-    val pinned = when {
-        !showPins -> emptyList()
-        dragOrder != null -> remember(dragOrder, sitesById) { dragOrder.mapNotNull(sitesById::get) }
-        else -> orderedPins
+    val pinned = remember(showPins, category, dragOrder, pinnedSiteIds, sitesById, siteOpenCounts, dynamicSiteSorting) {
+        if (!showPins) return@remember emptyList()
+        val visible = (dragOrder ?: pinnedSiteIds).mapNotNull(sitesById::get).filter(category::includes)
+        rankSites(visible, siteOpenCounts, dynamicSiteSorting && dragOrder == null)
     }
     val groups = remember(sites, siteOpenCounts, dynamicSiteSorting, category, query) {
         val matches = sites.filter { category.includes(it) && it.matchesSwitcherQuery(query) }

@@ -14,6 +14,8 @@ import com.raven.app.core.designsystem.theme.LocalRavenDarkTheme
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.network.ravenImageRequestDecorator
+import com.raven.app.feature.settings.AppLockSessionState
+import com.raven.app.feature.settings.requiresSecureWindow
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 @Composable
@@ -42,10 +44,19 @@ internal fun Activity.RavenHostTheme(
 }
 
 @Composable
-internal fun Activity.SecureHostWindow(secureSetting: Boolean?, privateUnlocked: Boolean) {
-    LaunchedEffect(secureSetting, privateUnlocked) {
-        if (secureSetting != false || privateUnlocked) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+internal fun Activity.SecureHostWindow(
+    secureSetting: Boolean?,
+    privateUnlocked: Boolean,
+    lock: AppLockSessionState,
+    trustedSettings: Boolean,
+) {
+    val secure = remember(secureSetting, privateUnlocked, lock.lockInitialized, lock.isLocked, trustedSettings) {
+        requiresSecureWindow(secureSetting, privateUnlocked, lock.lockInitialized, lock.isLocked, trustedSettings)
+    }
+    SideEffect {
+        val protected = window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+        if (secure && !protected) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (!secure && protected) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 }
 

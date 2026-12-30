@@ -51,7 +51,6 @@ class WaveBBatch1BFixesTest {
             RankedTag("\ue001", "\ue001", "", 1),
             RankedTag("built-in", "localized", "", SearchViewModel.MAX_TRENDING_TAGS - 1),
         )
-        assertEquals(expected, rankTrendingTags(works, cache, siteCache, fallback))
         if (RustParsers.available) assertEquals(expected, nativeTrendingTags(works, cache, siteCache, fallback))
         val foreign = sampleMediaItem(SiteId.R34V, "a").compositeKey
         val visible = buildTrendingTags(

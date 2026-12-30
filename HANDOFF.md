@@ -1,12 +1,238 @@
 # Raven Rust 迁移 · 交接说明
 
-> 这份文档是**自包含**的：读完它，你不需要再问任何人，就能知道现在做到哪、剩下的从哪下手、哪些坑不能踩。
-> 状态更新至 2026-12-25 第 32 批（边界违规 18→0 收口），仓库位置 `D:\Raven`，分支 `main`。
-> 更细的逐批次证据在 `docs/superpowers/acceptance/`，详细索引在 `docs/superpowers/HANDOFF.md`。
+## 最新状态 · 2026-12-30 路线 A 最终收口 + 第四/五批平板验收通过
+
+项目方确认采用 **路线 A**：正式版 Android 保持唯一 Kotlin/Compose UI，以统一 `libraven_core.so` + 既有 JNI 操作号 + Rust SQLite `raven.db` v20 + Rust `transport_v2.rs` + 39 个 `.wasm` 站点组件作为最终生产架构（不将主应用强切至独立 `raven-v2.db`）。
+
+- **最终清理与边界扫描**：移除 [RavenImageLoaderFactory.kt](core/network/src/main/kotlin/com/raven/app/core/network/RavenImageLoaderFactory.kt) 未使用的 `import okhttp3.OkHttpClient` 并修正 KDoc；全仓生产代码 `OkHttpClient` 实例化数为 **`0`**。`& .\tools\plugin-bench\check-rust-boundary.ps1 -Strict` 退出码 **`0`**（22 模块 / 2,270 文件，**边界违规 `0` 条**，已登记平台桥 `27` 条，报告 `D:\Raven\build\rust-acceptance\P0\boundary-20261230-084745`）。
+- **增量构建**：`:app:assembleDebug :app:compileReleaseKotlin --no-daemon "-Praven.rustAbis=arm64-v8a" "-Pkotlin.compiler.execution.strategy=in-process"` → `BUILD SUCCESSFUL in 1m 18s`。
+- **第四 + 五批合并平板验收（`25079RPDCC`，API 37 `arm64-v8a`）**：见 [verification.md](docs/superpowers/acceptance/20261230-rust-cutover-final/verification.md)、[build.json](docs/superpowers/acceptance/20261230-rust-cutover-final/build.json)、[tablet.json](docs/superpowers/acceptance/20261230-rust-cutover-final/tablet.json)。单次覆盖安装成功（APK SHA-256 `20e2f4a9e79abaa27522b5b0dbedd8320dcad5b015d5970682ed0a5695f28d1d`，`libraven_core.so` `b6fab6b2...`），`appId=10381` 与 `firstInstallTime` 不变，冷启动 `930ms`（`PID=997`），五页遍历（`发现 → 搜索 → 鸦巢 → 我的 → 首页`）及 `鸦巢`/`我的`/`首页` 子区块渲染正常、零崩溃零 Rust 错误，正式版与测试包摘要完好，电源 `Awake`。
 
 ---
 
-## 1. 一分钟读懂现状
+## 前一批次 · 2026-12-30 第五批（最终代码收口与严格边界归零）
+
+已完成第五批 4 条互斥任务，**全仓严格边界扫描已彻底归零（22 模块 / 2,270 生产源码文件，违规 `0` 条）**，并通过 Rust 单测、5 模块定向 JVM 单测、ARM64 Debug/Release 构建与 `:app:lintDebug`（**待用户授权后执行第四+五批合并平板验收**，未启动模拟器，未提交/推送或修改 `release.properties`）：
+
+- **执行分工与审核**：启动 1 个 `omp` Worker 处理 `:app` WorkManager 统一桥接与 `:feature:player` `PlayerProgressPolicy.kt`，满 `600s` 超时且未落盘本批改动，随后由主审直接完成并验证；其余 3 条互斥模块（`:feature:settings`、`:feature:library`、`:feature:reader`）同步并行完成。
+- **`:app`（清零最后 1 条 `service_retry` 边界违规）**：[RavenBackgroundMaintenanceWorker.kt](app/src/main/kotlin/com/raven/app/RavenBackgroundMaintenanceWorker.kt) 新增 `cancelPeriodicMaintenance` 复用已登记的 WorkManager 平台桥；[AndroidSubscriptionWorker.kt](app/src/v2/kotlin/com/raven/app/v2/AndroidSubscriptionWorker.kt) 改为调用该桥接并移除 `WorkManager` 直接引用。
+- **`:feature:player`（op `731` 扩展）**：[player_rules.rs](rust/raven-parsers/crates/raven-core/src/media/player_rules.rs) 新增 `PROGRESS_SHOULD_SAVE`（含 P0-13 零位置防覆写、5s 节流与 `abs_diff` 防溢出）；[PlayerProgressPolicy.kt](feature/player/src/main/kotlin/com/raven/app/feature/player/PlayerProgressPolicy.kt) 已切换 fail-closed。
+- **`:feature:settings`（op `783` 扩展）**：[auth_policy.rs](rust/raven-parsers/crates/raven-core/src/security/auth_policy.rs) 新增 `IS_HCAPTCHA_HOST` / `ALLOWS_AUTH_RESOURCE` / `AUTH_DOCUMENT_POLICIES`（完整 CSP 生成）；[SiteAuthWebPolicy.kt](feature/settings/src/main/kotlin/com/raven/app/feature/settings/auth/SiteAuthWebPolicy.kt) 已切换 fail-closed。
+- **`:feature:library`（op `733` 扩展）**：[library_rules.rs](rust/raven-parsers/crates/raven-core/src/media/library_rules.rs) 新增 `FAVORITE_TAG_INDEX` / `FAVORITE_BUCKET_GROUPS` / `IMAGE_FAVORITES_FILTER` / `SHELF_DETAIL_FILTER_SORT`；[FavoritesGrouping.kt](feature/library/src/main/kotlin/com/raven/app/feature/library/FavoritesGrouping.kt)、[ImageFavoritesFiltering.kt](feature/library/src/main/kotlin/com/raven/app/feature/library/ImageFavoritesFiltering.kt) 与 [ShelfDetailStateProjection.kt](feature/library/src/main/kotlin/com/raven/app/feature/library/ShelfDetailStateProjection.kt) 已切换 fail-closed（`TITLE_AZ` 复用 Rust 自然排序 `sortedByNaturalName`）。
+- **`:feature:reader`（op `89` 扩展）**：[page_rules.rs](rust/raven-parsers/crates/raven-core/src/reading/page_rules.rs) 新增 `TAG_SUBSCRIPTION_SLUG` / `FAVORITE_KIND_OF`；[GalleryTagRules.kt](feature/reader/src/main/kotlin/com/raven/app/feature/reader/GalleryTagRules.kt) 已切换 fail-closed。
+
+### 本批验证结果
+
+- **严格边界扫描**：`& .\tools\plugin-bench\check-rust-boundary.ps1 -Strict` 退出码 `0` — `模块 22 个，生产源码文件 2270 个`（默认 21 模块 2,245 个，可选 v2 25 个），**`边界违规 0 条`，已登记平台桥 27 条，覆盖分母检查通过**（报告：`D:\Raven\build\rust-acceptance\P0\boundary-20261230-025148`）。
+- **Rust 单测**：`cargo test --manifest-path d:\Raven\rust\raven-parsers\Cargo.toml -p raven-core --locked -- media::player_rules:: security::auth_policy:: media::library_rules:: reading::page_rules::` → **`24 passed; 0 failed`**（`0.01s`）。
+- **JVM 单测 + ARM64 构建 + Lint**：`task-770` 完成 `:app:compileDebugKotlin` / `:app:compileReleaseKotlin` 与 `:feature:player`（2 类）/ `:feature:settings`（2 类）单测（仅因误传不存在的 reader 类名报错）；修正类名后 `task-777` 完成 `:app`（1 类）、`:feature:library`（5 类）、`:feature:reader`（4 类）+ `:app:assembleDebug :app:lintDebug` → **`BUILD SUCCESSFUL in 5m 29s`**（`523 actionable tasks: 22 executed, 501 up-to-date`）。
+- **最新 Debug APK**：`app/build/outputs/apk/debug/app-debug.apk` SHA-256 为 `e3b0059a072713008d9ed0350da0b9c2f8fb06aa632fd3b0d35978aee7c6a798`（上一次平板验收仍对应第三批 `09085b06...`）。
+
+---
+
+## 前一批次 · 2026-12-30 第四批（app/settings/library/browse 迁移收口）
+
+已完成第四批 4 个互斥模块任务并通过 Rust 单测、4 模块定向 JVM 单测及 ARM64 构建（**尚未执行第四批平板安装验收**，未启动模拟器，未提交/推送或修改 `release.properties`）：
+
+- **执行分工与审核**：启动 1 个 `omp` Worker 处理 `:app`（`BiometricAuthPolicy.kt` + `app_lock.rs`），满 `600s` 超时且未落盘任何修改，随后由主审直接完成并验证；其余 3 条互斥模块（`:feature:settings`、`:feature:library`、`:feature:browse`）同步并行完成。
+- **`:app`（op `780` modes `10..=14`）**：[app_lock.rs](rust/raven-parsers/crates/raven-core/src/security/app_lock.rs) 新增生物识别能力策略/可用性/错误过滤/标题脱敏与活动音声路由前置检查（保留既有 `1..=4` 与 `5` 拒包断言）；[BiometricAuthPolicy.kt](app/src/main/kotlin/com/raven/app/BiometricAuthPolicy.kt) 已切换 fail-closed（保持 `allowsMedia` 短路）。
+- **`:feature:settings`（op `783` 新增）**：新建 [auth_policy.rs](rust/raven-parsers/crates/raven-core/src/security/auth_policy.rs) 并在 [security/mod.rs](rust/raven-parsers/crates/raven-core/src/security/mod.rs) 注册（`SESSION_ALTERNATIVES` / `MAIN_FRAME_NAV` / `ALLOWS_MAIN_FRAME_REQUEST` / `SHOULD_AUTO_ADVANCE` / `HANDLES_MAIN_FRAME_ERROR` / `HANDLES_SSL_ERROR` / `IS_SAFE_COOKIE_VALUE` / `PARSE_FILTER_COOKIES` / `VALIDATE_REQUIRED_COOKIES`，自动复用 `zeroize_bytes`）；[SiteAuthFsm.kt](feature/settings/src/main/kotlin/com/raven/app/feature/settings/auth/SiteAuthFsm.kt) 已切换 fail-closed。
+- **`:feature:library`（op `733` 扩展）**：[library_rules.rs](rust/raven-parsers/crates/raven-core/src/media/library_rules.rs) 新增 `civil_month_day_from_utc_days` 及 `STATS_MEDIA_KIND_SHARES` / `STATS_DAILY_ACTIVITY` / `STATS_READING_DAILY` / `STATS_READING_KIND_SHARES` / `SERIES_FOLLOW_ROWS`；[StatsAggregation.kt](feature/library/src/main/kotlin/com/raven/app/feature/library/StatsAggregation.kt) 与 [SeriesFollowWorkbench.kt](feature/library/src/main/kotlin/com/raven/app/feature/library/SeriesFollowWorkbench.kt) 已切换 fail-closed。
+- **`:feature:browse`（op `877` 扩展）**：[home.rs](rust/raven-parsers/crates/raven-core/src/home.rs) 新增 `SITE_DIR_CAN_PAGINATE` / `SITE_DIR_BEGIN_REFRESH` / `SITE_DIR_FAILED_KEEP` / `SITE_DIR_DEDUP` / `SITE_DIR_PROJECT`；[SiteDirectoryModel.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteDirectoryModel.kt) 与 [SiteDirectoryQuery.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteDirectoryQuery.kt) 已切换 fail-closed。
+
+### 本批验证结果
+
+- `cargo test --manifest-path d:\Raven\rust\raven-parsers\Cargo.toml -p raven-core --locked -- security::app_lock:: security::auth_policy:: media::library_rules:: home::`：`31 passed; 0 failed`（`0.00s`；首轮修复 [library_rules.rs](rust/raven-parsers/crates/raven-core/src/media/library_rules.rs#L724-L728) 两处 `vec![]` 类型推断后通过）。
+- `:app:testDebugUnitTest`（2 类）、`:feature:settings:testDebugUnitTest`（3 类）、`:feature:library:testDebugUnitTest`（5 类）、`:feature:browse:testDebugUnitTest`（2 类）+ `:app:assembleDebug :app:compileReleaseKotlin --no-daemon "-Praven.rustAbis=arm64-v8a" "-Pkotlin.compiler.execution.strategy=in-process"`：`BUILD SUCCESSFUL in 3m 48s`（`453 actionable tasks: 49 executed, 1 from cache, 403 up-to-date`）。
+- 新 `app/build/outputs/apk/debug/app-debug.apk` SHA-256：`29ffa3ce8f5b8028e62577288e3f34b470566857d2e9648cb74dce6a269724ac`（上一批平板验收仍对应 `09085b06...`）。
+
+---
+
+## 前一批次 · 2026-12-30 第三批（browse/player/settings/library 迁移收口 + 平板冒烟验收通过）
+
+已完成第三批 4 个互斥模块任务，通过 Rust 单测、4 模块定向 JVM 单测、ARM64 构建及 API 37 平板覆盖安装与五页冒烟验收（未启动模拟器，未提交/推送或修改 `release.properties`）：
+
+- **平板验收（`25079RPDCC`，API 37 `arm64-v8a`）**：见 [verification.md](docs/superpowers/acceptance/20261230-rust-cutover-batch3/verification.md)、[build.json](docs/superpowers/acceptance/20261230-rust-cutover-batch3/build.json)、[tablet.json](docs/superpowers/acceptance/20261230-rust-cutover-batch3/tablet.json)。单次 `adb install -r` 覆盖安装成功，`appId=10381` 与 `firstInstallTime` 不变，已安装 APK SHA-256 精确匹配 `09085b06...`（39 个 `.wasm`，仅映射 `libraven_core.so` SHA-256 `20b0c343...`）；依次切换 `发现 → 搜索 → 鸦巢 → 我的 → 首页` 全程 `PID=17924` 无崩溃、`logcat` 零 FATAL/Rust 错误，正式版与 Debug 测试包摘要未变，电源状态维持 `Awake`。未实操 Cookie 导入文件、局域网互传、音轨播放及小说下载。
+
+- **执行分工与审核**：按混合并行策略仅启动 1 个 `omp` Worker 处理 `:feature:browse`（`SiteFeedLoader.kt` + `home.rs`），耗时 `38s` 退出码 `0`，diff 审核 1:1 通过；其余 3 条互斥模块（`:feature:player`、`:feature:settings`、`:feature:library`）由主审同步并行完成。
+- **`:feature:browse`（op `877` 扩展，OMP B3-W1）**：[home.rs](rust/raven-parsers/crates/raven-core/src/home.rs) 新增 `SITE_FEED_TAB_SAVE` / `SITE_FEED_BEGIN_REFRESH` / `SITE_FEED_FAILED` / `SITE_FEED_CAN_PAGINATE` 及逐项守卫/截断/尾随/非法标志单测；[SiteFeedLoader.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteFeedLoader.kt) 已切换 fail-closed（保留 `eligibleKey` 副作用顺序不变）。
+- **`:feature:player`（op `731` 扩展）**：[player_rules.rs](rust/raven-parsers/crates/raven-core/src/media/player_rules.rs) 新增 `AUDIO_FOLDER_NORMALIZE` / `AUDIO_DEFAULT_FOLDER` / `AUDIO_TRACK_ENTRY` / `AUDIO_LOCAL_REPLACEMENTS`；[AudioWorkState.kt](feature/player/src/main/kotlin/com/raven/app/feature/player/AudioWorkState.kt)（使用 `OptionalTextResult` 非空包装）与 [AudioWorkOfflineDetail.kt](feature/player/src/main/kotlin/com/raven/app/feature/player/AudioWorkOfflineDetail.kt) 已切换。
+- **`:feature:settings`（op `781` / `782` 新增）**：新建 [lan_address.rs](rust/raven-parsers/crates/raven-core/src/security/lan_address.rs)（op `781`：`IS_LAN_IPV4`、`PARSE_MANUAL_ENDPOINT`）与 [cookie_import.rs](rust/raven-parsers/crates/raven-core/src/security/cookie_import.rs)（op `782`：JSON / Netscape / 粘贴 Header 解析与域/路径/过期/安全校验），在 [security/mod.rs](rust/raven-parsers/crates/raven-core/src/security/mod.rs) 注册（自动复用 `zeroize_bytes`）；[LanSyncAddressValidator.kt](feature/settings/src/main/kotlin/com/raven/app/feature/settings/lansync/LanSyncAddressValidator.kt) 与 [BrowserCookieImport.kt](feature/settings/src/main/kotlin/com/raven/app/feature/settings/BrowserCookieImport.kt) 已切换 fail-closed。
+- **`:feature:library`（op `733` 新增）**：新建 [library_rules.rs](rust/raven-parsers/crates/raven-core/src/media/library_rules.rs) 并在 [media/mod.rs](rust/raven-parsers/crates/raven-core/src/media/mod.rs) 注册 op `733`（`AGGREGATE_DOWNLOAD_STATUS`、`OFFLINE_PREP_SUMMARY`、`SUBSCRIPTION_GROUPS`）；[ShelfOfflineSummary.kt](feature/library/src/main/kotlin/com/raven/app/feature/library/ShelfOfflineSummary.kt) 与 [SubscriptionProjections.kt](feature/library/src/main/kotlin/com/raven/app/feature/library/SubscriptionProjections.kt) 已切换 fail-closed。
+
+### 本批验证结果
+
+- `cargo test --manifest-path d:\Raven\rust\raven-parsers\Cargo.toml -p raven-core --locked -- home:: media::player_rules:: media::library_rules:: security::lan_address:: security::cookie_import::`：`26 passed; 0 failed`（`0.01s`；首轮发现 1 处测试断言未计入 `rawLabel.trim()` 对 `"SE有 ·   "` 的预裁剪，已修正并重跑通过）。
+- `:feature:browse:testDebugUnitTest`（2 类）、`:feature:player:testDebugUnitTest`（4 类）、`:feature:settings:testDebugUnitTest`（4 类）、`:feature:library:testDebugUnitTest`（4 类）+ `:app:assembleDebug :app:compileReleaseKotlin --no-daemon "-Praven.rustAbis=arm64-v8a" "-Pkotlin.compiler.execution.strategy=in-process"`：`BUILD SUCCESSFUL in 3m 29s`（`454 actionable tasks: 42 executed, 412 up-to-date`，统一 Rust 库 `libraven_core.so` 已重编打包）。
+- 新 `app/build/outputs/apk/debug/app-debug.apk` SHA-256：`09085b06c5615590b97893772757d2dff3e3227ac5e3b93b40d47d39cd274232`。
+
+---
+
+## 前一批次 · 2026-12-30 第二批（reader/novel/browse/settings 迁移收口）
+
+已完成第二批 4 个互斥任务并通过 Rust 单测、3 模块定向 JVM 单测及 ARM64 构建（**尚未执行新的平板安装验收**，未启动模拟器，未提交/推送或修改 `release.properties`）：
+
+- **执行分工与审核**：使用 `cmd /c "omp -p --no-session --no-tools --tools read,edit,write,grep,glob --thinking=low --max-time 600 ... < prompt.md"` 派发 4 个互斥 Worker。**B2-W3（`:feature:browse`）** 1m11s 完成（退出码 `0`），审核通过并修正其单测 `explore_retain_blocks_every_guard` 的一处断言笔误；**B2-W1 / B2-W2 / B2-W4** 达 600s 上限未落盘，随后由主审直接完成。
+- **`:feature:browse`（op `877` 扩展，OMP B2-W3）**：[home.rs](rust/raven-parsers/crates/raven-core/src/home.rs) 新增 `PAGE_SNAPSHOT` / `EXPLORE_RETAIN` / `EXPLORE_FAILED`；[FeedPageSnapshotStore.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/FeedPageSnapshotStore.kt) 与 [ExploreFeedLoader.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/ExploreFeedLoader.kt) 已切换（fail-closed）。
+- **`:feature:reader`（op `89` 扩展）**：[page_rules.rs](rust/raven-parsers/crates/raven-core/src/reading/page_rules.rs) 新增 `LOGICAL_PAGES` / `FIND_LOGICAL_PAGE` / `SPREAD_REALIGN` / `SPREAD_RTL` / `MATCH_SERIAL_CHAPTER` / `NEXT_UNREAD_CHAPTER`；[ReaderPageOrdering.kt](feature/reader/src/main/kotlin/com/raven/app/feature/reader/ReaderPageOrdering.kt) 与 [SerialChapterMatcher.kt](feature/reader/src/main/kotlin/com/raven/app/feature/reader/SerialChapterMatcher.kt) 已切换（可空返回值用 `-1` 哨兵解包）。
+- **`:feature:reader/novel`（op `732` 新增）**：新建 [novel_rules.rs](rust/raven-parsers/crates/raven-core/src/media/novel_rules.rs) 并在 [media/mod.rs](rust/raven-parsers/crates/raven-core/src/media/mod.rs) 注册 op `732`（`FORMAT_PARAGRAPH` / `PAGINATE` / `SEARCH`，按 UTF-16 偏移对齐，折叠搜索完整消费输入帧）；[NovelReaderPagination.kt](feature/reader/src/main/kotlin/com/raven/app/feature/reader/novel/NovelReaderPagination.kt) 与 [NovelSearchEngine.kt](feature/reader/src/main/kotlin/com/raven/app/feature/reader/novel/NovelSearchEngine.kt) 已切换。
+- **`:feature:settings`（op `631` 扩展）**：[sync_policy.rs](rust/raven-parsers/crates/raven-core/src/network/sync_policy.rs) 新增 `mode = 2`（解析）与 `mode = 3`（比较）；[UpdateReleaseDiscovery.kt](feature/settings/src/main/kotlin/com/raven/app/feature/settings/UpdateReleaseDiscovery.kt) 已移除重复 Kotlin SemVer 实现（`parseSemVer` 使用 `ParsedVersionResult` 非空包装避免 `checkNotNull` 误判合法 `null`）。`EhTagParsing.cleanMarkdownText` 语义与 op `73` 不同，按计划保留。
+
+### 本批验证结果
+
+- `cargo test -p raven-core --locked -- reading::page_rules:: media::novel_rules:: home:: network::sync_policy::`：`23 passed; 0 failed`（`0.01s`）。
+- `:feature:reader:testDebugUnitTest`（4 类）、`:feature:browse:testDebugUnitTest`（4 类）、`:feature:settings:testDebugUnitTest`（`RavenUpdaterTest`）+ `:app:assembleDebug :app:compileReleaseKotlin --no-daemon "-Praven.rustAbis=arm64-v8a" "-Pkotlin.compiler.execution.strategy=in-process"`：`BUILD SUCCESSFUL in 3m 15s`（统一 Rust 库 `libraven_core.so` 已重编打包）。
+- 新 `app/build/outputs/apk/debug/app-debug.apk` SHA-256：`71ad7b99f26e5f1d944b042867b85422b44a4beafbbb79aa0404469f01cafea2`。
+
+---
+
+## 前一批次 · 2026-12-30（browse/library 兜底收口 + reader op 89 + player op 731）
+
+在上一批（op `877`、`727 DOWNLOAD_NETWORK`、`878`）基础上，已完成正式版页面第二批并行收口并通过 Rust 单测、4 模块定向 JVM 单测及 ARM64 构建（**尚未执行新的平板安装验收**，未启动模拟器，未提交/推送或修改 `release.properties`）：
+
+- **执行分工与审核**：派发 4 个互斥 `omp` Worker 并行（仅开放 `read,edit,write,grep,glob`，禁用 `bash`/`lsp`）。Worker 2（`:feature:library`）退出码 0，经 `git diff` 审核通过；Worker 1、3、4 达到 600 秒上限退出且未落盘改动，随后由主审直接完成并验证。
+- **`:feature:browse`（op `92`/`91`/`90`/`29`）**：[filters.rs](rust/raven-parsers/crates/raven-core/src/search/filters.rs) op `92` 新增 `has_author` 标志位区分 `author == null` 与 `author.name == ""`（不改 op `91`）；[LoadedFeedFilters.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/LoadedFeedFilters.kt)、[ExploreInterests.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/ExploreInterests.kt)、[ExploreRecommendationState.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/ExploreRecommendationState.kt) 移除 Kotlin 兜底并改为 fail-closed；[BrowseRefinementTest.kt](feature/browse/src/test/kotlin/com/raven/app/feature/browse/BrowseRefinementTest.kt) 补齐空名创作者区分测试。
+- **`:feature:library`（op `706`/`707`，OMP Worker 2）**：[DownloadsProjection.kt](feature/library/src/main/kotlin/com/raven/app/feature/library/DownloadsProjection.kt) 移除 `kotlinProjection`（迁至 [DownloadsTagSnapshotTest.kt](feature/library/src/test/kotlin/com/raven/app/feature/library/DownloadsTagSnapshotTest.kt) 的 `testProjection`）与 `RustParsers.available` 早退；[DownloadsStateProjection.kt](feature/library/src/main/kotlin/com/raven/app/feature/library/DownloadsStateProjection.kt) 改为 `checkNotNull`；[DownloadsFiltering.kt](feature/library/src/main/kotlin/com/raven/app/feature/library/DownloadsFiltering.kt) 将 surrogate/非 ASCII 数字平台比较器守卫显式收敛在 `sortDownloads`，其余走 op `706` fail-closed。
+- **`:feature:reader`（op `89` + `GalleryCandidates` 清理）**：[GalleryCandidates.kt](feature/reader/src/main/kotlin/com/raven/app/feature/reader/GalleryCandidates.kt) 的 `kotlinPlan`/`kotlinMerge` 迁至 [GalleryCandidatesTest.kt](feature/reader/src/test/kotlin/com/raven/app/feature/reader/GalleryCandidatesTest.kt)；新建 [page_rules.rs](rust/raven-parsers/crates/raven-core/src/reading/page_rules.rs) 并在 [reading.rs](rust/raven-parsers/crates/raven-core/src/reading.rs) 注册 op `89`（`SPREAD_LAYOUT`、`NEAREST_PAGE`、`INITIAL_PAGE`），[ReaderPageRules.kt](feature/reader/src/main/kotlin/com/raven/app/feature/reader/ReaderPageRules.kt) 已切换。
+- **`:feature:player`（op `731`）**：新建 [player_rules.rs](rust/raven-parsers/crates/raven-core/src/media/player_rules.rs) 并在 [media/mod.rs](rust/raven-parsers/crates/raven-core/src/media/mod.rs) 注册 op `731`（`SERIES_KEY`、`SKIP_PROMPT`、`QUEUE_CAN_ADVANCE`、`QUEUE_ADVANCE_INDEX`）；[PlayerSkipRuleEngine.kt](feature/player/src/main/kotlin/com/raven/app/feature/player/PlayerSkipRuleEngine.kt) 与 [PlayerQueueController.kt](feature/player/src/main/kotlin/com/raven/app/feature/player/PlayerQueueController.kt) 已切换。验证期间修复了 `evaluatePrompt` 的 `read` 块合法返回 `null` 被 `checkNotNull` 误判的问题（改用 `SkipPromptDecision` 包装）。
+
+### 本批验证结果
+
+- `cargo test -p raven-core --locked -- search::filters:: reading::page_rules:: media::player_rules::`：`9 passed; 0 failed`（`0.01s`）。
+- `:feature:browse:testDebugUnitTest`（5 类）、`:feature:library:testDebugUnitTest`（2 类）、`:feature:reader:testDebugUnitTest`（3 类）：全部通过。
+- `:feature:player:testDebugUnitTest --tests "com.raven.app.feature.player.PlayerUpgradesAndAudioWorkTest"` + `:app:assembleDebug :app:compileReleaseKotlin --no-daemon "-Praven.rustAbis=arm64-v8a" "-Pkotlin.compiler.execution.strategy=in-process"`：`BUILD SUCCESSFUL in 2m 55s`。
+- 新 `app/build/outputs/apk/debug/app-debug.apk` SHA-256：`e686fe85c4502df7b3c5523883235988cfc85e67718e1394c9010b99a293e5a4`。
+
+---
+
+## 停工交接 · 2026-12-30（已接手并完成编译/单测收口）
+
+原停工交接的 4 项未完成工作已全部落地并完成 Rust/JVM 单测及 Android ARM64 编译验证（**尚未执行新的平板安装验收**，待用户授权；未启动模拟器，未提交/推送/发正式包，未修改 `release.properties`）：
+
+1. **首页操作 877 已接通两端并补测。** [home.rs](rust/raven-parsers/crates/raven-core/src/home.rs) 补齐 `PROJECT` / `DISK` / `SNAPSHOT` / `RETAIN` / `LOAD_FAILED` 单元测试；[HomeFeedLoader.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/HomeFeedLoader.kt) 接通 `PROJECT`（帧内 `HashMap<String, Int>` 无碰撞映射、`source >= 0` 取原始 `home.sections[source].items`）、`RETAIN`、`LOAD_FAILED`（均 fail-closed `checkNotNull`）；[HomeFeedSnapshotStore.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/HomeFeedSnapshotStore.kt) 接通 `DISK` 与 `SNAPSHOT`，隐身/认证/私有站点限制未放宽；[HomeSpeedOptimizationsTest.kt](feature/browse/src/test/kotlin/com/raven/app/feature/browse/HomeSpeedOptimizationsTest.kt) 新增受限频道阻断与刷新/登录失败恢复测试。
+2. **下载操作 727 `DOWNLOAD_NETWORK` 已核验并补测。** 已核对 [DownloadPolicyController.kt](core/media/src/main/kotlin/com/raven/app/core/media/download/DownloadPolicyController.kt) 与 [service.rs](rust/raven-parsers/crates/raven-core/src/media/service.rs) 的 `(connected, metered, unmetered_only)` 顺序、断网拒绝与 `currentPolicy()` 热路径快照更新逻辑。Rust 单测覆盖全部 8 组合及截断/尾随/非法标志；[DownloadCoordinationTest.kt](core/media/src/test/kotlin/com/raven/app/core/media/download/DownloadCoordinationTest.kt) 扩充为全 8 组合真值表与实例启停/`setUnmeteredOnly` 测试（`NetworkMonitor` 的回调方法为 `:core:network` `internal`，未改动其生产可见性，跨模块单测未直接模拟实时断网/计费切换）。
+3. **搜索与未读追更去兜底，排序回退迁入 Rust 操作 878。** [SearchResultsMerge.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/SearchResultsMerge.kt)（op `28`）、[SearchUiStateFactory.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/SearchUiStateFactory.kt)（op `27`）、[SearchTagRanking.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/SearchTagRanking.kt)（op `26`，已删 `rankTrendingTags`）和 [HomeFeedStateFlow.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/HomeFeedStateFlow.kt)（op `93`）均移除 Kotlin 兜底，保留 `NativePageWindow` 分页不变。新增非 WASM 宿主操作 `878`（[sort.rs](rust/raven-parsers/crates/raven-core/src/search/sort.rs)、[search.rs](rust/raven-parsers/crates/raven-core/src/search.rs)、[lib.rs](rust/raven-parsers/crates/raven-core/src/lib.rs)），[SearchServerSort.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/SearchServerSort.kt) 与 [SearchSortOptions.kt](feature/browse/src/main/kotlin/com/raven/app/feature/browse/SearchSortOptions.kt) 已切换，同步更新 [WaveBBatch1BFixesTest.kt](feature/browse/src/test/kotlin/com/raven/app/feature/browse/WaveBBatch1BFixesTest.kt) 与 [SearchResultIsolationTest.kt](feature/browse/src/test/kotlin/com/raven/app/feature/browse/SearchResultIsolationTest.kt)。
+4. **文档已对齐 5.9。** [主计划](docs/superpowers/plans/2026-12-28-raven-rust-cutover.md)“目标与当前起点”已更新为当前 Android 单界面 + 统一 Rust 库现状。
+
+### 本轮验证结果
+
+- `cargo test -p raven-core --locked -- home:: media::service:: search::`：`32 passed; 0 failed`（`0.01s`）。
+- `:core:media:testDebugUnitTest --tests "com.raven.app.core.media.download.DownloadCoordinationTest"`：通过（随后 `:feature:browse:compileDebugUnitTestKotlin` 补齐 `FeedSort` import）。
+- `:feature:browse:testDebugUnitTest`（`HomeFeedProjectionTest`、`HomeSpeedOptimizationsTest`、`HomeViewModelTest`、`SearchResultIsolationTest`、`WaveBBatch1BFixesTest`、`BrowseRefinementTest`、`SearchViewModelTest`）：`BUILD SUCCESSFUL`（`2m 4s`）。
+- `:app:assembleDebug :app:compileReleaseKotlin --no-daemon "-Praven.rustAbis=arm64-v8a" "-Pkotlin.compiler.execution.strategy=in-process"`：`BUILD SUCCESSFUL`（`3m 9s`），`:shared:core-bridge:buildRavenAndroidCore` 已重新编译统一 Rust 库；新 `app/build/outputs/apk/debug/app-debug.apk` SHA-256 为 `4cd9ee7ab05534a08bc3619c1b79319a5c7b09e48cef0426a59fba0c1d59d6a5`。
+- 未运行新的平板安装验收（5.9 的 [构建摘要](docs/superpowers/acceptance/20261230-android-home/build.json) / [平板摘要](docs/superpowers/acceptance/20261230-android-home/tablet.json) 仍对应前一个 APK `2edf6e68...`）。
+
+---
+
+## 原停工交接记录 · 2026-12-30 00:34
+
+用户已清除持续任务，要求记录进度后交给其他 AI。当前分支 `main`，HEAD 为 `9be4c633`。实际进度在本机工作树，约 560 条修改和未跟踪记录，包含新 Rust 源文件和验收记录。请保留整个工作树，单独检出 HEAD 会遗失这些工作。未提交、推送或发布正式包。
+
+### 已验证的节点
+
+- 仅开发 Android。Rust 全量迁移基线已获用户验收，全面架构切换仍未完成。正式版 Kotlin / Compose 是唯一界面。替代界面、7 个共享 UI 模块、专用测试、切换开关、桌面应用和这些模块的构建目录已清除。保留原 21 个工程模块和 `:shared:core-bridge`。不要重新引入共享首页、Windows、旧版本兼容或体积优化工作。
+- [5.9 验收记录](docs/superpowers/acceptance/20261230-android-home/verification.md)对应最后一次成功的 ARM64 Debug 打包和 Release Kotlin 编译。平板仅覆盖 `com.raven.app.debug` 一次并打开一次，五个原版导航项可见，统一 Rust 库已加载，正式版和测试包摘要未变化。该授权已用完。未卸载或清数据。未启动模拟器。
+- [构建摘要](docs/superpowers/acceptance/20261230-android-home/build.json)与[平板摘要](docs/superpowers/acceptance/20261230-android-home/tablet.json)中的 APK SHA-256 均为 `2edf6e68314d20b0b95ec6f91667a1c28d5681394a43d54c9219369e40a5c915`。它们记录的是下述四个文件变更之前的版本。当前 APK 未包含这四项源码修改。
+- 39 个 WASM 组件已核对包内摘要。此前[独立包记录](docs/superpowers/acceptance/20261229-single-core/verification.md)显示 39 个组件均完成离线 ping，后续 Hitomi 隐藏站断言失败，权限校验顺序已修，未复测。原版页面仍经 SiteBootstrap、既有 JNI 和 `raven.db` 工作。不能据以上结果认定所有页面已使用新 UniFFI 服务或 39 站联网功能均已验收。没有合并独立引擎数据库。
+
+### 停下时的工作树 · 未编译，未安装
+
+1. **首页仅写了 Rust 端。** [home.rs](rust/raven-parsers/crates/raven-core/src/home.rs) 和 [lib.rs](rust/raven-parsers/crates/raven-core/src/lib.rs) 新增非 WASM 宿主操作 877，包含 `PROJECT`、`DISK`、`SNAPSHOT`、`RETAIN`、`LOAD_FAILED`。Android 尚无调用。接手先核对帧契约，再接 [HomeFeedLoader](feature/browse/src/main/kotlin/com/raven/app/feature/browse/HomeFeedLoader.kt) 的投影、保留与错误恢复，以及 [HomeFeedSnapshotStore](feature/browse/src/main/kotlin/com/raven/app/feature/browse/HomeFeedSnapshotStore.kt) 的快照准入。PROJECT 使用整数表示同一帧内相同的 browseKey，需无碰撞映射，保留原卡片、请求对象及分页进度。隐身、认证、私有站点限制不得放宽。
+2. **下载已写两端，未核验。** [DownloadPolicyController.kt](core/media/src/main/kotlin/com/raven/app/core/media/download/DownloadPolicyController.kt) 和 [service.rs](rust/raven-parsers/crates/raven-core/src/media/service.rs) 增加操作 727 的 `DOWNLOAD_NETWORK`。先核对联网、计费和仅非计费网络三个输入的顺序、断网时的结果，以及热路径快照在网络变化时的更新。不应按已完成项处理。
+3. **搜索只定位，未改代码。** 在 `feature/browse/src/main/kotlin/com/raven/app/feature/browse/` 下，重点看 SearchResultsMerge、SearchUiStateFactory、SearchTagRanking 的操作 26、27、28 和排序回退。HomeFeedStateFlow 的未读追更已有操作 93，仍有 Kotlin 兜底。Android 端已有 NativePageWindow 负责分页，避免重复造一套。
+4. **文档与验收。** [主计划](docs/superpowers/plans/2026-12-28-raven-rust-cutover.md)的“目标与当前起点”仍有已删除入口的旧描述，以此交接和 5.9 为准。后续重点是核实正式页面的实际业务调用，登录、在线播放、长时间后台和逐站联网均未在本次首页验收覆盖。
+
+接手后按用户要求并行开发，合并后再集中编译。此前通过的任务为 `:app:assembleDebug :app:compileReleaseKotlin`，ARM64、`--no-daemon`、Kotlin 进程内编译。用户要求每轮最多一次经授权的平板验证，不跑模拟器，不重复测试。此次停工未启动任何新构建或设备操作。
+
+## 当前主线 · 2026-12-30
+
+[Android 唯一首页](docs/superpowers/acceptance/20261230-android-home/verification.md) 使用正式版 Kotlin 界面。替代界面、切换分支、桌面应用及其专用测试已经移除。Rust 业务通过单库接入。后续直接对接现有 Android 页面背后的数据与服务，禁止另起一套 UI。
+
+前序记录包括 [5.4 新入口](docs/superpowers/acceptance/20261229-rust-home/verification.md)、[5.5 系统请求](docs/superpowers/acceptance/20261229-launch/verification.md)和 [5.6 跨站搜索、收件箱与活动音频](docs/superpowers/acceptance/20261229-discovery/verification.md)。后续只推进新架构。还需主应用真实登录、后台通知和媒体交互的端到端证据，正式安装包也未在本轮发布。[5.8](docs/superpowers/acceptance/20261229-single-core/verification.md)已将两套 ARM64 库合并，同口径压缩后减少约 3.57 MB。正式 APK 去字体体积和 DEX 仍需单独核对。
+
+项目方要求优先交付核心功能。独立任务并行，集中编译，简短汇报结果与阻碍。体积和压缩不作为开发目标，不为此延迟功能。保留必要的安全、签名和安装校验。
+
+每轮只在获准的平板上验收一次，不跑模拟器。本轮授权仅为覆盖 Debug 并打开修正后的首页一次，禁止卸载或清数据。历史记录不能替代新的设备授权。
+
+## 当前主线 · 全面切换 Rust 架构
+
+**项目方已确认 Rust 全量迁移验收完成。** 下一阶段以 Rust 统一业务状态、规则、执行与错误处理。Kotlin / Compose 负责界面和交互，Android 桥接层执行系统调用。具体顺序、完成条件和回退方式见[架构切换方案](docs/superpowers/plans/2026-12-28-raven-rust-cutover.md)。
+
+默认 Android 路径的后台更新通知已切换到 Rust 操作 `727`。订阅和追更新增、同步后的隐私设置、未读数及桌面伪装共同决定是否发送和遮蔽。Android 负责取数、权限与展示。Rust 工作区 840 项、通知及应用壳 JVM 24 项、开启遥测的 API 34 模拟器原生边界测试 6 项通过。
+
+[PublicSitePlugin.attempt](app/src/main/kotlin/com/raven/app/PublicSitePlugin.kt) 的通用只读选路已切换到 [Rust 操作 874](rust/raven-parsers/crates/raven-core/src/sites/public_route.rs)。[签名回放](docs/superpowers/acceptance/20261228-routing/verification.md)记录了 170 项的执行方、回退和请求数。写入继续禁止自动回退。
+
+默认客户端的重定向、媒体直链查询资格和 HTTP 缓存读取已切换到 Rust 操作 `656`、`623`。[网络验证](docs/superpowers/acceptance/20261228-http/verification.md)确认四站正常读取多出的 8 次调用全部来自匿名镜像和版本探测，保留原隔离策略。
+
+首页、受保护频道、已解锁图集及专用章节解码的入口由操作 `874` 选择。[操作 875](rust/raven-parsers/crates/raven-core/src/sites/public_call.rs)决定隔离请求的额度、超时、索引资格、读取会话与首次断连重试。[本批验证](docs/superpowers/acceptance/20261228-entry/verification.md)覆盖 Rust 工作区 855 项、JVM 71 项，并新增签名更新后的小说正文、缓存及登录限制检查。
+
+[逐跳凭据和限流](docs/superpowers/acceptance/20261228-network/verification.md)已接入 Rust 操作 `657`、`658`，请求规划、响应分类、传输失败和浏览器头的 Kotlin 对照实现移至测试侧。
+
+[播放恢复](docs/superpowers/acceptance/20261228-playback/verification.md)已接入 Rust 操作 `728`，同清晰度换源和降画质候选统一走 `705`。
+
+[文件恢复与初始选流](docs/superpowers/acceptance/20261228-file-stream/verification.md)已接入 Rust 操作 `729`、`858`、`705`、`730` 和 SQLite 变更 `704`。独立媒体测试包通过三种进程中断恢复。
+
+[数据库启动和故障恢复](docs/superpowers/acceptance/20261228-database/verification.md)已切到操作 `569`。Rust 负责判定缺库、封存日志、校验 v20、修复 FTS、恢复和原子替换。
+
+[数据库依赖隔离](docs/superpowers/acceptance/20261228-room/verification.md)已完成。生产数据库模块的编译和运行依赖不含 Room、AndroidX SQLite。历史实体、DAO 和 KSP 生成器只用于测试，应用中的 WorkManager 保留自己的任务库。三个 Android API 各通过 47 项独立测试，API 34 另通过 21 项应用对照和 5 项 R8 检查。
+
+第五批先完成了[跨端收藏、隐私、订阅与插件对照](docs/superpowers/acceptance/20261228-v2/verification.md)。Windows 与 Android API 24、25、34 共用输入，验证两次重开、慢订阅者恢复及 39 个 WASM 组件的离线调用。默认入口和 v20 库保持不变。
+
+[冷启动与浏览选站](docs/superpowers/acceptance/20261228-navigation/verification.md)已接入同一个 Rust 库。默认 Android 的操作 `876` 决定预连接、选站和是否切换活动站点。多平台从同一站点表生成身份和类别，按清单顺序展示，保留上次普通选择。每台测试模拟器逐项对照 123 组偏好与隐藏组合。
+
+[多平台浏览](docs/superpowers/acceptance/20261228-feed/verification.md)已接到 Rust 的 `browse_page`。首页、列表、搜索、过滤、分页和去重共用一个入口。六类代表插件离线回放通过。Windows、三台模拟器和 API 37 ARM64 平板逐项核对了 39 个插件，平板只运行[独立测试包](docs/v2/README.md#平板独立测试)。默认应用壳与 v20 数据未切换。
+
+[片库历史记录与下载队列](docs/superpowers/acceptance/20261228-records/verification.md)已接到 Rust。可选壳中的收藏、已完成下载及对应搜索结果可以打开本地作品。两个冻结站没有可用的本地下载时仅显示历史资料。API 37 平板独立包验证了图片解码、视频取帧、文件缺失、拒绝访问和恢复。默认入口和原应用安装保持不变。
+
+[普通书架、智能书架和订阅](docs/superpowers/acceptance/20261228-collections/verification.md)已接到 Rust。可选壳从一次读取取得收藏、书架关系、智能规则的收藏匹配、下载、订阅与统计。隐藏书架可从管理入口恢复。站点和来源类型共同限定已读范围。v21 的独立汇总表只保存缺少逐条收件记录的外部摘要，不改 v20 表。
+
+[阅读进度与正文](docs/superpowers/acceptance/20261228-reader/verification.md)已接入可选壳。Rust 按站点、作品和章节保存与恢复页码，屏蔽无痕写入和隐藏记录。条漫与双页共用恢复位置。在线页在需要显示时调用 WASM 解析，再由 Rust 请求正文。已完成真实插件离线回放和本地文件重开，尚未验证真实 CDN 链路与平板完整阅读界面。
+
+[本地图集与文档授权](docs/superpowers/acceptance/20261228-documents/verification.md)已接入可选壳。Android 与 Windows 在片库关联图片、目录或 CBZ，Rust 共用索引、校验、进度和撤权检查。API 24、25、34 用系统选择器跨进程恢复到第 2 页。API 37 平板用独立包验证目录与 CBZ 授权，未改已有应用和屏幕状态。
+
+[文件续传与中断恢复](docs/superpowers/acceptance/20261228-transfer/verification.md)已共用 Rust 断点规则。默认 Android 直传音频在 API 24、34 强停后按范围续传，多平台音频和小说执行器已验证跨进程恢复、校验、暂停、重复领取和重试期限。旧断点缺少本地摘要，未完成单元首次从头下载。
+
+[可选壳音轨下载](docs/superpowers/acceptance/20261228-audio/verification.md)已接通插件下载音轨、片库控制、Windows 运行时及 Android 唤醒。Rust 根据作品和音轨顺序重新取址并核验，数据库不存临时链接。默认 Android 和多平台调度共用 Rust 操作 `727` 的平台桥，默认策略保持原值。
+
+[音轨连续验证](docs/superpowers/acceptance/20261228-audio-live/verification.md)修复了播放代理未共用引擎 HTTP 池的问题。API 24、34 的只读模拟器通过真实插件和本地 HTTPS，验证界面入队、403 换址、强停后重开、原 WorkManager 请求续传及离线切歌。断网下由测试投递一次无联网约束的请求。
+
+[旧智能书架的未收藏下载](docs/superpowers/acceptance/20261229-smart-offline/verification.md)已接入。可见的已完成下载由 Rust 合并和选择打开目标。API 24、34 均验证了零收藏、强停重开、书架内点击、双轨播放和隐藏时拒绝读取。
+
+[跨来源智能书架](docs/superpowers/acceptance/20261229-smart-catalog/verification.md)补齐了仅有进度、普通书架关系或未完成任务的作品。两个 Rust 工作区共用章节归并、完成判断与筛选计数。API 24、34 验证 503 项命中、500 项展示和未收藏音频从在线进度到本地播放。
+
+[默认片库直接读取](docs/superpowers/acceptance/20261229-native-catalog/verification.md)通过操作 571–573 在 v20 的同一连接上合并候选、计算首页数量和封面、筛选详情。默认端补齐小说收藏和标签。两端统一音轨识别。API 24、34 分别跑过独立包十项，含标签的完整读取中位耗时均低于等价分表对照。仅测操作 96 的内存合并时，API 24 仍以 Kotlin 较快。
+
+[小说阅读与整本下载](docs/superpowers/acceptance/20261229-novel/verification.md)接入可选壳。Rust 校验目录和章节，保存段落位置，复用文件队列下载并校验正文与插图。API 24、34 经智能书架、阅读器和后台任务下载三章，进程重开后离线恢复第二章，切章和取图无额外请求。另在第 3 章下载中途强停，重开后验证了原工作请求恢复和前两章复用。平板系统取消安装独立包，原安装摘要和休眠状态均未变化。
+
+[文件队列调度](docs/superpowers/acceptance/20261229-file-dispatch/verification.md)已进入 Rust。Windows 运行时在等待任务时可以取消，进程中断和主动关闭后均能恢复小说下载。Android 按任务 ID 唤醒，Rust 判断是否要执行、等候或结束。同一目录由另一个实例持锁时，竞争者在请求站点前退出。工作区 151 项 Rust 测试通过。
+
+[作品选路和播放](docs/superpowers/acceptance/20261229-live-work/verification.md)已接入 Rust。默认操作 705 与可选壳共用画质选择算法，保留各自的默认策略。API 37 平板已补跑文件调度批次独立包，11 项通过，测试结束后核对原有三套 APK 摘要和屏幕状态一致。
+
+[双库升级副本](docs/superpowers/acceptance/20261229-db-copy/verification.md)已通过 API 24、34 各 9 项应用测试，39 个插件与桌面一致。Rust 从两份只读事务复制 v20 主库和当前 SQLite 偏好，保留源库以便旧版回读。初次准备与多平台引擎打开互斥，旧内核用独占创建和文件头最后写入保护目标。默认入口和正式数据保持原样。
+
+[双库停写与空间检查](docs/superpowers/acceptance/20261229-write-gate/verification.md)已接入两套 Rust 内核。默认连接与恢复入口持共享锁，切换句柄取得独占锁并维持到关闭。API 24、34 各 10 项通过，另有 SQLite 空间不足与进程异常退出测试。正式入口仍用 v20。
+
+[启动保护与平板回归](docs/superpowers/acceptance/20261229-startup/verification.md)已把应用锁策略和目录准入交给 Rust。共享租约与默认进程同寿命，切换需在建立 Koin 之前决定。API 37 ARM64 独立包 12 项通过，39 个插件与桌面一致，既有安装保留。真实低空间与大库性能仍待验证。
+
+[回退前差异检查](docs/superpowers/acceptance/20261229-rollback/verification.md)已归档，旧版本迁移、回退与第三份合并候选不再推进。
+
+下一批继续核对 ARM64 大片库读取、峰值内存和隐私变化，补验生产联网约束解除、授权来源与锁屏长任务，继续验证小说长目录性能、Windows 桌面交互、在线图片、取消和限流。正式数据、默认应用壳和后台调度仍分开验证。历史 P10 表格保留原批次记录。
+
+### 2026-12-28 增量核对
+
+[本批验证与复现](docs/superpowers/acceptance/20261228-next/verification.md) · [独立复核](docs/superpowers/acceptance/20261228-next/independent-review.md) · [签名回放](docs/superpowers/acceptance/20261228-next/replay.csv) · [未覆盖的更新项](docs/superpowers/acceptance/20261228-next/pending.csv)
+
+- 默认 Android 集成检查通过。API 24、25、34 模拟器与 ARM64 平板各通过 6 项数据库切换测试。平板只运行独立测试包，30 分钟锁屏播放在 API 36 模拟器上完成。见[设备方法表](docs/superpowers/acceptance/20261228-next/device.csv)。
+- 旧库保护与常用站点分类随宿主单独评审。HohoJ 多图修订后重新构建双清单，v2、v3 各 8 项通过，[复测摘要](docs/superpowers/acceptance/20261228-next/recheck.json)列出新包。真实账号、线上封面与受阻入口仍需复验。
+- 首帧 P95 在首批 180 个样本中触发复查。[分段复测](docs/superpowers/acceptance/20261228-next/cooled.json)另取 180 个样本，两轮增量均小于基线校准差。保留两组数据，暂不承诺提速。
+- 当前基线为 1.2.6 / 63，默认 Android 21 模块、Schema v20，另有可选 9 模块。业务数据库由 Rust 打开。Room 实体、生成器及迁移对照仍需保留。可选多平台内核继续使用单独的 `raven-v2.db`。
+- 边界扫描检查了 2,346 份生产源文件，命中 25 处登记的平台桥，规则外命中 0 处。桥接范围包括工作调度、动态库加载与契约、平台安全存储、可见登录或解锁页面和 WebView 验证。规则未覆盖的 Kotlin 业务决策见独立复核。
+- 对 6 站补齐 24 个目录键后，共 1,754 项，含基础包 897 项和更新包 857 项。更新包本批在 API 34 的离线签名回放核验 166 项，另有 4 项受阻、687 项未覆盖。回退量只计从隔离进程返回 APK 的次数。成功记录不代表插件内部所有路径都由 Rust 执行。
+- 继续保留当前数据版本、站点基础包固定摘要及默认 Android 入口。下文保留 2026-12-25 第 32 批及以前的当时结论，旧批次中的数量和验收状态不可直接套用于本批。
+
+---
+
+## 1. 历史交接快照（第 32 批及以前）
 
 我们在把 Raven（渡鸦）Android 客户端的业务逻辑从 Kotlin 迁到 Rust：**界面和交互留在 Kotlin，站点插件、网络、存储、下载、媒体策略等业务执行迁到 Rust**。方案与验收标准在 `docs/superpowers/plans/2026-12-21-raven-rust-core.md`。
 
@@ -26,7 +252,7 @@
 | P9 | 普通构建切换与旧路径退出 | 🔶 进行中。`raven.rustPlugins` / `raven.rustSqlite` 默认开启，零参数 `:app` / `:core:database` / `:core:media` 构建均自动打包 `arm64-v8a/libraven_parsers.so`。`RavenAudit34` 实证 10 组 **59/59** + `x86_64` 错 ABI fail-closed；**物理平板 `25079RPDCC`（API 37）实证 12 组零参数 `androidTest` 63/63 全通过**、Section C 公网/受控/夹具/更新通过及 Section D 3 轮 14/14 微基准加速（`docs/superpowers/acceptance/P9/20261225/tablet-final-evidence.md`）。仍待彻底移除 Room 依赖与剩余手工故障注入项。 |
 | P10 | 独立验收与交付 | ❌ 未开始。四项结论全部「未验收」，严禁宣称迁移已验收或全部完成。 |
 
-**迁移尚未全部验收，全局结论仍是未验收，不允许对外宣称“业务全部 Rust”或“Kotlin 仅 UI”。**
+以上状态记录当时的自测和独立复核进度。当前项目结论与推进顺序见本文开头。
 
 ---
 
@@ -53,9 +279,12 @@
 
 ---
 
-## 3. 还没做的（接手从这里开始）
+## 3. 当时的待办与接手顺序
 
-### 3.1 仍在 Kotlin 执行的传输类别
+### 3.1 仍在 Kotlin 执行的传输类别（历史记录 · 已过时）
+
+> [!NOTE]
+> 以下说明是第 32 批以前的历史快照；当前生产代码已无任何 `OkHttpClient` 实例化（`0` 处），公开 HTTPS、外部交换/WebDAV、站点认证 HTTPS、签名源隔离与 LAN/Loopback HTTP 全部运行在 Rust [transport_v2.rs](rust/raven-parsers/crates/raven-core/src/network/transport_v2.rs)。
 
 匿名公开读、符合上表条件的媒体与隔离请求以及签名更新通道已接入原生传输。凭据、写入、签名源、账号会话、可缓存读、WebView、Feedback POST、WebDAV 与 LAN 仍走 OkHttp。
 逐项归属见 `docs/DATA_MEDIA_SECURITY.md` 的「原生传输归属现状（P3）」。

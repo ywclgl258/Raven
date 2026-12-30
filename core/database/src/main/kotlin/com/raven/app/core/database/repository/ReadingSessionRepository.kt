@@ -1,6 +1,5 @@
 package com.raven.app.core.database.repository
 
-import androidx.sqlite.db.SimpleSQLiteQuery
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
@@ -9,11 +8,10 @@ import com.raven.app.core.database.Select
 import com.raven.app.core.database.dao.ReadingSessionAggregateRow
 import com.raven.app.core.database.dao.ReadingSessionDailyRow
 import com.raven.app.core.database.dao.ReadingSessionDao
-import com.raven.app.core.database.dao.RoomReadingSessionDao
 import com.raven.app.core.database.insert
 import com.raven.app.core.database.mapper.sessionRows
 import com.raven.app.core.database.mapper.toDomain
-import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.rustRunner
 import com.raven.app.core.database.read
 import com.raven.app.core.database.write
 import com.raven.app.core.database.writeBatch
@@ -67,8 +65,7 @@ class ReadingSessionRepository(
                 (rows.firstOrNull()?.firstOrNull() as? Number)?.toLong() ?: 0L
             }
         }
-        if (dao !is RoomReadingSessionDao || sql == null) return checkNotNull(dao).observeTotalDurationMs(kind)
-        return dao.observeTotal(SimpleSQLiteQuery(sql, args.toTypedArray()))
+        return checkNotNull(dao).observeTotalDurationMs(kind)
     }
 
     /** Top works by accumulated time; titles come from the latest non-blank session snapshot. */
@@ -101,14 +98,14 @@ class ReadingSessionRepository(
                 }
             }
         }
-        if (dao !is RoomReadingSessionDao || sql == null) return checkNotNull(dao).observeTopBooks(kind, limit, since)
-        val roomArgs = if (kind == null) arrayOf<Any>(since, since, limit) else arrayOf<Any>(kind, since, kind, since, limit)
-        return dao.observeTop(SimpleSQLiteQuery(sql, roomArgs))
+        return checkNotNull(dao).observeTopBooks(kind, limit, since)
     }
 
     private fun statsSql(operation: Int, kind: String?): String? {
-        if (transactionRunner !is RustConnectionTransactionRunner && dao !is RoomReadingSessionDao) return null
-        return RustParsers.request(operation, { int(if (kind == null) 0 else 1) }) { text() }
+        if (transactionRunner !is RustConnectionTransactionRunner) return null
+        return checkNotNull(RustParsers.request(operation, { int(if (kind == null) 0 else 1) }) { text() }) {
+            "Reading statistics SQL unavailable for operation $operation"
+        }
     }
 
     /** Per-work daily reading rows (comic/novel only); callers apply visibility before charting. */
@@ -129,8 +126,7 @@ class ReadingSessionRepository(
                 }
             }
         }
-        if (dao !is RoomReadingSessionDao || sql == null) return checkNotNull(dao).observeDailyReading(since, dayMillis)
-        return dao.observeDaily(SimpleSQLiteQuery(sql, arrayOf<Any>(dayMillis, dayMillis, since)))
+        return checkNotNull(dao).observeDailyReading(since, dayMillis)
     }
 
     /** Export path: all sessions for the encrypted backup. */
@@ -139,7 +135,7 @@ class ReadingSessionRepository(
 
     suspend fun replaceAllRows(rows: List<ReadingSession>) {
         val entities = rows.sessionRows()
-        transactionRunner.nativeRoom?.writeBatch(Change.SaveSession, entities.map { it.arguments() })
+        transactionRunner.rustRunner?.writeBatch(Change.SaveSession, entities.map { it.arguments() })
             ?: checkNotNull(dao).upsertAll(entities)
     }
 

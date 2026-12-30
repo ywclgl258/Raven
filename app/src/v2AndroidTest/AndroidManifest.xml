@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- AGP supplies the first instrumentation name from testInstrumentationRunner. -->
+    <instrumentation
+        android:name="androidx.test.runner.AndroidJUnitRunner"
+        android:targetPackage="com.raven.app.debug" />
+    <!-- Explicitly invoked only by the isolated cold-start verification. -->
+    <instrumentation
+        android:name="com.raven.app.v2.StartupLeaseRunner"
+        android:targetPackage="com.raven.app.debug" />
+</manifest>

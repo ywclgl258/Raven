@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
@@ -84,20 +85,43 @@ internal class SeriesFollowWorkbenchViewModel(
         catalogStatus.entries,
         history.observeReadingHistory(),
     ) { follows, items, incompleteEntries, readings ->
-        val unreadBySource = items.asSequence()
-            .filter { it.sourceKind == InboxSourceKind.SERIES_FOLLOW && !it.isRead }
-            .groupBy { it.sourceId }
+        if (follows.isEmpty()) return@combine emptyList()
         val latestByWork = readings.associateBy { it.siteId to it.workId }
-        follows.map { follow ->
-            val sourceKey = seriesFollowSourceKey(follow.siteId.value, follow.seriesId)
-            val unread = unreadBySource[sourceKey].orEmpty().sortedBy { it.discoveredAt }
-            SeriesFollowRow(
-                follow = follow,
-                unread = unread,
-                catalogIncomplete = incompleteEntries.marksIncomplete(sourceKey, follow.createdAt),
-                unfinished = unfinishedChapterFor(follow, latestByWork[follow.siteId to follow.seriesId]),
-            )
-        }.sortedWith(compareByDescending<SeriesFollowRow> { it.unread.size }.thenByDescending { it.updatedAt })
+        val sourceKeys = follows.map { seriesFollowSourceKey(it.siteId.value, it.seriesId) }
+        checkNotNull(
+            RustParsers.request(733, {
+                text("SERIES_FOLLOW_ROWS")
+                int(follows.size)
+                follows.forEachIndexed { idx, follow ->
+                    text(sourceKeys[idx])
+                    flag(follow.lastCheckedAt != null)
+                    long(follow.lastCheckedAt ?: 0L)
+                    long(follow.createdAt)
+                }
+                int(items.size)
+                items.forEach { item ->
+                    flag(item.sourceKind == InboxSourceKind.SERIES_FOLLOW)
+                    flag(item.isRead)
+                    text(item.sourceId)
+                    long(item.discoveredAt)
+                }
+            }) {
+                val n = count(Int.SIZE_BYTES * 2)
+                List(n) {
+                    val followIndex = int()
+                    require(followIndex in follows.indices)
+                    val unread = indices(items.size).map { items[it] }
+                    val follow = follows[followIndex]
+                    val sourceKey = sourceKeys[followIndex]
+                    SeriesFollowRow(
+                        follow = follow,
+                        unread = unread,
+                        catalogIncomplete = incompleteEntries.marksIncomplete(sourceKey, follow.createdAt),
+                        unfinished = unfinishedChapterFor(follow, latestByWork[follow.siteId to follow.seriesId]),
+                    )
+                }
+            },
+        ) { "Rust series follow rows (op 733) unavailable" }
     }.flowOn(dispatchers.default)
 
     val message = MutableStateFlow<String?>(null)

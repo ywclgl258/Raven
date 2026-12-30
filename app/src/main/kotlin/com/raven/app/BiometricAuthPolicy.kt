@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.AudioPlaybackState
@@ -63,46 +64,54 @@ object BiometricAuthPolicy {
         BiometricManager.Authenticators.BIOMETRIC_STRONG or
             BiometricManager.Authenticators.BIOMETRIC_WEAK
 
-    fun resolvePromptPolicy(sdkInt: Int): BiometricPromptPolicy = when {
-        sdkInt < API_BIOMETRIC_PROMPT -> BiometricPromptPolicy(
-            checkMode = BiometricCapabilityCheckMode.UNSUPPORTED,
-            allowedAuthenticatorsMask = null,
-            applyAllowedAuthenticatorsOnBuilder = false,
-        )
-        sdkInt == API_BIOMETRIC_PROMPT -> BiometricPromptPolicy(
-            checkMode = BiometricCapabilityCheckMode.LEGACY_PROMPT_ONLY,
-            allowedAuthenticatorsMask = null,
-            applyAllowedAuthenticatorsOnBuilder = false,
-        )
-        sdkInt == API_BIOMETRIC_MANAGER -> BiometricPromptPolicy(
-            checkMode = BiometricCapabilityCheckMode.LEGACY_MANAGER,
-            allowedAuthenticatorsMask = null,
-            applyAllowedAuthenticatorsOnBuilder = false,
-        )
-        else -> BiometricPromptPolicy(
-            checkMode = BiometricCapabilityCheckMode.AUTHENTICATORS_MASK,
-            allowedAuthenticatorsMask = ALLOWED_BIOMETRIC_AUTHENTICATORS,
-            applyAllowedAuthenticatorsOnBuilder = true,
-        )
-    }
+    fun resolvePromptPolicy(sdkInt: Int): BiometricPromptPolicy =
+        checkNotNull(
+            RustParsers.request(780, {
+                int(10)
+                int(sdkInt)
+            }) {
+                val mode = when (int()) {
+                    0 -> BiometricCapabilityCheckMode.UNSUPPORTED
+                    1 -> BiometricCapabilityCheckMode.LEGACY_PROMPT_ONLY
+                    2 -> BiometricCapabilityCheckMode.LEGACY_MANAGER
+                    3 -> BiometricCapabilityCheckMode.AUTHENTICATORS_MASK
+                    else -> error("Invalid Rust biometric capability check mode")
+                }
+                val applyMask = flag()
+                BiometricPromptPolicy(
+                    checkMode = mode,
+                    allowedAuthenticatorsMask = if (applyMask) ALLOWED_BIOMETRIC_AUTHENTICATORS else null,
+                    applyAllowedAuthenticatorsOnBuilder = applyMask,
+                )
+            },
+        ) { "Rust biometric prompt policy (op 780) unavailable" }
 
     fun canOfferBiometric(
         sdkInt: Int,
         managerAvailable: Boolean,
         canAuthenticateResult: Int?,
-    ): Boolean = when (resolvePromptPolicy(sdkInt).checkMode) {
-        BiometricCapabilityCheckMode.UNSUPPORTED -> false
-        BiometricCapabilityCheckMode.LEGACY_PROMPT_ONLY -> true
-        BiometricCapabilityCheckMode.LEGACY_MANAGER,
-        BiometricCapabilityCheckMode.AUTHENTICATORS_MASK,
-        -> managerAvailable && canAuthenticateResult == BIOMETRIC_RESULT_SUCCESS
-    }
+    ): Boolean = checkNotNull(
+        RustParsers.request(780, {
+            int(11)
+            int(sdkInt)
+            flag(managerAvailable)
+            flag(canAuthenticateResult != null)
+            int(canAuthenticateResult ?: 0)
+            int(BIOMETRIC_RESULT_SUCCESS)
+        }) { flag() },
+    ) { "Rust biometric availability check (op 780) unavailable" }
 
     // These inlined codes are compared as integers. The prompt callback is installed on API 28+.
     @SuppressLint("InlinedApi")
     fun shouldReportBiometricError(errorCode: Int): Boolean =
-        errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
-            errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED
+        checkNotNull(
+            RustParsers.request(780, {
+                int(12)
+                int(errorCode)
+                int(BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED)
+                int(BiometricPrompt.BIOMETRIC_ERROR_CANCELED)
+            }) { flag() },
+        ) { "Rust biometric error filter (op 780) unavailable" }
 }
 
 /**
@@ -112,18 +121,13 @@ object BiometricAuthPolicy {
 internal fun resolveBiometricPromptTitle(
     activeAlias: LauncherAppearance.Alias,
     aliasLabel: String? = null,
-): String {
-    if (activeAlias != LauncherAppearance.Alias.DEFAULT) {
-        val clean = aliasLabel?.trim().orEmpty()
-        if (clean.isNotEmpty() &&
-            !clean.contains("Raven", ignoreCase = true) &&
-            !clean.contains("渡鸦")
-        ) {
-            return "解锁 $clean"
-        }
-    }
-    return "验证身份以继续"
-}
+): String = checkNotNull(
+    RustParsers.request(780, {
+        int(13)
+        flag(activeAlias == LauncherAppearance.Alias.DEFAULT)
+        text(aliasLabel.orEmpty())
+    }) { text() },
+) { "Rust biometric prompt title (op 780) unavailable" }
 
 /**
  * Resolves the target [RavenRoute.AudioWork] when the user taps the system audio playback
@@ -138,17 +142,27 @@ internal fun resolveActiveAudioWorkRoute(
     lockState: AppLockSessionState,
     allowsMedia: (SiteId, String) -> Boolean,
 ): RavenRoute.AudioWork? {
-    if (playback == null) return null
-    if (!lockState.lockInitialized || lockState.isLocked || lockState.isDecoySession) return null
-    if (playback.mediaId.isBlank() || playback.workUrl.isBlank()) return null
-    if (!allowsMedia(playback.siteId, playback.mediaId)) return null
+    val allowed = checkNotNull(
+        RustParsers.request(780, {
+            int(14)
+            flag(playback != null)
+            flag(lockState.lockInitialized)
+            flag(lockState.isLocked)
+            flag(lockState.isDecoySession)
+            text(playback?.mediaId.orEmpty())
+            text(playback?.workUrl.orEmpty())
+        }) { flag() },
+    ) { "Rust active audio route precheck (op 780) unavailable" }
+    if (!allowed) return null
+    val active = playback ?: return null
+    if (!allowsMedia(active.siteId, active.mediaId)) return null
     return RavenRoute.AudioWork(
-        siteId = playback.siteId.value,
-        mediaId = playback.mediaId,
-        url = playback.workUrl,
-        title = playback.title,
-        coverUrl = playback.coverUrl,
-        queueToken = playback.queueToken,
+        siteId = active.siteId.value,
+        mediaId = active.mediaId,
+        url = active.workUrl,
+        title = active.title,
+        coverUrl = active.coverUrl,
+        queueToken = active.queueToken,
     )
 }
 

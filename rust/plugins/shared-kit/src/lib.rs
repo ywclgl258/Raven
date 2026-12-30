@@ -331,3 +331,17 @@ pub fn url_encode_component(raw: &str) -> String {
     }
     out
 }
+
+/// WIT v1 HomeFeed omits the feed cursor. Preserve it in the first card's extension
+/// for hosts that support paginated single-section homes. Earlier hosts ignore it.
+pub fn single_section_home(id: &str, title: &str, mut page: FeedPage) -> HomeFeed {
+    if page.has_next {
+        if let (Some(first), Some(value)) = (page.items.first_mut(), page.next_cursor) {
+            first.extra.push(KvPair { key: "raven.home.next_cursor".into(), value });
+        }
+    }
+    HomeFeed {
+        has_more: page.has_next,
+        sections: vec![HomeSection { id: id.into(), title: title.into(), items: page.items }],
+    }
+}

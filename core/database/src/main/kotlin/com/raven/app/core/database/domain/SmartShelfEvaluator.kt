@@ -2,6 +2,7 @@ package com.raven.app.core.database.domain
 
 import com.raven.app.core.database.mapper.sanitized
 import com.raven.app.core.database.model.SmartShelfEntry
+import com.raven.app.core.database.model.SmartShelfOverview
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.FavoriteItem
@@ -36,6 +37,20 @@ object SmartShelfEvaluator {
         shelfItems: List<ShelfItem>,
         downloads: List<DownloadItem>,
         cachedTags: Map<String, List<TagRef>> = emptyMap(),
+    ): List<SmartShelfEntry> {
+        val works = readingProgress.readingHistoryByWork()
+        return rustCatalog(watchProgress, works, favorites, shelfItems, downloads, cachedTags)
+            ?: kotlinCatalog(watchProgress, works, favorites, shelfItems, downloads, cachedTags)
+    }
+
+    /** Keep the complete input if a catalog cannot be represented by the bounded JNI frame. */
+    internal fun kotlinCatalog(
+        watchProgress: List<WatchProgress>,
+        works: List<ReadingProgress>,
+        favorites: List<FavoriteItem>,
+        shelfItems: List<ShelfItem>,
+        downloads: List<DownloadItem>,
+        cachedTags: Map<String, List<TagRef>>,
     ): List<SmartShelfEntry> {
         val entries = linkedMapOf<String, SmartShelfEntry>()
 
@@ -109,7 +124,7 @@ object SmartShelfEvaluator {
                 url = watch.url,
                 title = watch.title,
                 coverUrl = watch.coverUrl,
-                kind = MediaKind.VIDEO,
+                kind = CompletionPolicy.watchKind(watch),
                 addedAt = 0L,
             )
             val started = CompletionPolicy.isWatchStarted(watch)
@@ -130,7 +145,7 @@ object SmartShelfEvaluator {
             )
         }
 
-        for (reading in readingProgress.readingHistoryByWork()) {
+        for (reading in works) {
             val workUrl = reading.seriesUrl ?: reading.url
             val seed = upsertSeed(
                 siteId = reading.siteId,
@@ -192,14 +207,26 @@ object SmartShelfEvaluator {
         smartShelf: SmartShelf,
         catalog: List<SmartShelfEntry>,
         now: Long = System.currentTimeMillis(),
-    ): List<SmartShelfEntry> {
+    ): List<SmartShelfEntry> = select(smartShelf, catalog, now).second
+
+    private fun select(
+        smartShelf: SmartShelf,
+        catalog: List<SmartShelfEntry>,
+        now: Long,
+    ): Pair<Int, List<SmartShelfEntry>> {
         val spec = smartShelf.filterSpec.sanitized()
-        rustShelf(smartShelf, spec, catalog, now, MAX_RESULTS)?.let { return it.second }
+        rustShelf(smartShelf, spec, catalog, now, MAX_RESULTS)?.let { return it }
         val sortByAddedAt = spec.isEmpty && smartShelf.rule == SmartShelfRule.RECENT
-        return matchingEntries(smartShelf, spec, catalog, now)
+        val sorted = matchingEntries(smartShelf, spec, catalog, now)
             .sortedByDescending { if (sortByAddedAt) it.addedAt else it.lastActivityAt }
-            .take(MAX_RESULTS)
             .toList()
+        return sorted.size to sorted.take(MAX_RESULTS)
+    }
+
+    internal fun overview(shelf: SmartShelf, catalog: List<SmartShelfEntry>, now: Long): SmartShelfOverview {
+        val (total, entries) = select(shelf, catalog, now)
+        val covers = entries.asSequence().map { it.coverUrl }.filter(String::isNotBlank).take(3).toList()
+        return SmartShelfOverview(shelf, total, covers)
     }
 
     fun countMatches(smartShelf: SmartShelf, catalog: List<SmartShelfEntry>, now: Long): Int {

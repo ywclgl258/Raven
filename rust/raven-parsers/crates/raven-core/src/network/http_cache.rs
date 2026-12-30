@@ -397,6 +397,21 @@ fn evict_all(mut r: Reader<'_>) -> Option<Vec<u8>> {
     Some(result_flag(true))
 }
 
+fn read_freshness(r: &mut Reader<'_>) -> Option<bool> {
+    let now_ms = r.long()?;
+    let received_at_ms = r.long()?;
+    let req_no_cache = flag(r)?;
+    let req_max_age_sec = r.int()?;
+    let headers = read_headers(r)?;
+    Some(is_fresh(
+        now_ms,
+        received_at_ms,
+        req_no_cache,
+        req_max_age_sec,
+        &headers,
+    ))
+}
+
 fn policy_and_merge(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let mode = r.int()?;
     match mode {
@@ -414,19 +429,9 @@ fn policy_and_merge(mut r: Reader<'_>) -> Option<Vec<u8>> {
             )))
         }
         1 => {
-            let now_ms = r.long()?;
-            let received_at_ms = r.long()?;
-            let req_no_cache = flag(&mut r)?;
-            let req_max_age_sec = r.int()?;
-            let headers = read_headers(&mut r)?;
+            let fresh = read_freshness(&mut r)?;
             r.finish()?;
-            Some(result_flag(is_fresh(
-                now_ms,
-                received_at_ms,
-                req_no_cache,
-                req_max_age_sec,
-                &headers,
-            )))
+            Some(result_flag(fresh))
         }
         2 => {
             let cached = read_headers(&mut r)?;
@@ -439,6 +444,21 @@ fn policy_and_merge(mut r: Reader<'_>) -> Option<Vec<u8>> {
                 put_text(&mut out, name);
                 put_text(&mut out, value);
             }
+            Some(out)
+        }
+        3 => {
+            let only_cached = flag(&mut r)?;
+            let present = flag(&mut r)?;
+            let fresh = present && read_freshness(&mut r)?;
+            r.finish()?;
+            let action = match (fresh, only_cached, present) {
+                (true, _, _) => "FRESH",
+                (_, true, true) => "STALE",
+                (_, true, false) => "MISS",
+                _ => "NETWORK",
+            };
+            let mut out = Vec::new();
+            put_text(&mut out, action);
             Some(out)
         }
         _ => None,
@@ -889,6 +909,35 @@ mod tests {
         let huge = [("Cache-Control", "max-age=9223372036854775807")];
         assert!(fresh_call(1_000, 1_000, false, -1, &huge));
         assert!(!fresh_call(i64::MAX, i64::MIN, false, -1, &huge));
+    }
+
+    #[test]
+    fn cache_only_reads_never_dispatch_and_normal_stale_reads_revalidate() {
+        for (only, age, expected) in [
+            (0, None, "NETWORK"),
+            (1, None, "MISS"),
+            (0, Some(500_i64), "FRESH"),
+            (1, Some(500), "FRESH"),
+            (0, Some(2000), "NETWORK"),
+            (1, Some(2000), "STALE"),
+        ] {
+            let mut packet = Vec::new();
+            put_int(&mut packet, 3);
+            put_int(&mut packet, only);
+            put_int(&mut packet, i32::from(age.is_some()));
+            if let Some(age) = age {
+                packet.extend((1000 + age).to_be_bytes());
+                packet.extend(1000_i64.to_be_bytes());
+                put_int(&mut packet, 0);
+                put_int(&mut packet, -1);
+                write_headers(&mut packet, &[("Cache-Control", "max-age=1")]);
+            }
+            let mut reply = Vec::new();
+            put_text(&mut reply, expected);
+            assert_eq!(run(623, &packet), Some(reply));
+            packet.pop();
+            assert_eq!(run(623, &packet), None);
+        }
     }
 
     #[test]

@@ -13,7 +13,7 @@ import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
-import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.rustRunner
 import com.raven.app.core.database.read
 import com.raven.app.core.database.write
 import com.raven.app.core.database.writeBatch
@@ -124,6 +124,39 @@ class DownloadStateRepository(
         return runner { runner.connection.saveFileStep(job, now) }
     }
 
+    /** Commit a queue transition only if the inspected row is still current. No disk I/O inside SQLite. */
+    suspend fun transitionFile(
+        item: DownloadItem,
+        location: StorageLocation? = null,
+        status: DownloadStatus? = null,
+        message: String? = null,
+    ): Boolean {
+        require(status == null || status == DownloadStatus.QUEUED ||
+            status == DownloadStatus.PAUSED || status == DownloadStatus.FAILED)
+        require(status != null || location != null)
+        val now = clock()
+        val written = transactionRunner.write(
+            Change.TransitionFile, item.id, item.kind.name, item.createdAt, item.storageLocation.name,
+            item.status.name, item.retryAtEpochMs, location?.name, status?.name, message, now,
+        )
+        if (written != null) return written == 1
+        return checkNotNull(downloadItemDao).withFileRun(item, compareSnapshot = true) {
+            if (location != null && location != item.storageLocation) updateLocalPath(item.id, location, null)
+            if (status != null) updateStatus(item.id, status, errorMessage = message)
+            true
+        }
+    }
+
+    /** The compatibility path must commit a verified prefix against the same running task. */
+    suspend fun saveFileCheckpoint(
+        item: DownloadItem,
+        location: StorageLocation,
+        write: suspend DownloadStateRepository.() -> Boolean,
+    ): Boolean {
+        val running = item.copy(status = DownloadStatus.DOWNLOADING, storageLocation = location, retryAtEpochMs = null)
+        return checkNotNull(downloadItemDao).withFileRun(running, compareSnapshot = true) { write() }
+    }
+
     /** A transport error may arrive after a new task replaced one with the same ID. */
     suspend fun updateFileRun(
         item: DownloadItem,
@@ -133,8 +166,10 @@ class DownloadStateRepository(
         retryAt: Long? = null,
     ): Boolean {
         if (!supportsFileExecutor) {
-            updateStatus(item.id, status, category, message, retryAt)
-            return true
+            return checkNotNull(downloadItemDao).withFileRun(item, compareSnapshot = false) {
+                updateStatus(item.id, status, category, message, retryAt)
+                true
+            }
         }
         return transactionRunner.write(
             Change.UpdateFileRun, item.id, status.name, category?.name, message, retryAt, clock(), item.kind.name, item.createdAt,
@@ -154,11 +189,11 @@ class DownloadStateRepository(
             updatedAt = item.updatedAt.takeIf { it > 0L } ?: now,
         )
         val entity = stamped.toEntity()
-        val organization = transactionRunner.nativeRoom?.let { room ->
-            room {
+        val organization = transactionRunner.rustRunner?.let { runner ->
+            runner {
                 val change = if (replaceGroup) Change.RegroupDownload else Change.ProjectDownload
-                if (room.write(change, *entity.arguments()) == null) return@room null
-                room.read(Select.DownloadOrganization, item.id, native = { organization(it) }) {
+                checkNotNull(runner.write(change, *entity.arguments()))
+                runner.read(Select.DownloadOrganization, item.id, native = { organization(it) }) {
                     checkNotNull(checkNotNull(downloadItemDao).getById(item.id)).organization()
                 }
             }
@@ -179,7 +214,7 @@ class DownloadStateRepository(
         }
         // Duplicate IDs in one snapshot all use the same pre-batch organization.
         // Keep the final input for each ID, including both fields on a brand new row.
-        val written = transactionRunner.nativeRoom?.writeBatch(
+        val written = transactionRunner.rustRunner?.writeBatch(
             Change.ProjectDownload, entities.associateBy { it.id }.values.map { it.arguments() },
         )
         if (written == null) checkNotNull(downloadItemDao).upsertProjections(entities, libraryQueryDao)
@@ -187,12 +222,12 @@ class DownloadStateRepository(
 
     /** Read the current task and merge verified import data in the same write transaction. */
     suspend fun mergeImport(id: String, merge: (DownloadItem?) -> DownloadItem) {
-        transactionRunner.nativeRoom?.let { room ->
-            return room {
+        transactionRunner.rustRunner?.let { runner ->
+            return runner {
                 val merged = merge(getById(id))
                 require(merged.id == id)
                 val entity = merged.toEntity()
-                if (room.write(Change.MergeDownload, *entity.arguments()) == null) checkNotNull(downloadItemDao).upsert(entity)
+                checkNotNull(runner.write(Change.MergeDownload, *entity.arguments()))
             }
         }
         checkNotNull(downloadItemDao).mergeProjection(id) { current ->
@@ -275,7 +310,7 @@ class DownloadStateRepository(
     suspend fun updatePriorities(priorities: Map<String, Int>) {
         if (priorities.isEmpty()) return
         val now = clock()
-        transactionRunner.nativeRoom?.writeBatch(
+        transactionRunner.rustRunner?.writeBatch(
             Change.DownloadPriorities, priorities.map { (id, priority) -> arrayOf<Any?>(id, priority, now) },
         ) ?: checkNotNull(downloadItemDao).updatePriorities(priorities, now)
     }
@@ -291,7 +326,7 @@ class DownloadStateRepository(
         if (ids.isEmpty()) return
         val now = clock()
         val name = groupName.trim()
-        transactionRunner.nativeRoom?.writeBatch(Change.DownloadGroups, ids.distinct().map { arrayOf<Any?>(it, name, now) })
+        transactionRunner.rustRunner?.writeBatch(Change.DownloadGroups, ids.distinct().map { arrayOf<Any?>(it, name, now) })
             ?: checkNotNull(downloadItemDao).updateGroupNames(ids = ids, groupName = name, updatedAt = now)
     }
 

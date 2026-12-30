@@ -1,7 +1,7 @@
 package com.raven.app.core.database
 
 import com.raven.app.core.common.CustomAppDispatchers
-import com.raven.app.core.database.dao.LibraryFtsDao
+import com.raven.app.core.database.dao.ReferenceLibraryFtsDao
 import com.raven.app.core.database.dao.LibrarySearchRow
 import com.raven.app.core.database.dao.PrivateLibraryDao
 import com.raven.app.core.database.dao.PrivateLibraryIdentity
@@ -533,7 +533,7 @@ class CoreDataWave1FixesTest {
                 ).toEntity(),
             ),
         )
-        val fakeFts = object : LibraryFtsDao() {
+        val fakeFts = object : ReferenceLibraryFtsDao() {
             override suspend fun loadSmartShelvesByIds(ids: List<String>): List<SmartShelfEntity> =
                 db.smartShelves.getAll().filter { it.id in ids }
 

@@ -34,6 +34,7 @@ fn empty() -> TestBody {
 struct RecordedRequest {
     method: Method,
     path: String,
+    query: Option<String>,
     headers: HashMap<String, String>,
 }
 
@@ -85,6 +86,7 @@ impl MockUpstream {
                                     let rec = RecordedRequest {
                                         method: req.method().clone(),
                                         path: req.uri().path().to_owned(),
+                                        query: req.uri().query().map(str::to_owned),
                                         headers: hdrs,
                                     };
                                     reqs.lock().unwrap().push(rec.clone());
@@ -639,4 +641,451 @@ async fn upstream_403_and_410_trigger_single_refresh_retry_and_stop_after_one() 
     assert_eq!(r_fail.calls.load(Ordering::SeqCst), 1);
 
     proxy.shutdown();
+}
+
+#[tokio::test]
+async fn hls_nested_playlists_rewrite_relative_and_absolute_uris_only_on_demand() {
+    let upstream = MockUpstream::start(|req| {
+        let mut response = Response::builder();
+        let value = match req.path.as_str() {
+            "/watch" => {
+                response = response.status(302).header("location", "/dir/master.m3u8");
+                String::new()
+            }
+            "/dir/master.m3u8" => format!(
+                "\u{feff}#EXTM3U\r\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a,b\",URI=\"//{}/audio.m3u8\"\r\n#EXT-X-STREAM-INF:BANDWIDTH=99000,AUDIO=\"a,b\"\r\nsub/video?sig=one\r\n",
+                req.headers["host"]
+            ),
+            "/dir/sub/video" => format!(
+                "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"../k?a=1,2\"\n#EXT-X-MAP:URI=\"/init.mp4\",BYTERANGE=\"42@0\"\n#EXTINF:4.0,\nhttp://{}/part.ts?sig=two\n#EXT-X-ENDLIST\n",
+                req.headers["host"]
+            ),
+            "/dir/k" => "private key fixture".to_owned(),
+            "/init.mp4" => "init".to_owned(),
+            "/part.ts" => {
+                assert_eq!(req.headers["range"], "bytes=1-3");
+                response = response.status(206).header(CONTENT_RANGE, "bytes 1-3/5");
+                "abc".to_owned()
+            }
+            "/audio.m3u8" => "#EXTM3U\n#EXTINF:4,\nsound.aac\n".to_owned(),
+            _ => panic!("unmapped upstream path"),
+        };
+        response.body(full(value)).unwrap()
+    })
+    .await;
+    let proxy = LocalMediaProxyServer::start().await.unwrap();
+    let mut reg = StreamRegistration::new("episode / 一", upstream.url("/watch"));
+    reg.headers = vec![
+        ("Cookie".into(), "secret=value".into()),
+        ("Authorization".into(), "Bearer secret".into()),
+        ("X-Api-Key".into(), "secret".into()),
+        ("User-Agent".into(), "Raven fixture".into()),
+    ];
+    let entry = proxy.register_stream(reg.clone());
+    let client = local_test_client();
+    let master = client
+        .get(entry)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(!master.contains("sig=one") && !master.contains(&upstream.url("")));
+    assert!(master.contains("GROUP-ID=\"a,b\""));
+    assert_eq!(upstream.recorded().len(), 2);
+    let video = master.lines().last().unwrap();
+    let audio = master
+        .split("URI=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    assert!(audio.starts_with(&format!("http://127.0.0.1:{}/hls/", proxy.port())));
+    assert!(video.contains(".m3u8?token="));
+    let media = client
+        .get(video)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(!media.contains("sig=two") && !media.contains("a=1,2"));
+    assert_eq!(upstream.recorded().len(), 3);
+    let attrs: Vec<_> = media
+        .split("URI=\"")
+        .skip(1)
+        .map(|v| v.split('"').next().unwrap())
+        .collect();
+    assert_eq!(attrs.len(), 2);
+    assert_eq!(
+        client
+            .get(attrs[0])
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap(),
+        "private key fixture"
+    );
+    assert_eq!(
+        client
+            .get(attrs[1])
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap(),
+        "init"
+    );
+    let segment = media.lines().find(|s| !s.starts_with('#')).unwrap();
+    let bare = segment.split('?').next().unwrap();
+    assert_eq!(
+        client.get(bare).send().await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    let fake = segment.replace(".ts?token=", "x.ts?token=");
+    assert_eq!(
+        client.get(fake).send().await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    let part = client
+        .get(segment)
+        .header(RANGE, "bytes=1-3")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part.text().await.unwrap(), "abc");
+    assert_eq!(upstream.recorded().len(), 6);
+    for req in upstream.recorded() {
+        assert!(!req.headers.contains_key("cookie"));
+        assert!(!req.headers.contains_key("authorization"));
+        assert!(!req.headers.contains_key("x-api-key"));
+        assert_eq!(req.headers["user-agent"], "Raven fixture");
+        let query = match req.path.as_str() {
+            "/dir/sub/video" => Some("sig=one"),
+            "/dir/k" => Some("a=1,2"),
+            "/part.ts" => Some("sig=two"),
+            _ => None,
+        };
+        assert_eq!(req.query.as_deref(), query);
+    }
+    proxy.unregister_stream(&reg.stream_id);
+    assert_eq!(
+        client.get(video).send().await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    proxy.register_stream(reg);
+    assert_eq!(
+        client.get(segment).send().await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(upstream.recorded().len(), 6);
+}
+
+#[tokio::test]
+async fn hls_rejects_invalid_destinations_partial_manifests_and_oversize() {
+    let private = MockUpstream::start(|_| Response::new(full("not allowed"))).await;
+    let blocked = private.url("/private");
+    let upstream = MockUpstream::start(move |req| {
+        let mut response = Response::builder();
+        let text = match req.path.as_str() {
+            "/evil.m3u8" => format!("#EXTM3U\n#EXT-X-MAP:URI=\"{}\"\n", blocked),
+            "/redirect.m3u8" => "#EXTM3U\nhop.ts\n".into(),
+            "/hop.ts" => {
+                response = response.status(307).header("location", &blocked);
+                String::new()
+            }
+            "/short.m3u8" => {
+                response = response.status(206);
+                "#EXTM3U\nuntrusted.ts\n".into()
+            }
+            "/unknown" => "#EXTM3U\nfile:///not-a-media-resource\n".into(),
+            "/user.m3u8" => "#EXTM3U\nhttps://user:test@example.org/segment\n".into(),
+            "/malformed.m3u8" => "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"unclosed\n".into(),
+            "/bad-value.m3u8" => "#EXTM3U\n#EXT-X-MAP:URI=http://127.0.0.1\n".into(),
+            "/bad-line.m3u8" => "#EXTM3U\n#EXTINF:4,\rhttp://127.0.0.1/foo\n".into(),
+            "/variable.m3u8" => "#EXTM3U\n{$base}/seg.ts\n".into(),
+            "/bad-content.m3u8" => "untrusted.ts\n".into(),
+            "/large.m3u8" => format!("#EXTM3U\n#{}\n", "x".repeat(2 * 1024 * 1024)),
+            "/long.m3u8" => format!("#EXTM3U\n{}.ts\n", "x".repeat(8200)),
+            _ => panic!("unexpected upstream request"),
+        };
+        response.body(full(text)).unwrap()
+    })
+    .await;
+    let proxy = LocalMediaProxyServer::start().await.unwrap();
+    let client = local_test_client();
+    for path in [
+        "/evil.m3u8",
+        "/unknown",
+        "/user.m3u8",
+        "/short.m3u8",
+        "/malformed.m3u8",
+        "/bad-value.m3u8",
+        "/bad-line.m3u8",
+        "/variable.m3u8",
+        "/bad-content.m3u8",
+        "/large.m3u8",
+        "/long.m3u8",
+    ] {
+        let entry = proxy.register_stream(StreamRegistration::new("fail", upstream.url(path)));
+        let result = client.get(&entry).send().await.unwrap();
+        let expected = match path {
+            "/large.m3u8" | "/long.m3u8" => StatusCode::PAYLOAD_TOO_LARGE,
+            _ => StatusCode::BAD_GATEWAY,
+        };
+        assert_eq!(result.status(), expected, "{path}");
+        let body = result.text().await.unwrap();
+        assert!(!body.contains("http") && !body.contains(proxy.token().as_str()));
+    }
+    let entry = proxy.register_stream(StreamRegistration::new(
+        "redirect",
+        upstream.url("/redirect.m3u8"),
+    ));
+    let text = client
+        .get(entry)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let segment = text.lines().last().unwrap();
+    assert_eq!(
+        client.get(segment).send().await.unwrap().status(),
+        StatusCode::BAD_GATEWAY
+    );
+    assert!(private.recorded().is_empty());
+}
+
+#[test]
+fn media_targets_reject_local_private_and_downgrade_hops() {
+    use raven_media_proxy::{allowed_media_target, is_hls_playlist};
+    use url::Url;
+    let root = Url::parse("https://video.example.org/master.m3u8").unwrap();
+    for destination in [
+        "https://127.1/video",
+        "https://[::1]/",
+        "https://0x7f000001/",
+        "https://[::ffff:10.0.0.1]/",
+        "https://169.254.169.254/",
+        "https://[fd00::1]/",
+        "https://192.168.10.1/",
+        "https://100.64.1.1/",
+        "https://machine/",
+        "https://office.local/",
+        "https://a..b/",
+        "https://localhost./",
+        "https://a.localhost./",
+        "http://cdn.example.org/",
+        "https://name@cdn.example.org/",
+        "file:///tmp/key",
+        "https://example.org:0/",
+    ] {
+        let target = Url::parse(destination).unwrap();
+        assert!(!allowed_media_target(&root, &target), "{destination}");
+    }
+    assert!(allowed_media_target(
+        &root,
+        &Url::parse("https://cdn.example.org./part.ts").unwrap()
+    ));
+    assert!(is_hls_playlist(
+        "https://media.example.org/MUSIC.M3U8?sig=x",
+        None
+    ));
+    assert!(is_hls_playlist(
+        "https://media.example.org/stream",
+        Some("audio/x-mpegurl; charset=utf-8")
+    ));
+    assert!(!is_hls_playlist(
+        "https://media.example.org/movie.mp4?type=m3u8",
+        None
+    ));
+}
+
+#[tokio::test]
+async fn hls_vod_cache_rewrites_on_hit_and_live_manifests_reload() {
+    let upstream = MockUpstream::start(|req| {
+        assert!(!req.headers.contains_key("range"));
+        let text = match req.path.as_str() {
+            "/master.m3u8" => "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1200\nvod.m3u8\n",
+            "/vod.m3u8" => "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n#EXTINF:3,\np.ts\n#EXT-X-ENDLIST\n",
+            "/p.ts" => "piece",
+            "/key" => "fixture",
+            "/live" => "#EXTM3U\n#EXT-X-PART:DURATION=0.2,URI=\"p.ts\"\n#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"q.ts\"\n#EXT-X-RENDITION-REPORT:URI=\"alt.m3u8\",LAST-MSN=5\n",
+            _ => panic!("unexpected HLS request"),
+        };
+        Response::new(full(text))
+    }).await;
+    let proxy = LocalMediaProxyServer::start().await.unwrap();
+    let client = local_test_client();
+    let cache = proxy.cache();
+    let prefix = "episode-1|";
+    let lease = cache.acquire_hls_lease(prefix);
+    let mut reg = StreamRegistration::new("entry", upstream.url("/master.m3u8"));
+    reg.cache_tier = CacheTier::HlsVodSeek;
+    reg.seek_cache_enabled = true;
+    reg.hls_session_prefix = Some(prefix.into());
+    let root = proxy.register_stream(reg.clone());
+    let master = client
+        .get(&root)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(cache.is_hls_session_vod(prefix), None);
+    let playlist = master.lines().last().unwrap();
+    let vod = client
+        .get(playlist)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(cache.is_hls_session_vod(prefix), Some(true));
+    let segment = vod.lines().find(|line| !line.starts_with('#')).unwrap();
+    let key = vod
+        .split("URI=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    for _ in 0..2 {
+        assert_eq!(
+            client
+                .get(segment)
+                .send()
+                .await
+                .unwrap()
+                .text()
+                .await
+                .unwrap(),
+            "piece"
+        );
+        assert_eq!(
+            client.get(key).send().await.unwrap().text().await.unwrap(),
+            "fixture"
+        );
+    }
+    assert_eq!(
+        upstream
+            .recorded()
+            .iter()
+            .filter(|r| r.path == "/p.ts")
+            .count(),
+        1
+    );
+    assert_eq!(
+        upstream
+            .recorded()
+            .iter()
+            .filter(|r| r.path == "/key")
+            .count(),
+        2
+    );
+    let partial = client
+        .get(playlist)
+        .header(RANGE, "bytes=0-6")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(partial.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(partial.text().await.unwrap(), "#EXTM3U");
+    proxy.register_stream(reg);
+    let next = client.get(root).send().await.unwrap().text().await.unwrap();
+    let next_playlist = next.lines().last().unwrap();
+    assert_ne!(playlist, next_playlist);
+    let cached = client
+        .get(next_playlist)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(!cached.contains(segment));
+    let remapped = cached.lines().find(|line| !line.starts_with('#')).unwrap();
+    assert_eq!(
+        client
+            .get(remapped)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap(),
+        "piece"
+    );
+    assert_eq!(
+        upstream
+            .recorded()
+            .iter()
+            .filter(|r| r.path == "/vod.m3u8")
+            .count(),
+        1
+    );
+    assert_eq!(
+        upstream
+            .recorded()
+            .iter()
+            .filter(|r| r.path == "/p.ts")
+            .count(),
+        1
+    );
+    drop(lease);
+    assert_eq!(cache.tier_bytes(CacheTier::HlsVodSeek), 0);
+
+    let mut live = StreamRegistration::new("event", upstream.url("/live"));
+    live.stream_cache_enabled = true;
+    let url = proxy.register_stream(live);
+    for _ in 0..2 {
+        let response = client.get(&url).send().await.unwrap();
+        assert_eq!(
+            response.headers()[CONTENT_TYPE],
+            "application/vnd.apple.mpegurl"
+        );
+        let body = response.text().await.unwrap();
+        assert_eq!(body.matches("?token=").count(), 3);
+        assert!(body.contains(".m3u8?token="));
+    }
+    assert_eq!(
+        upstream
+            .recorded()
+            .iter()
+            .filter(|r| r.path == "/live")
+            .count(),
+        2
+    );
+    assert!(cache
+        .get(CacheTier::OptionalStream, "event", None)
+        .is_none());
+
+    let mut vod = StreamRegistration::new("direct", upstream.url("/vod.m3u8"));
+    vod.stream_cache_enabled = true;
+    let direct = proxy.register_stream(vod);
+    let response = client
+        .get(direct)
+        .header(RANGE, "bytes=0-6")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(response.text().await.unwrap(), "#EXTM3U");
+    let raw = cache
+        .get(CacheTier::OptionalStream, "direct", None)
+        .unwrap();
+    assert!(std::str::from_utf8(&raw.data).unwrap().contains("\np.ts\n"));
+    assert!(!std::str::from_utf8(&raw.data)
+        .unwrap()
+        .contains(proxy.token().as_str()));
 }

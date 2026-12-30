@@ -108,7 +108,7 @@ class CutoverDatabaseTest {
                 assertEquals("ok", restarted.scalar("PRAGMA integrity_check"))
                 // Room identity row is preserved for a Room-based read path / rollback.
                 assertEquals(
-                    "74047ca8c105f67faf8f8bac9b4f65da",
+                    RavenDatabase.ROOM_IDENTITY_HASH,
                     restarted.scalar("SELECT identity_hash FROM room_master_table WHERE id = 42"),
                 )
             }
@@ -132,7 +132,8 @@ class CutoverDatabaseTest {
                     "20",
                     connection.query("PRAGMA user_version").single().single().toString(),
                 )
-                seedCutoverDatabase(connection)
+            }
+            openLibraryDatabase(fresh).use { connection ->
                 assertEquals(
                     "1",
                     connection.query("SELECT COUNT(*) FROM shelves WHERE id = '${Shelf.WATCH_LATER_ID}'")
@@ -156,7 +157,6 @@ class CutoverDatabaseTest {
                         "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) " +
                             "VALUES ('mangacopy', 'SERIAL_COMIC', 't-v1', '钢之炼金术师', 'https://example.invalid/fma', '', 7, '{}')",
                     )
-                    statement.execute("PRAGMA user_version = 1")
                 }
             }
             NativeSqliteConnection.openForCutover(legacy.absolutePath).use { connection ->
@@ -198,7 +198,6 @@ class CutoverDatabaseTest {
                         "INSERT INTO media_tag_cache (site_id, media_id, tags_json, updated_at) " +
                             "VALUES ('eh', '123', '[\"a\"]', 999)",
                     )
-                    statement.execute("PRAGMA user_version = 2")
                 }
             }
             NativeSqliteConnection.openForCutover(legacy.absolutePath).use { connection ->
@@ -234,10 +233,7 @@ class CutoverDatabaseTest {
         val file = File(dir, "raven.db")
         try {
             DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { jvm -> createSchema(jvm) }
-            NativeSqliteConnection.openForCutover(file.absolutePath).use { connection ->
-                seedCutoverDatabase(connection)
-                seedCutoverDatabase(connection)
-            }
+            repeat(2) { openLibraryDatabase(file).close() }
             DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { restarted ->
                 assertEquals(
                     listOf(listOf(Shelf.WATCH_LATER_ID)),
@@ -1108,12 +1104,16 @@ class CutoverDatabaseTest {
         }
     }
 
-    private fun createSchema(db: Connection, version: Int = 20) {
+    private fun createSchema(db: Connection, version: Int = RavenDatabase.SCHEMA_VERSION) {
         val stream = checkNotNull(
             javaClass.getResourceAsStream("/com.raven.app.core.database.RavenDatabase/$version.json"),
         )
         val schema = Json.parseToJsonElement(stream.bufferedReader().use { it.readText() }).jsonObject
         val database = schema.getValue("database").jsonObject
+        assertEquals(version, database.getValue("version").jsonPrimitive.content.toInt())
+        if (version == RavenDatabase.SCHEMA_VERSION) {
+            assertEquals(RavenDatabase.ROOM_IDENTITY_HASH, database.getValue("identityHash").jsonPrimitive.content)
+        }
         db.createStatement().use { statement ->
             statement.execute("PRAGMA foreign_keys = ON")
             database.getValue("entities").jsonArray.forEach { item ->
@@ -1130,6 +1130,7 @@ class CutoverDatabaseTest {
             database.getValue("setupQueries").jsonArray.forEach { query ->
                 statement.execute(query.jsonPrimitive.content)
             }
+            statement.execute("PRAGMA user_version = $version")
         }
     }
 

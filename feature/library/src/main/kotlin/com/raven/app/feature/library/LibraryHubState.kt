@@ -1,9 +1,8 @@
 package com.raven.app.feature.library
 
 import com.raven.app.core.database.PrivateLibraryVisibility
-import com.raven.app.core.database.domain.SmartShelfEvaluator
 import com.raven.app.core.database.model.ShelfWithSummary
-import com.raven.app.core.database.model.SmartShelfEntry
+import com.raven.app.core.database.model.SmartShelfOverview
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.media.storage.LocalBook
@@ -85,15 +84,13 @@ internal fun observeLibraryHubContent(
     val shelfDataFlow = combine(
         shelfRepository.observeShelfItems(Shelf.WATCH_LATER_ID),
         shelfRepository.observeShelvesWithSummary(),
-        shelfRepository.observeSmartShelves(),
-        shelfRepository.observeCatalog(),
-    ) { watchLater, shelves, smartShelves, catalog ->
-        LibraryShelfData(watchLater.sortedByDescending { it.addedAt }, shelves, smartShelves, catalog)
+        shelfRepository.observeSmartShelfOverviews(policy, clockMs),
+    ) { watchLater, shelves, smartShelves ->
+        LibraryShelfData(watchLater.sortedByDescending { it.addedAt }, shelves, smartShelves)
     }
 
     return combine(shelfDataFlow, importState, transientMessage, settingsFlow) {
         shelfData, importing, message, appSettings ->
-        val now = clockMs()
         val visibleWatchLater = shelfData.watchLaterItems.filter { policy?.allowsMedia(it.siteId, it.mediaId) != false }
         val sortedShelves = shelfData.shelves.sortedWith(
             compareByDescending<ShelfWithSummary> { it.shelf.id == Shelf.WATCH_LATER_ID }
@@ -101,15 +98,13 @@ internal fun observeLibraryHubContent(
                 .thenByDescending { it.shelf.modifiedAt },
         )
         val smartSummaries = shelfData.smartShelves
-            .sortedWith(compareByDescending<SmartShelf> { it.isPinned }.thenByDescending { it.createdAt })
-            .map { smartShelf ->
-                val entries = SmartShelfEvaluator.evaluate(smartShelf, shelfData.catalog, now = now)
-                    .filter { policy?.allowsMedia(it.siteId, it.mediaId) != false }
+            .sortedWith(compareByDescending<SmartShelfOverview> { it.shelf.isPinned }.thenByDescending { it.shelf.createdAt })
+            .map { overview ->
                 SmartShelfSummary(
-                    smartShelf = smartShelf,
-                    matchCount = entries.size,
-                    previewCoverUrls = entries.mapNotNull { it.coverUrl.takeIf(String::isNotBlank) }.take(3),
-                    siteLabel = smartShelf.siteIdFilter?.let { siteRegistry.displayNameFor(it) },
+                    smartShelf = overview.shelf,
+                    matchCount = overview.matchCount,
+                    previewCoverUrls = overview.previewCoverUrls,
+                    siteLabel = overview.shelf.siteIdFilter?.let { siteRegistry.displayNameFor(it) },
                 )
             }
         val siteLabels = buildMap {
@@ -132,6 +127,5 @@ internal fun observeLibraryHubContent(
 private data class LibraryShelfData(
     val watchLaterItems: List<ShelfItem>,
     val shelves: List<ShelfWithSummary>,
-    val smartShelves: List<SmartShelf>,
-    val catalog: List<SmartShelfEntry>,
+    val smartShelves: List<SmartShelfOverview>,
 )

@@ -1,11 +1,14 @@
 package com.raven.app
 
 import android.Manifest
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.util.Log
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
@@ -23,6 +26,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -53,6 +57,36 @@ class BrowsePositionAndroidTest {
         assertEquals(beforeSwitch, await(anchor).topPx(), 1f)
         await(compose.onNodeWithTag("nav_home")).performClick()
         await(compose.onNodeWithText("Home 1:1"))
+    }
+
+    @Test
+    fun recommendationOnlyHomeKeepsFirstWorkAfterRotationAndBack() = withBrowseFixture(
+        fixture = BrowseFixture(recommendationsOnly = true), seedResumeBanner = false,
+    ) { scenario ->
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val first = compose.onNodeWithTag("raven_gallery_card_Home-1-1")
+        fun verifyReturn() {
+            val before = await(first).assertHasClickAction().topPx()
+            openDetailAndReturn(first, scenario, "system")
+            assertEquals(before, await(first).topPx(), 1f)
+        }
+        verifyReturn()
+        val landscape = app.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        var original = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        try {
+            scenario.onActivity {
+                original = it.requestedOrientation
+                it.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+            compose.waitUntil(10_000) {
+                (app.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) != landscape &&
+                    first.isDisplayed()
+            }
+            verifyReturn()
+        } finally {
+            scenario.onActivity { it.requestedOrientation = original }
+        }
     }
 
     @Test

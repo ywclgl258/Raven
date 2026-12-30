@@ -1,5 +1,4 @@
 import java.io.File
-import java.nio.file.Files
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.Locale
@@ -85,9 +84,8 @@ val rustAbis = providers.gradleProperty("raven.rustAbis").orNull
 rustAbis.forEach { abi ->
     require(abi in supportedRustAbis) { "Invalid raven.rustAbis entry '$abi'. Supported ABIs: $supportedRustAbis" }
 }
-val rustJni = layout.buildDirectory.dir("generated/rust/jniLibs")
-val rustReleaseJni = layout.buildDirectory.dir("generated/rust/releaseJniLibs")
 val rustDebugAssets = layout.buildDirectory.dir("generated/rust/debugAssets")
+val rustWasmAssets = layout.buildDirectory.dir("generated/rust/wasmAssets")
 
 android {
     namespace = "com.raven.app"
@@ -174,30 +172,26 @@ android {
     }
 
     sourceSets.named("main") {
+        kotlin.directories.add("src/v2/kotlin")
+        assets.directories.add(rustWasmAssets.get().asFile.absolutePath)
         assets.directories.add(rootProject.file("tools/site-canary/build/site-base/assets").path)
     }
-    if (rustPlugins) {
-        sourceSets.named("debug") {
-            jniLibs.directories.add(rustJni.get().asFile.absolutePath)
-            assets.directories.add(rustDebugAssets.get().asFile.absolutePath)
-        }
-        sourceSets.named("release") {
-            jniLibs.directories.add(rustReleaseJni.get().asFile.absolutePath)
-        }
-    }
-
     providers.gradleProperty("raven.siteTestAssets").orNull?.let { folder ->
         sourceSets.named("androidTest") { assets.directories.add(folder) }
     }
 
-    if (findProject(":shared:core-bridge") != null) {
-        sourceSets.named("debug") {
-            kotlin.directories.add("src/v2/kotlin")
-            jniLibs.directories.add(rootProject.file("shared/core-bridge/build/native/android/jniLibs").path)
-            assets.directories.add(rootProject.file("shared/core-bridge/build/generated/wasm-plugins").path)
-        }
-        sourceSets.named("testDebug") { kotlin.directories.add("src/v2Test/kotlin") }
-        sourceSets.named("androidTest") { kotlin.directories.add("src/v2AndroidTest/kotlin") }
+    sourceSets.named("debug") {
+        if (rustPlugins) assets.directories.add(rustDebugAssets.get().asFile.absolutePath)
+        jniLibs.directories.add(rootProject.file("shared/core-bridge/build/native/androidCore/jniLibs").path)
+    }
+    sourceSets.named("release") {
+        jniLibs.directories.add(rootProject.file("shared/core-bridge/build/native/androidRelease/jniLibs").path)
+    }
+    sourceSets.named("testDebug") { kotlin.directories.add("src/v2Test/kotlin") }
+    sourceSets.named("androidTest") {
+        manifest.srcFile("src/v2AndroidTest/AndroidManifest.xml")
+        kotlin.directories.add("src/v2AndroidTest/kotlin")
+        kotlin.directories.add(rootProject.file("shared/core-bridge/src/contractTest/kotlin").path)
     }
 
     val r8Smoke = providers.gradleProperty("raven.r8Smoke").orNull == "true"
@@ -223,6 +217,8 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            // Keep JNA and the combined Rust library on the same requested targets.
+            ndk { abiFilters += rustAbis }
             // Give R8 the same optimization conditions as Release in the smoke build.
             if (r8Smoke) isDebuggable = false
         }
@@ -244,54 +240,26 @@ android {
     }
 }
 
-if (rustPlugins) {
-    val crate = rootProject.file("rust/raven-parsers")
-    val ndk = androidComponents.sdkComponents.sdkDirectory.get().dir("ndk/${libs.versions.rustNdk.get()}")
-    val offline = gradle.startParameter.isOffline
-    fun Exec.configureRustBuild(abis: List<String>, jniDir: File) {
-        group = "build"
-        description = "Build Rust JNI libraries for API 24+ (${abis.joinToString()})"
-        workingDir(crate)
-        inputs.files(crate.resolve("Cargo.toml"), crate.resolve("Cargo.lock"))
-        inputs.dir(crate.resolve("src"))
-        inputs.dir(crate.resolve("crates"))
-        inputs.property("ndk", ndk.asFile.absolutePath)
-        inputs.property("installedBaseTest", installedBaseTest)
-        inputs.property("sqliteFeature", rustSqlite)
-        inputs.property("abis", abis)
-        environment("ANDROID_NDK_HOME", ndk.asFile.absolutePath)
-        environment("ANDROID_NDK_ROOT", ndk.asFile.absolutePath)
-        commandLine("cargo", "ndk")
-        abis.forEach { abi -> args("-t", abi) }
-        args("--platform", "24", "-o", jniDir.absolutePath, "build", "--release", "--locked", "-p", "raven-parsers")
-        if (installedBaseTest) args("--features", "device-metrics")
-        if (rustSqlite) args("--features", "sqlite")
-        if (offline) args("--offline")
+// Only the manifest and optimized site components belong in application assets.
+val stageAppWasm = tasks.register<Sync>("stageAppWasm") {
+    dependsOn(":shared:core-bridge:stageRavenWasm")
+    from(rootProject.file("shared/core-bridge/build/generated/wasm-plugins")) {
+        include("v2-plugins/manifest.sha256", "v2-plugins/*.wasm")
     }
-    val buildRustPlugins = tasks.register<Exec>("buildRustPlugins") {
-        val jniDir = rustJni.get().asFile
-        configureRustBuild(rustAbis, jniDir)
-        outputs.files(rustAbis.map { jniDir.resolve("$it/libraven_parsers.so") })
-        // cargo-ndk leaves previous targets in the source directory when the ABI list shrinks.
-        val staleLibraries = (supportedRustAbis - rustAbis).map { jniDir.resolve("$it/libraven_parsers.so") }
-        doFirst {
-            staleLibraries.forEach { Files.deleteIfExists(it.toPath()) }
-        }
-    }
-    val buildRustRelease = tasks.register<Exec>("buildRustRelease") {
-        val jniDir = rustReleaseJni.get().asFile
-        configureRustBuild(listOf("arm64-v8a"), jniDir)
-        outputs.file(jniDir.resolve("arm64-v8a/libraven_parsers.so"))
-    }
+    into(rustWasmAssets)
+}
+listOf("Debug", "Release").forEach { variant ->
+    val coreTask = if (variant == "Release") "buildRavenAndroidReleaseCore" else "buildRavenAndroidCore"
     tasks.matching {
-        it.name == "mergeDebugJniLibFolders" || it.name == "mergeDebugNativeLibs" ||
-            (it.name.contains("lint", ignoreCase = true) && it.name.contains("Debug"))
-    }.configureEach { dependsOn(buildRustPlugins) }
+        it.name == "merge${variant}Assets" || (it.name.contains("lint", ignoreCase = true) && it.name.contains(variant))
+    }.configureEach { dependsOn(stageAppWasm) }
     tasks.matching {
-        it.name == "mergeReleaseJniLibFolders" || it.name == "mergeReleaseNativeLibs" ||
-            (it.name.contains("lint", ignoreCase = true) && it.name.contains("Release"))
-    }.configureEach { dependsOn(buildRustRelease) }
+        it.name == "merge${variant}JniLibFolders" || it.name == "merge${variant}NativeLibs" ||
+            (it.name.contains("lint", ignoreCase = true) && it.name.contains(variant))
+    }.configureEach { dependsOn(":shared:core-bridge:$coreTask") }
+}
 
+if (rustPlugins) {
     // Test current site sources with the matching host, without replacing the release pin.
     val stageRustDebugSites = tasks.register<Sync>("stageRustDebugSites") {
         dependsOn(":tools:site-canary:bundleSiteBase")
@@ -409,12 +377,8 @@ dependencies {
     implementation(project(":feature:reader"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:widget"))
-    if (findProject(":shared:core-bridge") != null) {
-        debugImplementation(project(":shared:core-bridge"))
-        debugImplementation(project(":shared:designsystem"))
-        debugImplementation(project(":shared:ui-shell"))
-        debugImplementation(libs.androidx.datastore.preferences)
-    }
+    implementation(project(":shared:core-bridge"))
+    implementation(libs.androidx.datastore.preferences)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -444,6 +408,7 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(platform(libs.androidx.compose.bom))
 
+    androidTestImplementation(testFixtures(project(":core:database")))
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.runner)

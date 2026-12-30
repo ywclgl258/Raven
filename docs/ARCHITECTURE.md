@@ -1,35 +1,54 @@
 # Raven Architecture & Engineering Blueprint (`ARCHITECTURE.md`)
 
+**当前入口** [MainActivityContent](../app/src/main/kotlin/com/raven/app/MainActivityContent.kt) 负责两个 Android 变体的正式版 Compose 界面。应用解锁、导航、隐私、主题和站点加载沿用 Android 主源集。原生库同时导出 JNI 和 UniFFI。详见[本轮记录](superpowers/acceptance/20261230-android-home/verification.md)。
+
 > **Project**: Raven (`渡鸦`) · **Application ID**: `com.raven.app` (Debug: `com.raven.app.debug`)  
-> **Architecture Baseline**: Android · Kotlin / Jetpack Compose UI · Rust business logic and plugins (migration in progress)
-> **Status**: Foundation Locked (Phase 2) — Single Source of Truth for all parallel builders
+> **Architecture Baseline** Android · Kotlin / Jetpack Compose UI · Rust business core and plugins
+> **Status** Rust migration accepted. Full Rust architecture cutover is the next engineering priority.
 
 ---
 
 ## Rust 迁移方向
 
-目标是由 Kotlin 和 Jetpack Compose 负责 UI，Rust 承担非 UI 业务逻辑和插件实现。Android 必需的平台适配保持轻量，逐批迁移已有实现。现有 21 个 Gradle 模块继续作为 Android 构建边界。
+**Rust 全量迁移已验收。** 下一阶段全面切换到 Rust 架构。Rust 持有业务状态，决定操作顺序、数据变更、重试、降级和错误语义。Kotlin / Compose 展示状态并提交用户意图。必须调用 Android 的操作由薄桥接层执行，再将结果返回 Rust。
 
-后续实施与独立验收请使用[全量 Rust 迁移方案](superpowers/plans/2026-12-21-raven-rust-core.md)和[逐站验收台账](superpowers/plans/2026-12-21-raven-rust-sites.csv)。两份文件记录待办与验收标准，实际进度以复测证据为准。
+执行顺序见[全面切换 Rust 架构](superpowers/plans/2026-12-28-raven-rust-cutover.md)。Android 宿主的 [Rust 业务核心](../rust/raven-parsers/crates/raven-core/src/)与 [JNI 入口](../rust/raven-parsers/src/)职责分开。[原生桥](v2/README.md)提供 UniFFI 绑定和单库构建。原[迁移方案](superpowers/plans/2026-12-21-raven-rust-core.md)和[逐站台账](superpowers/plans/2026-12-21-raven-rust-sites.csv)保留历史证据及具体场景的覆盖情况。
 
 | 范围 | 当前状态 |
 |---|---|
-| [站点公共逻辑](../rust/raven-parsers/src/sites.rs) | 基于活跃站点快照建立域名索引、选择首页频道、构造分页、筛选目录、合并只读评论与 Copy 系列回复。冻结站点仍只用于历史记录 |
-| [视频](../rust/raven-parsers/src/video.rs) | 13 站公开请求、列表和详情均接入 Rust，包括 Hanime1、Pornhub、R34v、Iwara、LeakGallery。按站点解析完整 HTML、JSON 或已校验的片段，已覆盖 RouVideo 新版列表与分类、MX 播放元数据、MissAV 搜索结果整页及游标、LeakGallery 新版详情、Iwara 匿名讨论、花子播放请求与分集筛选，另有视频列表日期和时长筛选、镜像排序与 429 重试判断。部分字段提取、播放授权及旧版结构由 Kotlin 处理 |
-| [漫画和小说](../rust/raven-parsers/src/books.rs) | 12 个漫画站、2 个小说站分别接入搜索、路由、目录、排序或正文处理。拷贝与热辣的匿名列表、主次书架、节点冷却排序、拷贝轻小说章节导航、Hitomi 整册路由和 Linovelib 章节导航已迁入 Rust。Manwa2、Hipmh、包子漫画、瓜子漫画、Nhentai、WNACG、JM、Copynovel 已有整页列表、章节或详情入口。[Hitomi](../rust/raven-parsers/src/hitomi.rs) 使用二进制索引、节点查询与画廊元数据解析。Rust 还生成 EH/EX、CopyManga 与热辣的请求，解析 EH/EX 详情与评论、漫蛙图片顺序、瓜子排序与章节锁定、NH 搜索与评论、Hipmh 作者归档、WNACG 系列章节、JM 公开作品详情和阅读章节整页的图片排序与去重、Copynovel 书籍与分卷索引及搜索请求。部分 DOM 提取、授权及旧结构继续由 Kotlin 处理 |
-| [图库](../rust/raven-parsers/src/gallery.rs) | 11 站接入列表、详情与图片解析，含 7 个 WordPress 站、XXCosplay、CosWives、PixiBB 和 BuonDua。WordPress 模板共用分页、图片、目录元数据与反向路由。额外处理 PixiBB 的目录与播放器、GalleryEpic 目录与按作者检索的作品列表、FoamGirl 搜索、WordPress 多段评论和 Cosplaytele 文章视频元数据。专属 HTML 片段和旧结构由宿主解析 |
-| [音频](../rust/raven-parsers/src/asmr100.rs) | ASMR100 作品详情、音轨树、字幕与说明合并、公开列表的请求规划、节点切换、作品 JSON、标签别名、筛选与分页。另有作者与标签目录、音轨选择及字幕匹配。[目录](../rust/raven-parsers/src/asmr100/catalog.rs)还负责首页分区、听单校验、作者匹配和搜索回退。账号状态由宿主管理 |
-| [网络](../rust/raven-parsers/src/network.rs) | [请求执行](../rust/raven-parsers/src/network/exchange.rs)在同一次 JNI 调用中选择共享客户端，驱动请求头、Range、请求体、超时、缓存及单次提交。[Cookie 策略](../rust/raven-parsers/src/network/cookies.rs)通过请求内匿名序号合并更新、过期删除和同账号别名，域名与凭据校验留在宿主。Rust 还处理公共浏览器请求头、图片限速、DNS 地址排序与淘汰、网络异常分类、会话恢复决策、CDN 失效处理、重试策略、限流间隔、429 冷却和响应上限。[Rust HTTPS](../rust/raven-parsers/src/network/https.rs) 使用 reqwest、Tokio 和 rustls 对符合条件的匿名无缓存 GET 和 HEAD 实际建连，支持直连与系统指定的 HTTP CONNECT 代理。Android 提供系统信任根、代理及直连 DNS，负责会话控制、请求头装配、重定向交接和取消通知。带凭据、独立签名源、依赖缓存、范围请求、图片、媒体和不支持的路由仍由 OkHttp 传输。[响应读取](../rust/raven-parsers/src/http_body.rs)直接写入 JVM 数组，普通站点响应按解码后长度校验，覆盖站点、封面、图库图片、社区词库及备份读取。[投屏 HTTP](../rust/raven-parsers/src/lan_http.rs)在宿主验证目标后通过 Rust TCP 直连私网 IPv4，禁止重定向与失败重放。投屏中继按响应头、实际可读长度及请求区间确定响应边界，播放清单仍走整页重写。投屏中继、更新包、超分下载、迁移校验及局域网媒体摘要复用有界流传输，磁盘和网络错误保持可区分 |
-| [数据库](../rust/raven-parsers/src/database.rs) | Rust 为 14 类片库内容生成 FTS4 迁移、42 条触发器、索引重建、分词和分页查询，生成隐私条件和智能书架筛选结果，并按版本给出首次建库种子和 v1→v20 升级 SQL。迁移了 127 种[查询](../rust/raven-parsers/src/database/queries.rs)和 167 种[写入](../rust/raven-parsers/src/database/mutations.rs)，覆盖收藏、历史、下载、书架、字典、阅读、订阅和备份等。Room 负责 SQL 执行、参数绑定、结果映射和变更通知。嵌套挂起 DAO 需要 Room 2.8.5 的事务上下文，升级依赖时须复测内部桥接、跨线程取消和异常保留。批注、阅读会话、动态、成员和词典按每条语句的绑定参数预算分批。另有 17 张表的批量恢复、收藏差量更新及下载任务跨批次重排和分组。表结构仍为 v20 |
-| [阅读](../rust/raven-parsers/src/reading.rs)、[字典](../rust/raven-parsers/src/dictionary.rs)与[备份](../rust/raven-parsers/src/merge.rs) | 追更和历史合并、阅读记录与注解归一、社区标签解析和反向索引、作品标签缓存分批编解码与去重、18 项备份合并操作。锁定私密空间时，导出筛选使用匿名关联编号统一决定书架封面、成员、智能书架、已保存搜索和关联收件箱条目的可见性。备份按下标回写宿主记录，凭据和密钥保留在原有安全边界内 |
-| [搜索](../rust/raven-parsers/src/search.rs) 与 [浏览](../rust/raven-parsers/src/browse.rs) | 排除词、跨站标题、轮询聚合去重、双语翻页游标、搜索词改写、发布时间范围过滤、已加载作品筛选、多词匹配、追更去重以及日期和指标排序 |
-| [书架](../rust/raven-parsers/src/library.rs) 与 [推荐](../rust/raven-parsers/src/recommend.rs) | 书架规则与限量排序、曝光过滤、标签时间衰减、优先标签、推荐区按需发起查询，对作者、标题及标签按搜索范围合并重复请求并保留各自的排序依据、兴趣匹配、推荐补位和智能推荐评分 |
-| [进度](../rust/raven-parsers/src/progress.rs)与[下载](../rust/raven-parsers/src/gallery/downloads.rs) | 观看和阅读进度写入前归一化、续看列表筛选与稳定排序。图库任务选择、待重试清单、通知汇总、优先级重排、离线恢复与选页修复。[媒体规则](../rust/raven-parsers/src/media.rs)处理 HLS 代理清单、清晰度选择、队列修改、重试时间与下载排序。下载筛选、分组和各站点的空间统计合并在一次遍历中，网址查询保留在宿主。Rust 还处理视频下载排队、图集并发与进度、音轨和小说断点恢复、重试截止、播放降档、音频淡出及后台服务交接决策。Rust 调度 Media3 服务交接、暂停与释放，决定视频下载队列重试、图集执行与通知可见性，并校验已下载图片文件。Android 承载服务、媒体会话、播放器与平台存储 API |
+| [Android 进程启动](../app/src/main/kotlin/com/raven/app/DefaultAppStartup.kt) | Rust 574 在 Koin 与偏好路由创建前尝试取得进程级共享锁，575 关闭句柄。等待期间主页面与播放页保持防截屏，Worker 重试，媒体服务拒绝新命令。平台库保留 v20，Debug 共享业务数据使用独立 v21 库 |
+| [应用锁](../rust/raven-parsers/crates/raven-core/src/security/app_lock.rs) | Rust 780 决定锁设置恢复、后台重锁时限、生物识别回调是否仍有效和窗口保护。Android 持有本机凭据、系统回调与窗口 |
+| [双端差异检查](../rust/crates/raven-db/src/upgrade_copy/rollback.rs) | 新建的 v21 副本保存逐行摘要。v21 引擎持有目录租约直到最后一个引用关闭。Rust 检查时独占两端，读取已提交 WAL，按表返回两端各自的新增、更新和删除数。共享表另按主键比对结果，区分单边变化、一致、写入冲突、删除冲突和初始值不同。旧副本缺基线时拒绝判断 |
+| [升级停写](../rust/raven-parsers/crates/raven-library/src/upgrade_gate.rs) | 两个内核共用数据库目录锁。默认连接和初始化取得共享访问，受控切换在复制前取得独占访问并持续到验证句柄关闭。普通快照仍走原接口。详见[停写与容量验证](superpowers/acceptance/20261229-write-gate/verification.md)。 |
+| [双库副本准备](../rust/crates/raven-db/src/upgrade_copy.rs) | Rust 以只读事务读取 Android 片库和独立 SQLite 偏好，仅在暂存副本中升级到 v21 并修复全文索引，校验后发布到空闲的目标路径。保留 v20 双库。当前仅用于[隔离验证](superpowers/acceptance/20261229-db-copy/verification.md)，正式启动继续使用默认数据。 |
+| [文件调度](../rust/crates/raven-ffi/src/audio/dispatch.rs) | 独立 Rust 服务实现私有音轨、小说任务的调度。主应用仍由原有 DownloadCoordinator 组织后台任务 |
+| [浏览选路与播放](../rust/crates/raven-ffi/src/playback.rs) | UniFFI 接口可以校验作品可见性、播放选流和字幕。Android 正式界面沿用平台路由 |
+| [小说阅读](../rust/crates/raven-ffi/src/reader/novel.rs) | Rust 接口校验章节身份并提供离线存取。界面仍由 Android 阅读模块负责 |
+| [站点公共逻辑](../rust/raven-parsers/crates/raven-core/src/sites.rs) | 基于活跃站点快照建立域名索引、选择首页频道、构造分页、筛选目录、合并只读评论与 Copy 系列回复。冻结站点仍只用于历史记录 |
+| [启动站点与可见性](../rust/raven-parsers/crates/raven-navigation/src/lib.rs) | Android 平台分支的 [JNI 操作 876](../app/src/main/kotlin/com/raven/app/StartupDefaultSite.kt)与[跨端 UniFFI](../rust/crates/raven-ffi/src/navigation.rs)共享选站逻辑。先排除隐藏站，再从首选站、上次站点和首个可见站中决定冷启动目标。预连接额外排除无痕站和兜底站。运行中保留仍可见的当前选择。Android 平台分支的置顶与使用频次排序独立处理 |
+| [视频](../rust/raven-parsers/crates/raven-core/src/video.rs) | 13 站公开请求、列表和详情均接入 Rust，包括 Hanime1、Pornhub、R34v、Iwara、LeakGallery。按站点解析完整 HTML、JSON 或已校验的片段，已覆盖 RouVideo 新版列表与分类、MX 播放元数据、MissAV 搜索结果整页及游标、LeakGallery 新版详情、Iwara 匿名讨论、花子播放请求与分集筛选，另有视频列表日期和时长筛选、镜像排序与 429 重试判断。部分字段提取、播放授权及旧版结构由 Kotlin 处理 |
+| [漫画和小说](../rust/raven-parsers/crates/raven-core/src/books.rs) | 12 个漫画站、2 个小说站分别接入搜索、路由、目录、排序或正文处理。拷贝与热辣的匿名列表、主次书架、节点冷却排序、拷贝轻小说章节导航、Hitomi 整册路由和 Linovelib 章节导航已迁入 Rust。Manwa2、Hipmh、包子漫画、瓜子漫画、Nhentai、WNACG、JM、Copynovel 已有整页列表、章节或详情入口。[Hitomi](../rust/raven-parsers/crates/raven-core/src/hitomi.rs) 使用二进制索引、节点查询与画廊元数据解析。Rust 还生成 EH/EX、CopyManga 与热辣的请求，解析 EH/EX 详情与评论、漫蛙图片顺序、瓜子排序与章节锁定、NH 搜索与评论、Hipmh 作者归档、WNACG 系列章节、JM 公开作品详情和阅读章节整页的图片排序与去重、Copynovel 书籍与分卷索引及搜索请求。部分 DOM 提取、授权及旧结构继续由 Kotlin 处理 |
+| [图库](../rust/raven-parsers/crates/raven-core/src/gallery.rs) | 11 站接入列表、详情与图片解析，含 7 个 WordPress 站、XXCosplay、CosWives、PixiBB 和 BuonDua。WordPress 模板共用分页、图片、目录元数据与反向路由。额外处理 PixiBB 的目录与播放器、GalleryEpic 目录与按作者检索的作品列表、FoamGirl 搜索、WordPress 多段评论和 Cosplaytele 文章视频元数据。专属 HTML 片段和旧结构由宿主解析 |
+| [音频](../rust/raven-parsers/crates/raven-core/src/asmr100.rs) | ASMR100 作品详情、音轨树、字幕与说明合并、公开列表的请求规划、节点切换、作品 JSON、标签别名、筛选与分页。另有作者与标签目录、音轨选择及字幕匹配。[目录](../rust/raven-parsers/crates/raven-core/src/asmr100/catalog.rs)还负责首页分区、听单校验、作者匹配和搜索回退。账号状态由宿主管理 |
+| [网络](../rust/raven-parsers/crates/raven-core/src/network/mod.rs) | [RavenOkHttpPool](../core/network/src/main/kotlin/com/raven/app/core/network/RavenOkHttpPool.kt) 复用 [RavenHttpClient](../core/network/src/main/kotlin/com/raven/app/core/network/RavenHttpClient.kt)。站点、签名来源、图片、媒体和外部请求按用途隔离，经 [NativeHttpBridge](../core/common/src/main/kotlin/com/raven/app/core/common/NativeHttpBridge.kt) 调用 [Rust 传输](../rust/raven-parsers/crates/raven-core/src/network/transport_v2.rs)。Rust 操作 `656` 决定 [3xx 后续动作及媒体缓存查询](../rust/raven-parsers/crates/raven-core/src/network/http_redirect.rs)，`623` 决定 [HTTP 缓存读取](../rust/raven-parsers/crates/raven-core/src/network/http_cache.rs)，`604` 决定失效直链能否重试。宿主解析跳转地址、检查直连范围、清理凭据、关闭响应并接入系统代理和信任锚。设备 WebView 认证和挑战单独处理。投屏中继见[局域网 HTTP](../rust/raven-parsers/crates/raven-core/src/lan_http.rs) |
+| [逐跳凭据](../rust/raven-parsers/crates/raven-core/src/network/credentials.rs)与[限流](../rust/raven-parsers/crates/raven-core/src/network/pacing.rs) | Rust 操作 `657` 决定是否启用账号 Cookie、注入站点凭据和读取同源验证会话。默认客户端与兼容拦截器共用[请求头处理](../core/network/src/main/kotlin/com/raven/app/core/network/BrowserHeaders.kt)和[逐跳检查](../core/network/src/main/kotlin/com/raven/app/core/network/CrossHostCredentialGuardInterceptor.kt)。`658` 决定并发资格、间隔抖动和冷却截止时间。[HostPacer](../core/network/src/main/kotlin/com/raven/app/core/network/HostPacer.kt)持有每个主机的互斥锁，锁外等待，取消随协程传播 |
+| [智能书架](../rust/raven-parsers/crates/raven-library/src/lib.rs) | 两个 Rust 工作区共用章节归并、进度完成、规则和计数排序。Android 平台库的[操作 571–573](../rust/raven-parsers/crates/raven-core/src/database/catalog.rs)在 v20 连接内读取可见作品，合并来源，计算首页总数和最多三张封面，详情最多返回 500 项。DAO 兼容入口使用操作 83、96 和 20。旧标签、超限分页及隐私检查见[验收记录](superpowers/acceptance/20261229-native-catalog/verification.md) |
+| [数据库](../rust/raven-parsers/crates/raven-core/src/database/mod.rs) | [生产依赖注入](../core/database/src/main/kotlin/com/raven/app/core/database/CoreDatabaseModule.kt)将业务事务绑定到 `RustConnectionTransactionRunner`。[Rust SQLite](../rust/raven-parsers/crates/raven-core/src/database/connection.rs) 独占主库，负责 [v1 到 v20 升级](../rust/raven-parsers/crates/raven-core/src/database/schema.rs)、FTS4、[查询](../rust/raven-parsers/crates/raven-core/src/database/queries.rs)和[写入](../rust/raven-parsers/crates/raven-core/src/database/mutations.rs)。[操作 569](../rust/raven-parsers/crates/raven-core/src/database/cutover.rs)在发布连接前处理启动、恢复、完整性校验与同目录替换。宿主传入应用私有路径和时钟。[查询桥](../core/database/src/main/kotlin/com/raven/app/core/database/RustNativeQueries.kt)直接传入 SQL 和参数，负责记录映射和订阅通知。[历史 Room 实现](../core/database/src/testFixtures/kotlin/com/raven/app/core/database/RavenDatabase.kt)及其代码生成只用于测试。生产记录和 DAO 契约是普通 Kotlin 类型 |
+| [阅读](../rust/raven-parsers/crates/raven-core/src/reading.rs)、[字典](../rust/raven-parsers/crates/raven-core/src/dictionary.rs)与[备份](../rust/raven-parsers/crates/raven-core/src/merge.rs) | 追更和历史合并、阅读记录与注解归一、社区标签解析和反向索引、作品标签缓存分批编解码与去重、18 项备份合并操作。锁定私密空间时，导出筛选使用匿名关联编号统一决定书架封面、成员、智能书架、已保存搜索和关联收件箱条目的可见性。备份按下标回写宿主记录，凭据和密钥保留在原有安全边界内 |
+| [搜索](../rust/raven-parsers/crates/raven-core/src/search.rs) 与 [浏览](../rust/raven-parsers/crates/raven-core/src/browse.rs) | 排除词、跨站标题、轮询聚合去重、双语翻页游标、搜索词改写、发布时间范围过滤、已加载作品筛选、多词匹配、追更去重以及日期和指标排序 |
+| [书架](../rust/raven-parsers/crates/raven-core/src/library.rs) 与 [推荐](../rust/raven-parsers/crates/raven-core/src/recommend.rs) | 书架规则与限量排序、曝光过滤、标签时间衰减、优先标签、推荐区按需发起查询，对作者、标题及标签按搜索范围合并重复请求并保留各自的排序依据、兴趣匹配、推荐补位和智能推荐评分 |
+| [进度](../rust/raven-parsers/crates/raven-core/src/progress.rs)与[下载](../rust/raven-parsers/crates/raven-core/src/gallery/downloads.rs) | 观看和阅读进度写入前归一化、续看列表筛选与稳定排序。图库任务选择、待重试清单、通知汇总、优先级重排、离线恢复与选页修复。[媒体规则](../rust/raven-parsers/crates/raven-core/src/media/mod.rs)处理 HLS 代理清单、清晰度选择、队列修改、重试时间与下载排序。下载筛选、分组和各站点的空间统计合并在一次遍历中，网址查询保留在宿主。Rust 还处理视频下载排队、图集并发与进度、音轨和小说断点恢复、重试截止、播放降档、音频淡出及后台服务交接决策。Rust 调度 Media3 服务交接、暂停与释放，决定视频下载队列重试、图集执行与通知可见性，并校验已下载图片文件。Android 承载服务、媒体会话、播放器与平台存储 API |
+| [后台维护](../rust/raven-parsers/crates/raven-core/src/media/service.rs) | Rust 操作 `727` 依据订阅和追更的新增数决定是否重读设置，按最新隐私开关决定是否查询未读，再结合未读数与桌面图标伪装状态决定跳过、遮蔽或正常显示。[Worker](../app/src/main/kotlin/com/raven/app/RavenBackgroundMaintenanceWorker.kt) 只查询公开未读数，[通知桥](../app/src/main/kotlin/com/raven/app/RavenUpdateNotifications.kt)检查系统权限、读取图标状态和提交系统通知。无效决策终止本次通知 |
+| [音声和小说文件任务](../rust/raven-parsers/crates/raven-core/src/media/download_schedule.rs) | 操作 `858` 核对领取、继续、定时器和通知的代次。[操作 729](../rust/raven-parsers/crates/raven-core/src/media/file_download.rs)分配新代次并校验清单和文件名。Rust SQLite 变更 `704` 用代次、位置、状态和期限限制恢复写入。Android 持有协程、读写目录和实际传输对象 |
+| [视频选流](../rust/raven-parsers/crates/raven-core/src/media/stream.rs) | 操作 `705` 根据来源、质量标签与尝试记录选流，同时提供带宽预算和缓冲档位。`730` 决定播放地址刷新额度的预约、释放和消耗。Android 保留签名地址和 Media3 轨道，按返回索引选择完整对象 |
+| [播放恢复](../rust/raven-parsers/crates/raven-core/src/media/playback_recovery.rs)与[换源](../rust/raven-parsers/crates/raven-core/src/media/stream.rs) | Rust 操作 `728` 决定字幕重载、解码失败重试、缺少视频轨选择时的暂停与无首帧恢复。操作 `705` 选择备选流。Android 读取异常类型和轨道状态，执行 Media3 操作并显示提示。降低画质需要用户确认 |
 | 本地媒体 | 自然排序、TXT 分章和 EPUB 正文、LRC 与字幕索引、离线清理候选和选页去重。删除前的再次检查仍由宿主执行 |
-| [宿主 JNI 桥](../core/common/src/main/kotlin/com/raven/app/core/common/RustParsers.kt) | 启用开关后，宿主在 Koin 初始化之前加载 APK 随附的 ARM64 库，避免首次建库或长期订阅提前绑定兼容实现。解析调用使用有界数据帧。流式读写仅在本次同步调用内引用 JVM 流和取消回调。开始 IO 或执行 SQL 之后出现异常会直接上报，避免重复消费或写入 |
-| 仍由 Kotlin 负责 | 插件接口、未迁移的详情与请求编排、OkHttp 兼容及受保护请求传输、Android DNS 和代理选择、信任锚、会话、Room 连接、实体、行映射和 DAO 兼容路径、DataStore、Media3 平台服务与部分下载执行、部分推荐与搜索规则、系统接口、界面和兼容回退 |
+| [宿主 JNI 桥](../core/common/src/main/kotlin/com/raven/app/core/common/RustParsers.kt) | Android 宿主在 Koin 初始化前校验 APK 内与目标 ABI 匹配的原生库和契约版本，避免首次建库或长期订阅提前绑定兼容实现。解析调用使用有界数据帧。流式读写仅在本次同步调用内引用 JVM 流和取消回调。开始 IO 或执行 SQL 之后出现异常会直接上报，避免重复消费或写入 |
+| [公开站点读取](../rust/raven-parsers/crates/raven-core/src/sites/public_route.rs) | 宿主 Rust 操作 `874` 为 [PublicSitePlugin](../app/src/main/kotlin/com/raven/app/PublicSitePlugin.kt) 选择执行方。指定类型的首页、渐进首页、受保护频道、已解锁图集和专用章节解码先检查是否直接由宿主处理。其余读取经过通用入口，成功后复核会话，失败时决定是否转交宿主或停用不兼容的工作进程。协程取消立即抛出，写操作不进入读回退 |
+| [隔离插件请求](../rust/raven-parsers/crates/raven-core/src/sites/public_call.rs) | [SiteCallPolicy](../app/src/main/kotlin/com/raven/app/SiteCallPolicy.kt) 调用宿主 Rust 操作 `875`，决定请求上限、调用时限、索引资格、读取会话范围和断连重试。宿主校验 URL、请求头、写入目标及登录数据，扣减额度并检查取消。两项操作仅在宿主注册，不向决策报文写入账号、凭据、URL 或正文 |
+| Kotlin 和 Android 边界 | Compose 交互、系统权限、Keystore、WebView、SAF、WorkManager 和 Media3 回调保留平台实现。专用入口选择已由 Rust 分派。数据库启动恢复由 Rust 执行。[数据库隔离检查](../core/database/build.gradle.kts)核对 v20 和生产依赖。应用中 WorkManager 保留自己的 Room 任务库 |
 
-原生库与宿主一起构建和签名。基础包通过宿主的类加载器调用同一份桥，独立更新的隔离工作进程保留 Kotlin 路径。发布引用新桥的站点时要配套更新基础包、宿主和独立插件运行库。变更 JNI 帧格式需采用新版本入口。每批迁移都要校验结果、异常、取消和降级行为，再用真机测量含 JNI 往返的耗时。构建方式和测量边界见 [性能记录](PERFORMANCE.md)。
+原生库随宿主构建和签名。站点独立更新可使用现有隔离工作进程和可下发解析器，不携带原生动态库。纯站点修复保持宿主版本、基础包固定摘要和最低宿主要求不变。确需新接口时单列宿主需求。JNI 帧变更须保持原调用兼容。每批对比完整结果、错误、取消和回退，再核对含 JNI 往返的[性能记录](PERFORMANCE.md)。
 
 ## 1. Branding, Identity & Toolchain
 
@@ -57,7 +76,7 @@ The version catalog pins Kotlin `2.4.21` and supplies the plugin and dependency 
 |---|---|
 | **Android build** | Use AGP built-in Kotlin with the catalog-backed Kotlin classpath. Keep `org.jetbrains.kotlin.android` and `kotlin-kapt` out of Android modules. Use JDK 17 and Java/Kotlin JVM target 17. |
 | **SDK tooling** | Install `platforms;android-37.1` for the approved compile baseline. Choose an Android Studio release that supports the catalog’s AGP. Build Tools `36.0.0` is the AGP 9.5 minimum and default. See [AGP 9.5 compatibility](https://developer.android.com/build/releases/agp-9-5-0-release-notes). |
-| **Persistence & DI** | Apply KSP only in `:core:database` for Room. Koin handles dependency injection without global code generation. |
+| **Persistence & DI** | Only the Room test fixtures in `:core:database` use the KSP processor. Koin handles dependency injection without global code generation. |
 | **Dependencies** | Select the latest stable versions compatible with the approved SDK baseline and the resolved toolchain. Check AAR and Kotlin metadata, BOM alignment, and transitive dependencies before changing catalog pins. Preserve the shared OkHttp pool across network, Coil, and Media3. |
 | **Runtime compatibility** | Keep code packaged from pure JVM modules compatible with API 24, including Java API availability. |
 
@@ -67,11 +86,15 @@ See the [onboarding compatibility checks](ONBOARDING.md#13-四大环境与工具
 
 ---
 
-## 2. 21-Module Architecture, Dependency Graph & Ownership
+## 2. 21-Module Android Baseline and Shared Development Modules
 
-> Raven consists of **21 included Gradle subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 5 `:sites:*`, 6 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **39 separately delivered site plugins** (`SiteId.ALL_LIVE`) plus 2 frozen implementations of retired sites (`CosersLove`, `Cospie`) that still ship inside the base package.
+[settings.gradle.kts](../settings.gradle.kts) includes the 21 Android project modules and the native bridge.
 
-### 2.1 Module Dependency DAG
+Both Android variants use the original Compose screens. The only shared module, `:shared:core-bridge`, builds the native library, bindings and plugin assets.
+
+[The Rust host](../rust/crates/raven-ffi/src/sessions.rs) selects page and API credentials by site, origin and request type. Browser cookies and Android API tokens remain outside the WASM session store. [The database](../rust/crates/raven-db/src/privacy_settings.rs) can combine a device privacy overlay with stored settings.
+
+### 2.1 Android Platform Module Dependency DAG
 
 ```mermaid
 flowchart TD
@@ -93,8 +116,8 @@ flowchart TD
 
     cm[":core:media<br/>Media3, Audio, Reader Cache, Downloads, Storage"]
     cd[":core:designsystem<br/>Obsidian HIG Cinema Theme & Components"]
-    cdb[":core:database<br/>Room DB v20 (35 Tables) + DataStore"]
-    cn[":core:network<br/>OkHttp Pool, HostPacer, Cookies, Coil3"]
+    cdb[":core:database<br/>Rust SQLite v20 (35 tables) + preference store"]
+    cn[":core:network<br/>Rust HTTP, HostPacer, Cookies, Coil3"]
     csec[":core:security<br/>SessionVault, PrivacyLock, BackupCodec"]
 
     spi[":core:site-spi<br/>Pure JVM SPI, SiteRegistry, SitePacingPolicy, SiteKit"]
@@ -134,8 +157,8 @@ All five `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 2 | `:core:common` | Pure JVM | `com.raven.app.core.common` | `AppDispatchers`, `NaturalSortComparator`, `UrlSanitizer`, `TagDictionary`, `TimestampParser`, `PageSelectionParser` | **LOCKED by Foundation Lead** |
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | Composable `SitePlugin` SPI, `SitePacingPolicy`, `HttpClientAdapter`, `SiteRegistry` with immutable catalog snapshots, pure-Kotlin `SiteKit` utilities | **LOCKED by Foundation Lead** |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `SessionVault`, `PrivacyLockStore`, `WebDavCredentialStore`, `LanSyncCrypto`, `BackupCodec` (`RVNBK02` export and legacy restore) | Core Infra Builder |
-| 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | Shared `RavenOkHttpPool` (8 primary clients: `page`/`api`/`image`/`media`/`probe`/`lan` + isolated `externalApi`/`externalDownload`), coroutine `HostPacer` (driven by `SitePacingPolicy`), `Ipv4FirstDns`, `SystemProxySelector`, `MediaRedirectCache`, encrypted `SiteCookieJar`, `SiteHttpClient`, single Coil3 `ImageLoader` | Core Infra Builder |
-| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 35 Room entities (schema v20), FTS4 library index, 22 repositories, `PrivateLibraryAccess`, and `SettingsDataStore` with incognito write guards | Core Infra Builder |
+| 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | Shared `RavenOkHttpPool` with Rust-backed `RavenHttpClient` variants (8 primary clients: `page`/`api`/`image`/`media`/`probe`/`lan` + isolated `externalApi`/`externalDownload`), coroutine `HostPacer` (driven by `SitePacingPolicy`), `Ipv4FirstDns`, `SystemProxySelector`, `MediaRedirectCache`, encrypted `SiteCookieJar`, `SiteHttpClient`, single Coil3 `ImageLoader` | Core Infra Builder |
+| 6 | `:core:database` | Android Lib (KSP for test fixtures) | `com.raven.app.core.database` | Rust SQLite, 35 Room entities in test fixtures (schema v20), FTS4 library index, 22 repositories, `PrivateLibraryAccess`, and `SettingsDataStore` with incognito write guards | Core Infra Builder |
 | 7 | `:core:designsystem` | Android Lib + Compose | `com.raven.app.core.designsystem` | HarmonyOS Design v5.0 (HarmonyOS Sans SC, `4/8/16/20/32dp`, Immersive Light) × Raven original palette (Dark Obsidian `#09090B` / Crimson `#FF4D58`, Light `#F8F7FA` / `#A31C30`, AA `BrandFill`/`ErrorFill`/`InkTertiary`), unified floating Immersive Light bottom dock shell (across all window sizes, no permanent drawer + incognito `consumeWindowInsets`), `LocalSafeCoverMode` (Boss Key), `RavenFloatingToolbar`, `Modifier.ravenDragMultiSelect`, `extractAmbientCoverColor`, sheets & HUD | Design System Builder |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `StreamSelection`, 4-tier caches, `UnwrappingMediaDataSource`, `GalleryPageRepository` (with in-memory incognito cache), `ImageUnscrambler` rendering, `DownloadCoordinator`, `OfflineAutoCleanup` (`pinnedKeep` + `sourceRoot` + series retention), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 13 video plugins (11 video + 2 anime/serial) with JVM fixture tests | Video Sites Builder |
@@ -154,12 +177,12 @@ All five `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 22 | `build-logic` | Included Build | — | Shared Gradle convention plugins for AGP built-in Kotlin, Android API 37.1 for compilation, `minSdk = 24`, and JVM target 17 | Build System |
 
 ### 2.3 Hard Architectural Invariants for Parallel Builders
-1. **Zero global mutable site state**: The app-scoped `SiteRegistry` publishes immutable `SiteCatalog` snapshots after verification. The active site belongs to user preferences. Every model, Room entity, DAO query, ViewModel state, and Navigation route takes an explicit `SiteId`.
+1. **Zero global mutable site state**: The app-scoped `SiteRegistry` publishes immutable `SiteCatalog` snapshots after verification. The active site belongs to user preferences. Every model, database record, DAO query, ViewModel state, and Navigation route takes an explicit `SiteId`.
 2. **Zero cross-site `when (siteId)` branching outside `:sites:*`**: All site-specific logic lives inside the plugin's `SiteDescriptor`, `SitePacingPolicy`, `AuthProvider`, `HostRouter`, `LinkResolver`, `MediaTransportHook`, `GallerySource`, or `ImageUnscrambler`. Static checks in `scripts/check-redlines.ps1` also block hardcoded live `SiteId.*` references and site domain literals inside `:core:network`.
 3. **Site protocol ownership**. Keep protocol implementations with the owning plugin. `:core:site-spi` supplies `MediaTransportHook`, `ImageUnscrambler`, and shared tools such as `HtmlUrlCleaner`, `Base62Packer`, `JsExtractor`, `DualLanguageMerger`, `MirrorLeaseRouter`, and `LruCache`. Core consumers obtain site capabilities through `SiteRegistry`.
-4. **Zero `Thread.sleep` in OkHttp interceptors**: Rate pacing (`HostPacer`) MUST run in the `suspend` layer via `Mutex + delay` before dispatching OkHttp calls.
-5. **Zero per-request `OkHttpClient.newBuilder().build()`**: Reuse pre-built clients sharing one `ConnectionPool`, `Dispatcher`, `Ipv4FirstDns`, and `SystemProxySelector`.
-6. **Zero `AlertDialog` chaining or `revision++` force-recomposition**: All UI state flows reactively from Room/DataStore through `StateFlow<UiState>` ViewModels (`repeatOnLifecycle(STARTED)` for active pollers/timers); complex forms use single-page `ModalBottomSheet` or dedicated sub-routes.
+4. **Zero `Thread.sleep`**. Run `HostPacer` in the suspend layer before dispatching requests.
+5. **Zero per-request client construction**. Reuse the configured `RavenHttpClient` instances and keep signed, authenticated and external requests isolated.
+6. **Zero `AlertDialog` chaining or `revision++` force-recomposition**: All UI state flows reactively from repositories and observable preferences through `StateFlow<UiState>` ViewModels (`repeatOnLifecycle(STARTED)` for active pollers/timers); complex forms use single-page `ModalBottomSheet` or dedicated sub-routes.
 7. **Zero credential leakage**: Cookies and Bearer tokens are encrypted in `SessionVault` for the 9 account-capable sites (`r34v`, `hanime1`, `iwara`, `ehentai`, `exhentai`, `mangacopy`, `relamanhua`, `asmr100`, `copynovel`), and are NEVER attached to media CDN or update-server requests.
 
 ---
@@ -175,7 +198,7 @@ Each module exposes a single top-level `val <moduleName>Module: Module` inside i
 |---|---|---|
 | `:core:security` | `coreSecurityModule` | `SessionVault`, `PrivacyLockStore` (Main + Decoy PIN, monotonic lockout), `WebDavCredentialStore`, `BackupCodec`, `BackupValidator` |
 | `:core:network` | `coreNetworkModule` | `AppDispatchers`, `ApplicationScope`, `Ipv4FirstDns`, `SystemProxySelector`, `HostPacer`, `SiteCookieJar`, `RavenOkHttpPool` (`page`, `api`, `image`, `media`, `probe`, `lan` qualifiers + isolated `externalApiClient`/`externalDownloadClient`), `HttpClientAdapter` (`SiteHttpClient`), `ImageLoader` (Coil3), `NetworkDiagnostics` |
-| `:core:database` | `coreDatabaseModule` | `RavenDatabase` (v20, 35 entities), Room DAOs incl. `LibraryFtsDao`/`LibraryQueryDao`/`PrivateLibraryDao`/`SeriesSkipRuleDao`/`FeedEventDao`, `SettingsDataStore`, `PrivateLibraryAccess`, 22 domain repositories (`HistoryRepository`, `FavoriteRepository`, `ShelfRepository`, `BookmarkRepository`, `SubscriptionRepository`, `BlockedTermsRepository`, `SearchHistoryRepository`, `DownloadStateRepository`, `BrowsePositionRepository`, `PreferencesRepository`, `TagDictionaryRepository`, `MediaTagCacheRepository`, `LikeRepository`, `SeriesSkipRuleRepository`, `LibrarySearchRepository`, `BackupDataRepository`) |
+| `:core:database` | `coreDatabaseModule` | `DatabaseTransactionRunner` bound to `RustConnectionTransactionRunner`, maintenance queries, metadata and cleanup stores, `SwitchablePreferencesDataStore`, `SettingsDataStore` and repositories registered by `databaseRepositoriesModule`. No production Room connection or generated Room DAO bindings. |
 | `:core:media` | `coreMediaModule` | `DownloadCaches`, `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `GalleryPageRepository`, `DownloadCoordinator`, `OfflineAutoCleanup`, `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner`, WorkManager workers (`workerOf(...)`) |
 | `:sites:video` | `videoSitesModule` | 13 video `SitePlugin` singletons (11 video + 2 anime) bound with `bind<SitePlugin>()` |
 | `:sites:comic` | `comicSitesModule` | 12 comic `SitePlugin` singletons (6 standard + 6 serial) bound with `bind<SitePlugin>()` |
@@ -187,7 +210,9 @@ Each module exposes a single top-level `val <moduleName>Module: Module` inside i
 
 ### 3.2 Plugin Multi-Binding Pattern (Zero Hardcoded Switch)
 
-Starting with 1.1.1, the five site modules above are linked into a separate API 24+ DEX. The host registers an empty registry. `SiteBootstrap` verifies the cached or downloaded file against the SHA-256 pinned in the APK (streamed from the read-only copy in `noBackupFilesDir`), loads it by path with `DexClassLoader` so ART background dexopt can compile it, calls `SiteBase.create`, and installs the ordered baseline once. Only the pinned DEX runs with host access. Signed per-site updates continue to run in isolated processes on API 29+. Tests may still inject the site modules directly.
+[RavenApplication](../app/src/main/kotlin/com/raven/app/RavenApplication.kt) starts SiteBootstrap for both Android variants. The bundled WASM catalog is available to the native bridge. Packaging a component alone does not route a screen to that component.
+
+Starting with 1.1.1, the five Android site modules above are linked into a separate API 24+ DEX. The host registers an empty registry. Release `SiteBootstrap` verifies the cached or downloaded file against the SHA-256 pinned in the APK (streamed from the read-only copy in `noBackupFilesDir`), loads it by path with `DexClassLoader` so ART background dexopt can compile it, calls `SiteBase.create`, and installs the ordered baseline once. Only the pinned DEX runs with host access. Signed per-site updates continue to run in isolated processes on API 29+. Tests may still inject the site modules directly.
 ```kotlin
 // In :sites:video
 val videoSitesModule = module {
@@ -318,11 +343,11 @@ sealed interface RavenRoute {
 
 ---
 
-## 6. Persistence Architecture: Room Schema & DataStore Keys
+## 6. Persistence Architecture · Rust SQLite and preference keys
 
-Replaces R34V's monolithic single-key `SharedPreferences` JSON blob (`personal_library_v1`) and 13 blocking `.commit()` calls with normalized **Room SQLite (`2.8.5`)** + **Preferences DataStore (`1.3.0`)**.
+The production graph opens `raven.db` with Rust SQLite. The [cutover procedure](../core/database/src/main/kotlin/com/raven/app/core/database/DatabaseCutover.kt) checks for an interrupted migration before opening a new database. The exported Room schemas remain the compatibility reference.
 
-### 6.1 Room Database (`RavenDatabase`, Schema v20, 35 Entities)
+### 6.1 SQLite database and Room compatibility schema (v20, 35 entities)
 
 | Table Name | Primary Key | Key Indices | Purpose |
 |---|---|---|---|
@@ -361,11 +386,13 @@ Replaces R34V's monolithic single-key `SharedPreferences` JSON blob (`personal_l
 | `novel_annotations` | `id` (autoincrement) | `(site_id, media_id, chapter_id)`, `(created_at DESC)` | Per-work novel annotations (bookmarks/notes/highlights) with block/offset span and excerpt (v18) |
 | `reading_sessions` | `id` (autoincrement) | `(media_kind ASC, started_at DESC)`, `(site_id ASC, media_id ASC, started_at DESC)` | Reading-time intervals per work (`media_kind`, `started_at`, `duration_ms`, `pages_read`) for stats (v18) |
 
-All DAOs expose `Flow<List<T>>` / `Flow<T?>` so Compose screens react atomically with zero `revision++` hacks.
+After a successful commit, [RustConnectionTransactionRunner](../core/database/src/main/kotlin/com/raven/app/core/database/DatabaseTransactionRunner.kt) notifies observers of changed tables. Repositories expose flows that refresh affected queries and feed Compose through ViewModel state.
 
-`RavenDatabase.build()` registers a migration for each schema step from v1 through v20. Schema v12 tracks the first successful saved search for each site and updates the audio-progress search index. Schema v13 records the selected video download source so retry can recover it from Room. Schema v14 adds favorites folders plus author-tag overrides; v15 adds per-work tag overrides; v16 adds persistent subtitle offset plus per-book novel typography; v17 aligns download-catalog and favorites indexes with their ORDER BY clauses; v18 adds novel annotations (`novel_annotations`), reading-time sessions (`reading_sessions`), and reader background palette/page animation/tap-zone actions; v19 adds the device-local feed interaction log (`feed_events`); v20 adds download tag snapshots (`download_items.tags_json`). Exported schemas `1.json` … `20.json` are present under `core/database/schemas/com.raven.app.core.database.RavenDatabase/`. [Migration history](DATA_MEDIA_SECURITY.md#14-当前-schema-v20-与迁移链)
+Rust bootstraps and upgrades the production schema. Tests execute the same Rust migration statements via Room and validate the resulting tables against the exported schemas. The Room processor exports the test schema to the build directory. `:core:database:verifyRoomIsolation` compares it with v20 and checks both production variants for Room and AndroidX SQLite dependencies. Schema v12 tracks the first successful saved search for each site and updates the audio-progress search index. Schema v13 records the selected video download source so retry can recover it from SQLite. Schema v14 adds favorites folders plus author-tag overrides; v15 adds per-work tag overrides; v16 adds persistent subtitle offset plus per-book novel typography; v17 aligns download-catalog and favorites indexes with their ORDER BY clauses; v18 adds novel annotations (`novel_annotations`), reading-time sessions (`reading_sessions`), and reader background palette/page animation/tap-zone actions; v19 adds the device-local feed interaction log (`feed_events`); v20 adds download tag snapshots (`download_items.tags_json`). Exported schemas `1.json` … `20.json` are present under `core/database/schemas/com.raven.app.core.database.RavenDatabase/`. [Migration history](DATA_MEDIA_SECURITY.md#14-当前-schema-v20-与迁移链)
 
-### 6.2 Preferences DataStore (`raven_settings.preferences_pb`)
+### 6.2 Preferences and legacy DataStore import
+
+[RavenApplication](../app/src/main/kotlin/com/raven/app/RavenApplication.kt) selects the separate Rust-backed `raven_preferences.db` before releasing waiting readers. [SettingsPreferenceImport](../core/database/src/main/kotlin/com/raven/app/core/database/datastore/SettingsPreferenceImport.kt) handles legacy preference data. If activation fails, the app logs the failure and uses an emergency in-memory store. A successful write to this temporary store does not prove persistence.
 
 The current source declares **71 fixed keys**, including **44** in `PORTABLE_BACKUP_KEYS`, and **2 dynamic per-site key families** (`site_language_<siteId>` and `site_explore_filter_<siteId>`).
 
@@ -469,13 +496,13 @@ New exports and WebDAV uploads require a passphrase of at least 12 characters. U
     * `r34local://<sha256>` local URIs accepted alongside `ravenlocal://<sha256>`.
 - **Validation & Atomic Merge Policy**:
   1. Never export or overwrite cookies, JWTs, encryption keys, download directories, or media files.
-  2. Before mutating Room, validate schema version, collection bounds, HTTPS host ownership against `SiteRegistry` (+ retired hosts), and local hash format.
+  2. Before mutating the library, validate schema version, collection bounds, HTTPS host ownership against `SiteRegistry` (+ retired hosts), and local hash format.
   3. Present a structured summary preview (`favorites`, `history`, `shelves`, `bookmarks`, `subscriptions`) to the user.
-  4. Apply inside a single Room `@Transaction`:
+  4. [Merge the library and its pending preference journal in the same transaction](../core/database/src/main/kotlin/com/raven/app/core/database/repository/BackupDataRepository.kt). Apply preferences separately using the restore ID.
      - Watch/Reading progress: keep entry with newer `updatedAt`.
      - Shelf items: keep earliest `addedAt` and latest `completed` state.
      - Favorites, bookmarks, image favorites, blocked terms, subscriptions: deterministic union deduplicated by composite key.
-     - On any error, roll back the transaction atomically and release temporary SAF URI grants.
+     - Roll back failed library transactions. After a library commit, resume interrupted preference updates from the journal without overwriting subsequent changes.
 
 ---
 

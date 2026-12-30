@@ -5,7 +5,6 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.network.executeExternalPublicGet
 import com.raven.app.core.sitespi.suspendRunCatching
 import java.io.IOException
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
@@ -177,42 +176,32 @@ internal fun chooseReleaseAsset(
 }
 
 internal data class ParsedVersion(val numbers: List<Int>, val prerelease: String?) : Comparable<ParsedVersion> {
-    override fun compareTo(other: ParsedVersion): Int {
-        for (i in 0 until maxOf(numbers.size, other.numbers.size)) {
-            val result = numbers.getOrElse(i) { 0 }.compareTo(other.numbers.getOrElse(i) { 0 })
-            if (result != 0) return result
-        }
-        if (prerelease == other.prerelease) return 0
-        if (prerelease == null) return 1
-        if (other.prerelease == null) return -1
-        return comparePrerelease(prerelease, other.prerelease)
-    }
+    private fun wireText(): String =
+        numbers.joinToString(".") + prerelease?.takeIf(String::isNotEmpty)?.let { "-$it" }.orEmpty()
+
+    override fun compareTo(other: ParsedVersion): Int =
+        checkNotNull(RustParsers.request(631, {
+            int(3)
+            text(wireText())
+            text(other.wireText())
+        }) {
+            check(flag()) { "Rust op 631 failed to compare versions" }
+            int().also { require(it in -1..1) }
+        }) { "Rust op 631 unavailable" }
 }
 
-internal fun parseSemVer(raw: String): ParsedVersion? {
-    val cleaned = raw.trim().removePrefix("v").removePrefix("V").substringBefore('+')
-    if (cleaned.isEmpty()) return null
-    val dashIdx = cleaned.indexOf('-')
-    val numericPart = if (dashIdx >= 0) cleaned.substring(0, dashIdx) else cleaned
-    val prePart = if (dashIdx >= 0) cleaned.substring(dashIdx + 1).trim().takeIf { it.isNotEmpty() } else null
-    val segments = numericPart.split('.').map { it.toIntOrNull()?.takeIf { number -> number >= 0 } ?: return null }
-    return ParsedVersion(numbers = segments, prerelease = prePart)
-}
+private class ParsedVersionResult(val version: ParsedVersion?)
 
-private fun comparePrerelease(a: String, b: String): Int {
-    val partsA = a.split('.', '-', '_').filter { it.isNotEmpty() }
-    val partsB = b.split('.', '-', '_').filter { it.isNotEmpty() }
-    val max = maxOf(partsA.size, partsB.size)
-    for (i in 0 until max) {
-        val pa = partsA.getOrNull(i) ?: return -1
-        val pb = partsB.getOrNull(i) ?: return 1
-        val na = pa.toIntOrNull()
-        val nb = pb.toIntOrNull()
-        val cmp = when {
-            na != null && nb != null -> na.compareTo(nb)
-            else -> pa.lowercase(Locale.ROOT).compareTo(pb.lowercase(Locale.ROOT))
+internal fun parseSemVer(raw: String): ParsedVersion? =
+    checkNotNull(RustParsers.request(631, {
+        int(2)
+        text(raw)
+    }) {
+        if (!flag()) {
+            ParsedVersionResult(null)
+        } else {
+            val numbers = List(count(Int.SIZE_BYTES)) { int() }
+            val prerelease = if (flag()) text() else null
+            ParsedVersionResult(ParsedVersion(numbers = numbers, prerelease = prerelease))
         }
-        if (cmp != 0) return cmp
-    }
-    return 0
-}
+    }) { "Rust op 631 unavailable" }.version

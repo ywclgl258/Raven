@@ -1,0 +1,41 @@
+{
+  "apkSha256": "b36c4c23cfcb088ea2cb51227d0f9d226c05850ded981d675366d54c07d24a5e",
+  "isolated": [
+    {
+      "api": 24,
+      "abi": "x86_64",
+      "tests": 13,
+      "rows": 10000,
+      "prepareMs": 519,
+      "inspectMs": 348,
+      "sourceBytes": 1458176,
+      "copyBytes": 4050944
+    },
+    {
+      "api": 34,
+      "abi": "x86_64",
+      "tests": 13,
+      "rows": 10000,
+      "prepareMs": 460,
+      "inspectMs": 345,
+      "sourceBytes": 1458176,
+      "copyBytes": 4038656
+    }
+  ],
+  "windows": {
+    "rows": 10000,
+    "prepareMs": 732,
+    "inspectMs": 394,
+    "sourceBytes": 1449984,
+    "copyBytes": 4038656
+  },
+  "tablet": {
+    "api": 37,
+    "installation": "INSTALL_FAILED_USER_RESTRICTED",
+    "tests": 0,
+    "preexistingAppDigestsUnchanged": true,
+    "screenBeforeAndAfter": "Awake",
+    "standalonePresentAfter": false
+  },
+  "cutoverJvmTests": 16
+}

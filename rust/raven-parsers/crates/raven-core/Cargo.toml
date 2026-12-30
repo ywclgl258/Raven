@@ -10,9 +10,12 @@ crate-type = ["rlib"]
 
 [features]
 device-metrics = []
-sqlite = ["dep:rusqlite"]
+sqlite = ["dep:rusqlite", "raven-library/database-gate"]
 
 [dependencies]
+raven-library = { path = "../raven-library" }
+raven-transfer = { path = "../raven-transfer" }
+raven-navigation = { path = "../raven-navigation" }
 aes = { version = "=0.9.4", features = ["zeroize"] }
 base64 = "=0.22.1"
 bytemuck = "=1.25.2"

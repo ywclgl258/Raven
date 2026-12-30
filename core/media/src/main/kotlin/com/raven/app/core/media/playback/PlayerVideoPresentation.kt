@@ -14,19 +14,15 @@ internal class PlayerVideoPresentation(
     private val tryFallbackToCompatibleStream: (String) -> Boolean,
     private val suggestDowngrade: (String) -> Boolean = { false },
 ) {
-    private var noFrameSinceMs = -1L
-    private var recoveryAttempted = false
-    private var fallbackSuggested = false
+    private var watchdog = FrameWatchdog()
 
     fun reset() {
-        resetWatchdog()
-        recoveryAttempted = false
-        fallbackSuggested = false
+        watchdog = FrameWatchdog()
         state.update { it.copy(isVideoFrameReady = false) }
     }
 
     fun resetWatchdog() {
-        noFrameSinceMs = -1L
+        if (watchdog.sinceMs >= 0) watchdog = watchdog.copy(sinceMs = -1L)
     }
 
     fun snapshot(player: ExoPlayer, clearError: Boolean, displayingVideo: Boolean) {
@@ -61,23 +57,18 @@ internal class PlayerVideoPresentation(
     }
 
     private fun checkWatchdog() {
-        val now = clockMs()
-        if (noFrameSinceMs < 0L) {
-            noFrameSinceMs = now
-            return
-        }
-        if (now - noFrameSinceMs < PlayerSessionController.NO_VIDEO_FRAME_WATCHDOG_MS) return
-        noFrameSinceMs = now
-        if (!recoveryAttempted) {
-            recoveryAttempted = true
-            RavenLog.w("Player", "Black-screen watchdog triggered a surface rebind")
-            state.update { it.copy(videoRecoveryGeneration = it.videoRecoveryGeneration + 1L) }
-            return
-        }
-        if (!fallbackSuggested) {
-            fallbackSuggested = true
-            if (!tryFallbackToCompatibleStream("当前画质长时间无画面")) {
-                suggestDowngrade("长时间无画面")
+        val (next, action) = watchdog.tick(clockMs(), state.value)
+        watchdog = next
+        when (action) {
+            FrameAction.WAIT -> Unit
+            FrameAction.REBIND -> {
+                RavenLog.w("Player", "Black-screen watchdog triggered a surface rebind")
+                state.update { it.copy(videoRecoveryGeneration = it.videoRecoveryGeneration + 1L) }
+            }
+            FrameAction.TRY_SAME_THEN_SUGGEST -> {
+                if (!tryFallbackToCompatibleStream("当前画质长时间无画面")) {
+                    suggestDowngrade("长时间无画面")
+                }
             }
         }
     }

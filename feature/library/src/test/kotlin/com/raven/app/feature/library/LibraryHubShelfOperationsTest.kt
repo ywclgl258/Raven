@@ -1,6 +1,7 @@
 package com.raven.app.feature.library
 
 import app.cash.turbine.test
+import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaKind
@@ -77,6 +78,33 @@ class LibraryHubShelfOperationsTest {
             val afterDelete = expectMostRecentItem()
             assertFalse(afterDelete.shelves.any { it.shelf.id == created.id })
 
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun smartShelfSummaryCountsBeyondTheDisplayLimit() = runTest {
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("large-shelf"))
+        harness.watchDao.upsertAll(
+            List(503) { i ->
+                WatchProgress(
+                    SiteId.R34V, "item-$i", "", "作品 $i", if (i == 502) "" else "cover-$i",
+                    positionMs = 1, durationMs = 200_000, updatedAt = harness.nowMs + i,
+                ).toEntity()
+            },
+        )
+        val vm = harness.libraryHubViewModel()
+        vm.uiState.test {
+            awaitItem()
+            vm.saveSmartShelf(
+                name = "未看完", rule = SmartShelfRule.UNFINISHED,
+                mediaKindFilter = MediaKind.VIDEO, siteIdFilter = null, isPinned = true,
+            )
+            advanceUntilIdle()
+            val summary = expectMostRecentItem().smartShelves.single()
+            assertEquals(503, summary.matchCount)
+            assertEquals(listOf("cover-501", "cover-500", "cover-499"), summary.previewCoverUrls)
+            assertEquals(500, harness.shelfRepository.observeSmartShelfEntries(summary.smartShelf).first().size)
             cancelAndIgnoreRemainingEvents()
         }
     }

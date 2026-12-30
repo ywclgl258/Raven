@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.SearchScope
@@ -20,6 +21,11 @@ internal data class DirectoryLoadState(
     val loadedQuery: String? = null,
 )
 
+private class ProjectedDirectory(
+    val hasMore: Boolean,
+    val entries: List<DirectoryDisplayEntry>,
+)
+
 internal fun DirectoryLoadState.toDirectoryUiState(
     site: SiteDescriptor?,
     activeSection: String,
@@ -30,55 +36,61 @@ internal fun DirectoryLoadState.toDirectoryUiState(
     loadedOnly: Boolean = false,
     parentTitle: String? = null,
 ): SiteDirectoryUiState {
-    val currentQuery = query.trim().takeIf { it.isNotEmpty() }
-    val matchesLoadedQuery = currentQuery == loadedQuery
-    val mapped = rawEntries.map { it.toDisplayEntry(dictionary, translateTags) }
-    val entries = if (currentQuery == null || matchesLoadedQuery) mapped else {
-        val needle = currentQuery.lowercase()
-        mapped.filter { it.matchesDirectoryQuery(needle) }
+    val translations = rawEntries.map { entry ->
+        if (translateTags && (entry.kind == SearchScope.TAG || entry.kind == SearchScope.ALL)) {
+            dictionary.translate(entry.id) ?: dictionary.translate(entry.title)
+        } else {
+            null
+        }
     }
+    val projected = checkNotNull(
+        RustParsers.request(877, {
+            text("SITE_DIR_PROJECT")
+            text(query)
+            flag(loadedQuery != null)
+            text(loadedQuery.orEmpty())
+            flag(hasMore)
+            int(rawEntries.size)
+            rawEntries.forEachIndexed { idx, entry ->
+                text(entry.id)
+                text(entry.title)
+                text(entry.subtitle)
+                val translated = translations[idx]
+                flag(translated != null)
+                text(translated.orEmpty())
+            }
+        }) {
+            val outHasMore = flag()
+            val n = count(Int.SIZE_BYTES * 3)
+            val entries = List(n) {
+                val origIdx = int()
+                require(origIdx in rawEntries.indices)
+                val displayTitle = text()
+                val caption = if (flag()) text() else null
+                DirectoryDisplayEntry(
+                    entry = rawEntries[origIdx],
+                    displayTitle = displayTitle,
+                    secondaryCaption = caption,
+                )
+            }
+            ProjectedDirectory(outHasMore, entries)
+        },
+    ) { "Rust site directory projection (op 877) unavailable" }
     return SiteDirectoryUiState(
         site = site,
         activeSection = activeSection,
         parentTitle = parentTitle?.takeIf(String::isNotBlank),
         sections = sections,
         filterQuery = query,
-        entries = entries,
+        entries = projected.entries,
         totalLoadedCount = rawEntries.size,
         loadedOnly = loadedOnly,
         isLoading = isLoading,
         isRefreshing = isRefreshing,
         isLoadingMore = isLoadingMore,
-        hasMore = hasMore && matchesLoadedQuery,
+        hasMore = projected.hasMore,
         authGateRequired = authGateRequired,
         errorMessage = errorMessage,
         paginationErrorMessage = paginationErrorMessage,
-    )
-}
-
-private fun DirectoryDisplayEntry.matchesDirectoryQuery(needle: String): Boolean =
-    displayTitle.lowercase().contains(needle) ||
-        entry.title.lowercase().contains(needle) ||
-        entry.id.lowercase().contains(needle) ||
-        secondaryCaption?.lowercase()?.contains(needle) == true
-
-private fun DirectoryEntry.toDisplayEntry(dictionary: TagDictionary, translateTags: Boolean): DirectoryDisplayEntry {
-    val translated = if (translateTags && (kind == SearchScope.TAG || kind == SearchScope.ALL)) {
-        dictionary.translate(id) ?: dictionary.translate(title)
-    } else {
-        null
-    }
-    val displayTitle = translated?.takeIf { !it.equals(title, ignoreCase = true) } ?: title
-    val caption = buildList {
-        if (translated != null && !translated.equals(title, ignoreCase = true)) {
-            add(title)
-        }
-        if (subtitle.isNotBlank()) add(subtitle)
-    }.joinToString(" · ").ifBlank { null }
-
-    return DirectoryDisplayEntry(
-        entry = this,
-        displayTitle = displayTitle,
-        secondaryCaption = caption,
     )
 }

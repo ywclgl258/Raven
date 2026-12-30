@@ -10,7 +10,10 @@ import coil3.SingletonImageLoader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.RustCoreStartupVerifier
 import com.raven.app.core.common.log.RavenLog
-import com.raven.app.core.database.RavenDatabase
+import com.raven.app.core.database.DefaultStartup
+import com.raven.app.core.database.LIBRARY_DATABASE_NAME
+import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.RuntimeReadiness
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.datastore.SwitchablePreferencesDataStore
 import com.raven.app.core.database.datastore.activateSqlitePreferenceStore
@@ -21,6 +24,7 @@ import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.reader.SrBitmapCache
 import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.ApplicationScope
 import com.raven.app.core.network.NetworkMonitor
 import com.raven.app.core.network.SessionCacheInvalidationBinding
@@ -30,17 +34,18 @@ import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.feature.settings.AppLockSessionCoordinator
 import com.raven.app.feature.settings.EhTagTranslationSyncer
 import com.raven.app.feature.settings.PrivateSpaceCoordinator
-import com.raven.app.feature.settings.StartupUpdateController
 import com.raven.app.feature.settings.RemoteMirrorConfigSyncer
 import com.raven.app.feature.settings.SiteCatalogSyncer
+import com.raven.app.feature.settings.StartupUpdateController
 import com.raven.app.feature.settings.syncIfDue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.getKoin
 import org.koin.android.ext.koin.androidContext
-import org.koin.androidx.workmanager.factory.KoinWorkerFactory
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 
@@ -56,18 +61,38 @@ import org.koin.core.context.startKoin
  *    [DownloadCoordinator], ensuring deferred storage switches and reinstall adoption complete
  *    before Media3 caches or disk sidecars open.
  */
-class RavenApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider {
+class RavenApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider, RuntimeReadiness {
+    private val platformSiteLoader by lazy {
+        val graph = getKoin()
+        val sites = graph.get<SiteBootstrap>()
+        graph.get<ApplicationScope>().launch(graph.get<AppDispatchers>().io, start = CoroutineStart.LAZY) {
+            sites.start { graph.get<SiteCatalogSyncer>() }
+        }
+    }
+
+    internal fun requestPlatformSites() {
+        platformSiteLoader.start()
+    }
+
     private val firstFrame = CompletableDeferred<Unit>()
     @Volatile private var privateSpaceRef: PrivateSpaceCoordinator? = null
 
+    internal val startup = DefaultAppStartup(
+        scope = MainScope(),
+        acquire = { DefaultStartup.tryAcquire(getDatabasePath(LIBRARY_DATABASE_NAME)) },
+        initialize = ::initializeRuntime,
+    )
+
+    override val runtimeReady get() = !BuildConfig.RUST_SQLITE || startup.ready
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
-            .setWorkerFactory(KoinWorkerFactory())
+            .setWorkerFactory(StartupWorkerFactory { runtimeReady })
             .build()
 
-    /** Rust-owned preference store, separate from Room's [RavenDatabase.DATABASE_NAME]. */
+    /** The preferences file stays separate from the library. */
     private val preferencesDatabaseName: String
-        get() = "${RavenDatabase.DATABASE_NAME.removeSuffix(".db")}_preferences.db"
+        get() = "${LIBRARY_DATABASE_NAME.removeSuffix(".db")}_preferences.db"
 
     internal fun observeFirstFrame(view: View) {
         if (!firstFrame.isCompleted) {
@@ -92,6 +117,10 @@ class RavenApplication : Application(), SingletonImageLoader.Factory, Configurat
         // Koin can resolve long-lived database flows during authentication setup.
         // Select the host backend before those flows or a migration bind to it.
         RustCoreStartupVerifier.requireReady(requirePlugins = BuildConfig.RUST_PLUGINS, requireSqlite = BuildConfig.RUST_SQLITE)
+        if (BuildConfig.RUST_SQLITE) startup.start() else initializeRuntime()
+    }
+
+    private fun initializeRuntime() {
         if (GlobalContext.getOrNull() == null) {
             startKoin {
                 androidContext(this@RavenApplication)
@@ -148,33 +177,7 @@ class RavenApplication : Application(), SingletonImageLoader.Factory, Configurat
                 privateSpaceRef = privateSpace
                 privateSpace.onForegroundChanged(foreground.value)
             }
-            // DB-backed and media singletons are resolved on IO so constructing Room, the site
-            // registry, DownloadCoordinator, and TagDictionary never delays the first frame.
-            val preferencesRepository = koin.get<PreferencesRepository>()
-            val siteRegistry = koin.get<SiteRegistry>()
-            val catalog = koin.get<SiteCatalogSyncer>()
-            val sites = koin.get<SiteBootstrap>()
-            launch {
-                suspendRunCatching {
-                    val settings = preferencesRepository.currentSettings()
-                    val candidate = settings.startupDefaultSiteId
-                        ?.takeIf { it.isLive && it !in settings.hiddenSiteIds }
-                        ?: settings.activeSiteId.takeIf { it.isLive && it !in settings.hiddenSiteIds }
-                    if (candidate != null && !settings.isIncognitoForSite(candidate)) {
-                        koin.getOrNull<SiteConnectionWarmer>()?.warmSite(candidate, preconnectPrimary = true)
-                    }
-                }.onFailure { RavenLog.i(TAG, "Skipped startup site preconnect (${it.javaClass.simpleName})") }
-            }
-            launch {
-                sites.start(catalog)
-                if (sites.state.value != SiteStartup.READY) return@launch
-                firstFrame.await()
-                foreground.filter { it }.collect {
-                    suspendRunCatching { catalog.refresh() }
-                        .onFailure { RavenLog.w(TAG, "Keeping installed site catalog", it) }
-                }
-            }
-            val storageRootManager = koin.get<StorageRootManager>()
+            requestPlatformSites()
             val audioController = koin.get<AudioPlaybackController>()
 
             // Constructing this binding attaches the Vault account-change listener. It is resolved
@@ -182,17 +185,45 @@ class RavenApplication : Application(), SingletonImageLoader.Factory, Configurat
             runCatching { koin.get<SessionCacheInvalidationBinding>() }
                 .onFailure { RavenLog.w(TAG, "Failed to attach session cache invalidation", it) }
 
-            // Finish a restore interrupted between its Room commit and its settings write before
-            // anything reads AppSettings, so the app never boots with restored data + stale settings.
-            suspendRunCatching { koin.get<BackupDataRepository>().recoverPendingSettings() }
-                .onFailure { RavenLog.w(TAG, "Failed to recover pending backup restore settings", it) }
+            // Probe the committed journal before delivering lock settings. An uncertain result
+            // still goes through the full recovery mutex and its fresh journal read.
+            val needsRecovery = suspendRunCatching { koin.get<PrivateLibraryAccess>().requiresStartupRecovery() }
+                .getOrElse {
+                    RavenLog.w(TAG, "Cannot determine pending restore state; checking the full journal", it)
+                    true
+                }
+            if (needsRecovery) {
+                suspendRunCatching { koin.get<BackupDataRepository>().recoverPendingSettings() }
+                    .onFailure { RavenLog.w(TAG, "Failed to recover pending backup restore settings", it) }
+            }
 
             launch(dispatchers.io) {
-                preferencesRepository.settings.collect(lockCoordinator::onSettingsLoaded)
+                koin.get<SettingsDataStore>().settings.collect(lockCoordinator::onSettingsLoaded)
             }
             launch(dispatchers.main) {
                 lockCoordinator.state.collect { lockState ->
                     audioController.setSafeCoverMode(lockState.safeCoverMode || lockState.isDecoySession)
+                }
+            }
+            val preferencesRepository = koin.get<PreferencesRepository>()
+            val sites = koin.get<SiteBootstrap>()
+            val siteRegistry = koin.get<SiteRegistry>()
+            val storageRootManager = koin.get<StorageRootManager>()
+            launch {
+                suspendRunCatching {
+                    val settings = preferencesRepository.currentSettings()
+                    startupSitePlan(settings, SiteId.ALL_LIVE).preconnect?.let { candidate ->
+                        koin.getOrNull<SiteConnectionWarmer>()?.warmSite(candidate, preconnectPrimary = true)
+                    }
+                }.onFailure { RavenLog.i(TAG, "Skipped startup site preconnect (${it.javaClass.simpleName})") }
+            }
+            launch {
+                if (sites.awaitNavigation() != SiteStartup.READY) return@launch
+                firstFrame.await()
+                val catalog = koin.get<SiteCatalogSyncer>()
+                foreground.filter { it }.collect {
+                    suspendRunCatching { catalog.refresh() }
+                        .onFailure { RavenLog.w(TAG, "Keeping installed site catalog", it) }
                 }
             }
             launch {

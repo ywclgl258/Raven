@@ -37,6 +37,9 @@ jobs:
         with:
           cache-disabled: true
 
+      - name: Check native startup without contacting sites
+        run: ./gradlew --no-daemon :tools:site-canary:run --args="--self-check"
+
       - name: Run public site probes
         timeout-minutes: 25
         run: ./gradlew --no-daemon :tools:site-canary:run --args="$RUNNER_TEMP/site-canary-report.json"

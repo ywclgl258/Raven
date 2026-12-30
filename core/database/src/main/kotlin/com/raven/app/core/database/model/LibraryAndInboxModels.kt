@@ -4,6 +4,7 @@ import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.TagRef
 import kotlinx.serialization.Serializable
 
@@ -51,6 +52,12 @@ data class SmartShelfEntry(
 ) {
     val compositeKey: String get() = "${siteId.value}:$mediaId"
 }
+
+data class SmartShelfOverview(
+    val shelf: SmartShelf,
+    val matchCount: Int,
+    val previewCoverUrls: List<String>,
+)
 
 /**
  * Structured preview counts shown before applying an encrypted backup restore.

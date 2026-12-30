@@ -290,9 +290,21 @@ function Get-ProcessName([string]$relPath) {
     return 'main'
 }
 
+# Match the complete error-only handler. Additional calls, even inside the reason
+# string, must remain visible to the fallback audit.
+$unavailableHandler = [regex]::new(@'
+(?x)\Gcatch\s*\(\s*(?<error>\w+)\s*:\s*UnsatisfiedLinkError\s*\)\s*\{
+    \s*val\s+reason\s*=\s*"[^"$\r\n]*\$\{\k<error>\.message\}"
+    \s*RavenLog\.w\(\s*TAG\s*,\s*reason\s*,\s*\k<error>\s*\)
+    \s*AndroidV2RuntimeState\.Unavailable\(reason\)\.also\s*\{\s*_state\.value\s*=\s*it\s*\}
+\s*\}
+'@)
+
 function Invoke-BoundaryScan([string]$rootPath, [object[]]$allow) {
     $modules = Get-ModuleList $rootPath
     $files = @(Get-ProductionFiles $rootPath $modules)
+    $optional = @($modules | Where-Object { $_ -match '^:(shared|apps):' })
+    $optionalFiles = @($files | Where-Object { $_.Module -in $optional -or $_.Path -match '/src/v2/' })
     $violations = @()
     $bridges = @()
     foreach ($file in $files) {
@@ -302,6 +314,9 @@ function Invoke-BoundaryScan([string]$rootPath, [object[]]$allow) {
         foreach ($rule in $rules) {
             if ($file.Module -notmatch $rule.Modules) { continue }
             foreach ($match in [regex]::Matches($code, $rule.Pattern)) {
+                if ($rule.Category -eq 'native_load_fallback' -and $unavailableHandler.IsMatch($text, $match.Index)) {
+                    continue
+                }
                 if ($rule.ContainsKey('Lookahead')) {
                     $span = [Math]::Min(400, $code.Length - $match.Index)
                     if ($span -le 0) { continue }
@@ -337,6 +352,8 @@ function Invoke-BoundaryScan([string]$rootPath, [object[]]$allow) {
     }
     return [pscustomobject]@{
         Modules = $modules
+        OptionalModules = $optional
+        OptionalFileCount = $optionalFiles.Count
         FileCount = $files.Count
         Violations = $violations
         Bridges = $bridges
@@ -909,6 +926,20 @@ object FixtureNoFallback {
 }
 '@
 
+        $unavailable = @'
+fun open() = try { load() } catch (ule: UnsatisfiedLinkError) {
+    val reason = "unavailable: ${ule.message}"
+    RavenLog.w(TAG, reason, ule)
+    AndroidV2RuntimeState.Unavailable(reason).also { _state.value = it }
+}
+'@
+        Write-FixtureFile (Join-Path $fixture 'core/common/src/v2/kotlin/ExplicitError.kt') $unavailable
+        Write-FixtureFile (Join-Path $fixture 'core/common/src/v2/kotlin/BusinessFallback.kt') (
+            $unavailable.Replace('RavenLog.w', 'kotlinBusiness(); RavenLog.w')
+        )
+        Write-FixtureFile (Join-Path $fixture 'core/common/src/v2/kotlin/InterpolatedFallback.kt') (
+            $unavailable.Replace('ule.message', 'kotlinBusiness()')
+        )
         $ledgerPath = Join-Path $fixture 'docs/superpowers/plans/sites.csv'
         Write-FixtureFile $ledgerPath @'
 siteId,分组,状态,基线入口,能力差异清单
@@ -919,6 +950,11 @@ frozenv,VIDEO,冻结,com.raven.app.sites.video.FrozenvSitePlugin,capabilities.cs
         Write-CapabilityLedger $fixture $ledgerPath $capabilitiesPath | Out-Null
 
         $scan = Invoke-BoundaryScan $fixture @()
+        $loadHits = @($scan.Violations | Where-Object Category -eq 'native_load_fallback')
+        if ($scan.OptionalFileCount -ne 3 -or $loadHits.Count -ne 2 -or
+            !($loadHits.Path -like '*/BusinessFallback.kt') -or !($loadHits.Path -like '*/InterpolatedFallback.kt')) {
+            $failures += '缺库分支未区分明确不可用和业务回退'
+        }
         $categories = @($scan.Violations | ForEach-Object { $_.Category } | Select-Object -Unique)
         foreach ($expected in @('kotlin_preparse', 'java_network', 'room_write', 'service_retry', 'kotlin_fallback')) {
             if ($categories -notcontains $expected) { $failures += "扫描器没有报告 $expected" }
@@ -1038,6 +1074,7 @@ $coverageErrors | Set-Content -LiteralPath (Join-Path $OutDir 'coverage.txt') -E
 $deviceErrors | Set-Content -LiteralPath (Join-Path $OutDir 'device-report.txt') -Encoding utf8
 
 Write-Host "模块 $($scan.Modules.Count) 个，生产源码文件 $($scan.FileCount) 个"
+Write-Host "默认模块 $($scan.Modules.Count - $scan.OptionalModules.Count) 个，源码 $($scan.FileCount - $scan.OptionalFileCount) 个；可选模块 $($scan.OptionalModules.Count) 个，含 v2 源集共 $($scan.OptionalFileCount) 个文件"
 Write-Host "边界违规 $($scan.Violations.Count) 条，已登记平台桥 $($scan.Bridges.Count) 条"
 $scan.Violations | Group-Object Category | Sort-Object Name | ForEach-Object {
     Write-Host ("  {0,-22} {1,5} 条  阶段 {2}" -f $_.Name, $_.Count, ($_.Group | Select-Object -First 1).Phase)

@@ -9,7 +9,7 @@ use http::Method;
 use raven_db::{DownloadItemRow, RavenDb};
 use raven_media_utils::validate_image_file;
 use raven_net::{
-    execute_with_redirect_guard, image_referer_for_target, ClientProfile, HostPacer,
+    execute_with_redirect_policy, image_referer_for_target, ClientProfile, HostPacer,
     RavenHttpPool, SitePacingPolicy, DEFAULT_MAX_REDIRECTS,
 };
 use serde::{Deserialize, Serialize};
@@ -17,12 +17,17 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
-use crate::error::{DownloadError, DownloadErrorClassifier, DownloadFailureCategory, RetryDecision};
+use crate::error::{
+    DownloadError, DownloadErrorClassifier, DownloadFailureCategory, RetryDecision,
+};
 use crate::guard::DeletionGenerationGuard;
 use crate::storage::{
-    atomic_write_bytes_async, atomic_write_json, ensure_confined, publish_staged_file_async,
-    safe_child_path, sha256_file, StorageLayout, StorageLocation, GALLERY_COMPLETE_MARKER,
+    atomic_write_bytes, atomic_write_bytes_async, ensure_confined, publish_staged_file_async,
+    safe_child_path, StorageLayout, StorageLocation, GALLERY_COMPLETE_MARKER,
 };
+
+pub use files::{ChapterLoader, FileDownloadLease, ResolvedFileSource};
+mod files;
 
 /// Filename used for portable audio/novel offline manifests matching v1 `OFFLINE_FILE_MANIFEST_NAME`.
 pub const OFFLINE_FILE_MANIFEST_NAME: &str = "raven-download.json";
@@ -244,6 +249,8 @@ pub struct OfflineFileUnit {
     pub downloaded_bytes: u64,
     #[serde(default)]
     pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_sha256: Option<String>,
 }
 
 /// Portable manifest written next to audio and novel downloads, matching v1 `OfflineFileManifest`.
@@ -291,7 +298,13 @@ pub fn read_manifest(folder: &Path) -> Result<Option<OfflineFileManifest>, Downl
 /// Atomically writes an [`OfflineFileManifest`] to `folder/raven-download.json`.
 pub fn write_manifest(folder: &Path, manifest: &OfflineFileManifest) -> Result<(), DownloadError> {
     let path = folder.join(OFFLINE_FILE_MANIFEST_NAME);
-    atomic_write_json(&path, manifest)
+    let bytes = serde_json::to_vec_pretty(manifest)?;
+    if bytes.len() as u64 > MAX_OFFLINE_FILE_MANIFEST_BYTES {
+        return Err(DownloadError::Integrity(
+            "Offline manifest too large".into(),
+        ));
+    }
+    atomic_write_bytes(&path, &bytes)
 }
 
 /// Descriptor for one gallery page to inspect, download, or repair.
@@ -503,14 +516,32 @@ impl DownloadCoordinator {
             updated_at_ms: now_ms,
         };
 
-        self.sync_task_to_db(&task)?;
+        if matches!(
+            task.kind,
+            DownloadMediaKind::Audio | DownloadMediaKind::Novel
+        ) {
+            if task.source_root != self.layout.location
+                || !self.db.insert_file_download(&task.to_db_row())?
+            {
+                return Err(DownloadError::Cancelled(
+                    "File task already exists or is unavailable".into(),
+                ));
+            }
+        } else {
+            self.sync_task_to_db(&task)?;
+        }
         self.lock_tasks()
             .insert(task.download_id.clone(), task.clone());
         Ok(task)
     }
 
     /// Manually pauses `download_id`. Auto network-policy transitions will NEVER override this.
-    pub fn pause(&self, download_id: &str, now_ms: i64) -> Result<DownloadTaskState, DownloadError> {
+    pub fn pause(
+        &self,
+        download_id: &str,
+        now_ms: i64,
+    ) -> Result<DownloadTaskState, DownloadError> {
+        self.restore_file_control(download_id)?;
         let updated = {
             let mut tasks = self.lock_tasks();
             let task = tasks
@@ -522,20 +553,29 @@ impl DownloadCoordinator {
             task.updated_at_ms = now_ms;
             task.clone()
         };
-        self.sync_task_to_db(&updated)?;
+        self.save_control(&updated)?;
         Ok(updated)
     }
 
     /// Clears `manual_paused` and queues the task (or puts it in `auto_waiting_network` if the
     /// active network policy currently disallows downloads).
-    pub fn resume(&self, download_id: &str, now_ms: i64) -> Result<DownloadTaskState, DownloadError> {
+    pub fn resume(
+        &self,
+        download_id: &str,
+        now_ms: i64,
+    ) -> Result<DownloadTaskState, DownloadError> {
         let network_allowed = self.lock_network().is_allowed();
+        self.restore_file_control(download_id)?;
         let updated = {
             let mut tasks = self.lock_tasks();
             let task = tasks
                 .get_mut(download_id)
                 .ok_or_else(|| DownloadError::NotFound(download_id.to_owned()))?;
+            if task.retry_after_ms.is_some_and(|until| now_ms < until) {
+                return Err(DownloadError::Cancelled("Retry is not due".into()));
+            }
             task.manual_paused = false;
+            task.retry_after_ms = None;
             if network_allowed {
                 task.auto_waiting_network = false;
                 task.status = DownloadStatus::Queued;
@@ -548,7 +588,7 @@ impl DownloadCoordinator {
             task.updated_at_ms = now_ms;
             task.clone()
         };
-        self.sync_task_to_db(&updated)?;
+        self.save_control(&updated)?;
         Ok(updated)
     }
 
@@ -572,7 +612,7 @@ impl DownloadCoordinator {
                 ) {
                     continue;
                 }
-                if task.manual_paused {
+                if task.manual_paused || task.status == DownloadStatus::RetryWait {
                     continue;
                 }
                 if !allowed {
@@ -598,7 +638,7 @@ impl DownloadCoordinator {
         };
 
         for task in &changed {
-            self.sync_task_to_db(task)?;
+            self.save_control(task)?;
         }
         Ok(changed)
     }
@@ -704,6 +744,7 @@ impl DownloadCoordinator {
                     &page.url,
                     page.referer.as_deref(),
                     &part,
+                    None,
                 )
                 .await?;
 
@@ -816,6 +857,7 @@ impl DownloadCoordinator {
                     &page.url,
                     page.referer.as_deref(),
                     &part,
+                    None,
                 )
                 .await?;
 
@@ -862,134 +904,13 @@ impl DownloadCoordinator {
         Ok(report)
     }
 
-    /// Downloads `Audio` or `Novel` units atomically, persisting [`OfflineFileManifest`] after
-    /// each completed unit so subsequent runs skip already-completed units without re-fetching.
-    pub async fn download_file_units(
-        &self,
-        download_id: &str,
-        folder: &Path,
-        mut manifest: OfflineFileManifest,
-        units: &[FileUnitRequest],
-        now_ms: i64,
-    ) -> Result<FileDownloadReport, DownloadError> {
-        let captured_gen = self.guard.capture_generation(download_id);
-        tokio::fs::create_dir_all(folder).await?;
-
-        if let Some(existing) = read_manifest(folder)? {
-            for prev_unit in existing.units {
-                if prev_unit.completed {
-                    if let Some(slot) = manifest.units.iter_mut().find(|u| u.key == prev_unit.key) {
-                        slot.completed = true;
-                        slot.downloaded_bytes = prev_unit.downloaded_bytes;
-                        slot.sha256 = prev_unit.sha256;
-                    } else {
-                        manifest.units.push(prev_unit);
-                    }
-                }
-            }
-        }
-
-        let mut report = FileDownloadReport {
-            total_units: units.len(),
-            ..FileDownloadReport::default()
-        };
-
-        for unit in units {
-            if !self.guard.can_commit(download_id, captured_gen) {
-                return Err(DownloadError::Cancelled(format!(
-                    "Task {download_id} was removed while downloading file units"
-                )));
-            }
-            let target = safe_child_path(folder, &unit.file_name)?;
-            let existing_entry = manifest.units.iter().find(|u| u.key == unit.key);
-            if unit_is_intact(&target, unit, existing_entry) {
-                report.skipped_units.push(unit.key.clone());
-                continue;
-            }
-
-            let part = part_path_for(&target)?;
-            let (downloaded, digest) = self
-                .fetch_url_to_part_with_retry(
-                    ClientProfile::Media,
-                    &unit.url,
-                    unit.referer.as_deref(),
-                    &part,
-                )
-                .await?;
-
-            if let Some(expected) = unit.expected_bytes {
-                if downloaded != expected {
-                    let _ = tokio::fs::remove_file(&part).await;
-                    let dl_err = DownloadError::Integrity(format!(
-                        "Unit {} size mismatch: expected {expected} bytes, got {downloaded}",
-                        unit.key
-                    ));
-                    self.record_task_failure(download_id, &dl_err, now_ms)?;
-                    return Err(dl_err);
-                }
-            }
-
-            if !self.guard.can_commit(download_id, captured_gen) {
-                let _ = tokio::fs::remove_file(&part).await;
-                return Err(DownloadError::Cancelled(format!(
-                    "Task {download_id} was removed before committing unit {}",
-                    unit.key
-                )));
-            }
-
-            publish_staged_file_async(&part, &target).await?;
-
-            if let Some(slot) = manifest.units.iter_mut().find(|u| u.key == unit.key) {
-                slot.file_name = unit.file_name.clone();
-                slot.url = unit.url.clone();
-                slot.label = unit.label.clone();
-                slot.expected_bytes = unit.expected_bytes;
-                slot.completed = true;
-                slot.downloaded_bytes = downloaded;
-                slot.sha256 = Some(digest);
-            } else {
-                manifest.units.push(OfflineFileUnit {
-                    key: unit.key.clone(),
-                    file_name: unit.file_name.clone(),
-                    url: unit.url.clone(),
-                    label: unit.label.clone(),
-                    expected_bytes: unit.expected_bytes,
-                    completed: true,
-                    downloaded_bytes: downloaded,
-                    sha256: Some(digest),
-                });
-            }
-
-            write_manifest(folder, &manifest)?;
-            report.downloaded_units.push(unit.key.clone());
-            report.downloaded_bytes = report.downloaded_bytes.saturating_add(downloaded);
-
-            let completed = report.skipped_units.len() + report.downloaded_units.len();
-            let total_unit_bytes: u64 = manifest
-                .units
-                .iter()
-                .filter(|u| u.completed)
-                .map(|u| u.downloaded_bytes)
-                .sum();
-            self.record_task_progress(download_id, completed, units.len(), total_unit_bytes, now_ms)?;
-        }
-
-        let total_unit_bytes: u64 = manifest
-            .units
-            .iter()
-            .filter(|u| u.completed)
-            .map(|u| u.downloaded_bytes)
-            .sum();
-        self.record_task_completed(download_id, units.len(), total_unit_bytes, now_ms)?;
-        Ok(report)
-    }
-
     async fn fetch_url_to_part_with_retry(
         &self,
         profile: ClientProfile,
         raw_url: &str,
         referer: Option<&str>,
         part_path: &Path,
+        unit: Option<&files::UnitTransfer<'_>>,
     ) -> Result<(u64, String), DownloadError> {
         let parsed_url = Url::parse(raw_url)?;
         let host = parsed_url.host_str().unwrap_or_default().to_owned();
@@ -1000,6 +921,11 @@ impl DownloadCoordinator {
             self.pacer.acquire(&host, &self.pacing_policy).await;
 
             let mut headers = HeaderMap::new();
+            let offset = if let Some(unit) = unit {
+                unit.prepare_request(&mut headers)?
+            } else {
+                0
+            };
             if let Some(ref_str) = referer {
                 if let Some(safe_ref) = image_referer_for_target(ref_str, &parsed_url) {
                     if let Ok(val) = HeaderValue::from_str(&safe_ref) {
@@ -1008,7 +934,7 @@ impl DownloadCoordinator {
                 }
             }
 
-            let resp_result = execute_with_redirect_guard(
+            let resp_result = execute_with_redirect_policy(
                 &self.http,
                 profile,
                 Method::GET,
@@ -1016,13 +942,20 @@ impl DownloadCoordinator {
                 headers,
                 None,
                 DEFAULT_MAX_REDIRECTS,
+                |url| unit.is_none_or(|u| u.allows(url)),
             )
             .await;
 
             let response = match resp_result {
                 Ok(resp) => resp,
                 Err(net_err) => {
-                    let dl_err = DownloadError::from(net_err);
+                    let dl_err = match DownloadError::from(net_err) {
+                        DownloadError::Network(_) => {
+                            DownloadError::Network("Unable to fetch download".into())
+                        }
+                        DownloadError::Tls(_) => DownloadError::Tls("TLS validation failed".into()),
+                        other => other,
+                    };
                     match DownloadErrorClassifier::classify(&dl_err, attempt) {
                         RetryDecision::RetryInPlace(delay) => {
                             tokio::time::sleep(delay).await;
@@ -1036,15 +969,15 @@ impl DownloadCoordinator {
             };
 
             let status = response.status().as_u16();
-            if !(200..300).contains(&status) {
+            if !(200..300).contains(&status) && !(offset > 0 && status == 416) {
                 let retry_after_raw = response
                     .headers()
                     .get(RETRY_AFTER)
                     .and_then(|v| v.to_str().ok())
                     .map(str::to_owned);
-                let retry_after = retry_after_raw
-                    .as_deref()
-                    .and_then(|v| DownloadErrorClassifier::parse_retry_after_clamped(v, SystemTime::now()));
+                let retry_after = retry_after_raw.as_deref().and_then(|v| {
+                    DownloadErrorClassifier::parse_retry_after_clamped(v, SystemTime::now())
+                });
                 if matches!(status, 429 | 503) {
                     self.pacer
                         .record_rate_limit(&host, retry_after_raw.as_deref(), &self.pacing_policy)
@@ -1052,13 +985,13 @@ impl DownloadCoordinator {
                 }
                 let dl_err = if matches!(status, 429 | 503) {
                     DownloadError::RateLimited {
-                        message: format!("HTTP {status} for {raw_url}"),
+                        message: format!("HTTP {status}"),
                         retry_after,
                     }
                 } else {
                     DownloadError::HttpStatus {
                         status,
-                        message: format!("Unexpected HTTP {status} for {raw_url}"),
+                        message: format!("Unexpected HTTP {status}"),
                         retry_after,
                     }
                 };
@@ -1077,10 +1010,26 @@ impl DownloadCoordinator {
                 }
             }
 
-            match stream_response_to_file(response, part_path).await {
+            let written = if let Some(unit) = unit {
+                match unit.receive(response, offset).await {
+                    Ok(Some(receipt)) => return Ok((receipt.bytes, hex::encode(receipt.sha256))),
+                    Ok(None) => continue, // The checkpoint was discarded. Retry from byte zero.
+                    Err(err) => Err(err),
+                }
+            } else {
+                stream_response_to_file(response, part_path).await
+            };
+            match written {
                 Ok(written) => return Ok(written),
                 Err(err) => {
-                    let _ = tokio::fs::remove_file(part_path).await;
+                    if unit.is_none() {
+                        match tokio::fs::remove_file(part_path).await {
+                            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                                return Err(e.into())
+                            }
+                            _ => {}
+                        }
+                    }
                     match DownloadErrorClassifier::classify(&err, attempt) {
                         RetryDecision::RetryInPlace(delay) => {
                             tokio::time::sleep(delay).await;
@@ -1166,44 +1115,10 @@ impl DownloadCoordinator {
 }
 
 fn part_path_for(target: &Path) -> Result<PathBuf, DownloadError> {
-    let name = target
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| DownloadError::Storage(format!("Invalid target path: {}", target.display())))?;
+    let name = target.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
+        DownloadError::Storage(format!("Invalid target path: {}", target.display()))
+    })?;
     Ok(target.with_file_name(format!("{name}.part")))
-}
-
-fn unit_is_intact(
-    target: &Path,
-    unit: &FileUnitRequest,
-    manifest_entry: Option<&OfflineFileUnit>,
-) -> bool {
-    let Some(entry) = manifest_entry else {
-        return false;
-    };
-    if !entry.completed || !target.is_file() {
-        return false;
-    }
-    let Ok(meta) = std::fs::metadata(target) else {
-        return false;
-    };
-    let len = meta.len();
-    if len == 0 {
-        return false;
-    }
-    if let Some(expected) = unit.expected_bytes {
-        if len != expected {
-            return false;
-        }
-    }
-    if let Some(expected_hash) = entry.sha256.as_deref() {
-        match sha256_file(target) {
-            Ok((_, actual)) => actual.eq_ignore_ascii_case(expected_hash),
-            Err(_) => false,
-        }
-    } else {
-        true
-    }
 }
 
 async fn stream_response_to_file(

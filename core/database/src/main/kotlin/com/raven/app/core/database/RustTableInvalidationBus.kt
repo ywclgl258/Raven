@@ -45,14 +45,16 @@ internal class RustTableInvalidationBus(
     fun <T> observe(
         tables: Set<String>,
         dispatchers: AppDispatchers,
+        minimumWindowMs: Long = 0,
         query: suspend () -> T,
     ): Flow<T> {
         val signal: Flow<Unit> = if (tables.isEmpty()) {
             flowOf(Unit)
         } else {
             val combined = combine(tables.map(::counter)) { }
-            if (throttleMs > 0L && tables.any { it.lowercase() in throttledTables }) {
-                combined.throttleLeadingTrailing(throttleMs)
+            val window = maxOf(throttleMs, minimumWindowMs)
+            if (window > 0L && tables.any { it.lowercase() in throttledTables }) {
+                combined.throttleLeadingTrailing(window)
             } else {
                 combined
             }

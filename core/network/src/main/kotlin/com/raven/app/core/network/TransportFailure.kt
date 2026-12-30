@@ -26,7 +26,7 @@ internal fun classifyFailure(error: Throwable): TransportFailure {
             node = cause.cause
         }
     }
-    return nativeFailure(causes) ?: kotlinFailure(causes)
+    return checkNotNull(nativeFailure(causes)) { "Rust transport failure classification unavailable" }
 }
 
 internal fun nativeFailure(causes: List<Throwable>): TransportFailure? = RustParsers.request(601, {
@@ -49,16 +49,3 @@ internal fun nativeFailure(causes: List<Throwable>): TransportFailure? = RustPar
     }
     TransportFailure(source, flag(), ProbeFailure.valueOf(text()))
 }
-
-internal fun kotlinFailure(causes: List<Throwable>): TransportFailure = TransportFailure(
-    source = causes.take(9).firstOrNull { it is SiteException || it is SiteAuthCancelledException },
-    tls = causes.any { it is SSLException || it is CertificateException },
-    diagnostic = causes.take(8).firstNotNullOfOrNull {
-        when (it) {
-            is UnknownHostException -> ProbeFailure.DNS
-            is SSLException -> ProbeFailure.SSL
-            is SocketTimeoutException -> ProbeFailure.TIMEOUT
-            else -> null
-        }
-    } ?: ProbeFailure.OTHER,
-)

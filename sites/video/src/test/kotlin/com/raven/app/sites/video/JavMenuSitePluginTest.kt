@@ -247,7 +247,8 @@ class JavMenuSitePluginTest {
         assertTrue(plugin.descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION))
         assertTrue(plugin.descriptor.networkProfile.useBrowserChallengeHtml)
         assertTrue(plugin.descriptor.matchesMediaHost("javmenu.com"))
-        assertFalse(plugin.descriptor.matchesMediaHost("t36.cdn2020.com"))
+        assertTrue(plugin.descriptor.matchesMediaHost("t36.cdn2020.com"))
+        assertFalse(plugin.descriptor.matchesRequestHost("t36.cdn2020.com"))
         assertEquals("$ORIGIN/", plugin.descriptor.networkProfile.mediaReferer)
     }
 
@@ -268,6 +269,7 @@ class JavMenuSitePluginTest {
     @Test
     fun mainPlayerAcceptsTypedHtmlSourceWithoutAPathExtension() = runTest {
         val http = FakeHttpClientAdapter()
+        val plugin = JavMenuSitePlugin(http)
         val stream = "https://t36.cdn2020.com/sample/stream?token=fixture"
         http.onGet(DETAIL, body = """
             <video><source src="$PLAYLIST"></video>
@@ -276,12 +278,19 @@ class JavMenuSitePluginTest {
                 <source src="$stream" type="application/vnd.apple.mpegurl">
             </video></div>
         """)
-        val selected = JavMenuSitePlugin(http).videoSource.loadVideoDetail(DETAIL).streams.single()
+        val selected = plugin.videoSource.loadVideoDetail(DETAIL).streams.single()
         assertEquals(stream, selected.url)
         assertTrue(selected.isHls)
+        assertTrue(plugin.descriptor.matchesMediaHost("t36.cdn2020.com"))
+        assertFalse(plugin.descriptor.matchesRequestHost("t36.cdn2020.com"))
 
         http.onGet(DETAIL, body = detail(stream))
-        assertEquals(stream, JavMenuSitePlugin(http).videoSource.loadVideoDetail(DETAIL).streams.single().url)
+        assertEquals(stream, plugin.videoSource.loadVideoDetail(DETAIL).streams.single().url)
+
+        val rotated = "https://pic7.sex8sex866.com/20260603/sample/index.m3u8"
+        assertTrue(plugin.descriptor.matchesMediaHost("pic7.sex8sex866.com"))
+        http.onGet(DETAIL, body = detail(rotated))
+        assertEquals(rotated, plugin.videoSource.loadVideoDetail(DETAIL).streams.single().url)
     }
 
     @Test

@@ -7,4 +7,5 @@
     <string name="raven_private_media_title">正在播放媒体</string>
     <string name="raven_playback_seek_back">快退</string>
     <string name="raven_playback_seek_forward">快进</string>
+    <string name="raven_media_waiting">正在等待本地数据准备完成</string>
 </resources>

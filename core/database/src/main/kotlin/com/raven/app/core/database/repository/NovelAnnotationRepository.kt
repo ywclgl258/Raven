@@ -7,7 +7,7 @@ import com.raven.app.core.database.dao.NovelAnnotationDao
 import com.raven.app.core.database.insert
 import com.raven.app.core.database.mapper.annotationRows
 import com.raven.app.core.database.mapper.toDomain
-import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.rustRunner
 import com.raven.app.core.database.read
 import com.raven.app.core.database.write
 import com.raven.app.core.database.writeBatch
@@ -58,7 +58,7 @@ class NovelAnnotationRepository(
 
     suspend fun replaceAllRows(rows: List<NovelAnnotation>) {
         val entities = rows.annotationRows()
-        transactionRunner.nativeRoom?.writeBatch(Change.SaveAnnotation, entities.map { it.arguments() })
+        transactionRunner.rustRunner?.writeBatch(Change.SaveAnnotation, entities.map { it.arguments() })
             ?: checkNotNull(dao).upsertAll(entities)
     }
 

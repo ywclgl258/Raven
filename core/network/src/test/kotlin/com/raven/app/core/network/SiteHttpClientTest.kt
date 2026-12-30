@@ -2,7 +2,6 @@ package com.raven.app.core.network
 
 import com.raven.app.core.common.CustomAppDispatchers
 import com.raven.app.core.common.NativeHttpBridge
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
@@ -75,7 +74,7 @@ class SiteHttpClientTest {
                 val active = bit(1) && !bit(3) && bit(6)
                 val challenge = !bit(3) && bit(2)
                 val expected = request.kotlinPlan(active, challenge)
-                if (RustParsers.available) assertEquals(expected, request.nativePlan(active, challenge))
+                assertEquals(expected, request.nativePlan(active, challenge))
                 val client = pool.clientFor(request)
                 assertEquals(request.followRedirects, client.followRedirects)
                 val cookies = bit(1) && !bit(3) && kind != SiteRequestKind.IMAGE && kind != SiteRequestKind.PROBE

@@ -6,6 +6,7 @@ set -euo pipefail
 # Suite map:
 #   navigation    -> :app smoke class + :core:database instrumentation
 #   runtime       -> every :app instrumentation class (batched) + :core:media instrumentation
+#   isolation-v2, isolation-v3 -> full offline site update fixtures, every method required
 #   security      -> :core:security instrumentation
 #   media         -> :core:media instrumentation
 #   compatibility -> the :app classes that must stay green on old/new API levels
@@ -28,6 +29,7 @@ case "$suite" in
         module=media
         ;;
     compatibility) ;;
+    isolation-v2|isolation-v3) ;;
     *) echo "Unknown device suite: $suite" >&2; exit 2 ;;
 esac
 
@@ -39,7 +41,7 @@ APP_BATCH_SIZE="${APP_BATCH_SIZE:-11}"
 # detection; every bare adb call would then block or fail. Wait until the device is online.
 timeout 300 adb wait-for-device
 
-if [ "$suite" != "runtime" ]; then
+if [[ "$suite" != runtime && "$suite" != isolation-* ]]; then
     adb shell svc wifi disable
     adb shell svc data disable
 fi
@@ -56,7 +58,9 @@ if grep -E 'mCurrentFocus=.*Application Not Responding: com\.google\.android\.ap
 fi
 adb start-server >/dev/null 2>&1 || true
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
-adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+if [[ "$suite" == isolation-v* ]]; then test_apk=${2:-$test_apk}; fi
+adb install -r -t "$test_apk"
 # Debug verifies its own bundled DEX offline. Exercise the release pin independently.
 if [ "$suite" = compatibility ]; then
     base=$(python3 scripts/verify-device-sites.py --compatibility)
@@ -128,6 +132,14 @@ run_instrumentation() {
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         dump_hang_diagnostics "$report"
         return 1
+    fi
+    # A skipped isolation test can be reported as OK. Require each start and success
+    # in this exact invocation, without a class-level retry masking a missing asset.
+    if [[ "$report" == isolation-* ]]; then
+        local check_args=()
+        if [ "$report" = isolation-legacy ]; then check_args+=(--legacy); fi
+        [ "$rc" -eq 0 ] && python3 -B scripts/site-isolation.py check "$output" "${check_args[@]}"
+        return $?
     fi
     if instrumentation_passed "$output"; then
         return 0
@@ -219,7 +231,19 @@ dump_raven_diagnostics() {
 trap dump_raven_diagnostics EXIT
 started=$(timeout 10 adb shell date +%s.%3N 2>/dev/null | tr -d '\r' || true)
 app_test_package=com.raven.app.debug.test
-if [ "$suite" = "compatibility" ]; then
+if [[ "$suite" == isolation-v* ]]; then
+    selectors=$(python3 -B scripts/site-isolation.py selectors)
+    run_instrumentation "$suite" "$app_test_package" -e ravenIsolationSchema "${suite#isolation-v}" -e class "$selectors"
+elif [ "$suite" = "compatibility" ]; then
+    sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+    if ! [[ "$sdk" =~ ^[1-9][0-9]*$ ]] || ! [ "$sdk" -gt 0 ]; then
+        echo "Cannot determine device SDK for the compatibility suite" >&2
+        exit 1
+    fi
+    if [ "$sdk" -lt 29 ]; then
+        selectors=$(python3 -B scripts/site-isolation.py selectors --legacy)
+        run_instrumentation isolation-legacy "$app_test_package" -e class "$selectors"
+    fi
     run_instrumentation pinned-base "$app_test_package" -e ravenRequirePin true -e class com.raven.app.RustTransportAndroidTest#pinnedBasePreservesFrozenVideoRecords,com.raven.app.RustTransportAndroidTest#pinnedAccountReadsUseHostSession
     run_instrumentation apk-verification "$app_test_package" -e class com.raven.app.RavenApkVerificationAndroidTest
     run_instrumentation offline-gallery "$app_test_package" -e class com.raven.app.LanGalleryImportAndroidTest
@@ -234,8 +258,10 @@ else
     fi
 fi
 
-timeout 30 adb logcat -b events -d -s am_anr:I am_crash:I > "$report_dir/app-events.txt"
-if grep -E 'am_(anr|crash)[[:space:]]*:[[:space:]]*\[[0-9]+,[0-9]+,com\.raven\.app([.,:])' "$report_dir/app-events.txt"; then
+events="$report_dir/app-events.txt"
+if [[ "$suite" == isolation-v* ]]; then events="$report_dir/$suite-events.txt"; fi
+timeout 30 adb logcat -b events -d -s am_anr:I am_crash:I > "$events"
+if grep -E 'am_(anr|crash)[[:space:]]*:[[:space:]]*\[[0-9]+,[0-9]+,com\.raven\.app([.,:])' "$events"; then
     echo "Raven process crashed or stopped responding during the device suite" >&2
     exit 1
 fi

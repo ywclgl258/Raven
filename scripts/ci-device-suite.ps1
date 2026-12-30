@@ -7,6 +7,7 @@
     与 scripts/ci-device-suite.sh 保持同一套语义：
       navigation    -> :app 冒烟类 + :core:database 仪器化
       runtime       -> :app 全部仪器化类（分批，每批 <= AppBatchSize）+ :core:media 仪器化
+      isolation-v2 / isolation-v3 -> 独立站点全量离线更新，逐个方法核验结果
       security      -> :core:security 仪器化
       media         -> :core:media 仪器化
       compatibility -> 在旧/新 API 上验证 :app 与正式版站点基础包
@@ -21,7 +22,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('navigation', 'runtime', 'security', 'media', 'compatibility')]
+    [ValidateSet('navigation', 'runtime', 'security', 'media', 'compatibility', 'isolation-v2', 'isolation-v3')]
     [string] $Suite,
 
     [int] $AppBatchSize = 11,
@@ -61,6 +62,8 @@ $suiteConfig = @{
     security      = @{ Module = 'security'; AppMode = 'none' }
     media         = @{ Module = 'media';    AppMode = 'none' }
     compatibility = @{ Module = '';         AppMode = 'none' }
+    'isolation-v2' = @{ Module = '';        AppMode = 'isolation' }
+    'isolation-v3' = @{ Module = '';        AppMode = 'isolation' }
 }
 $config = $suiteConfig[$Suite]
 $module = $config.Module
@@ -201,6 +204,13 @@ function Invoke-Instrumentation {
         Write-HangDiagnostics $Report
         return $false
     }
+    if ($Report -like 'isolation-*') {
+        if ($rc -ne 0) { return $false }
+        $check = @('-B', 'scripts/site-isolation.py', 'check', $output)
+        if ($Report -eq 'isolation-legacy') { $check += '--legacy' }
+        & python @check | Out-Host
+        return ($LASTEXITCODE -eq 0)
+    }
     if (Test-InstrumentationPassed $output) {
         return $true
     }
@@ -235,7 +245,7 @@ function Invoke-Instrumentation {
     return $false
 }
 
-if ($Suite -ne 'runtime') {
+if ($Suite -ne 'runtime' -and $appMode -ne 'isolation') {
     Invoke-Adb shell svc wifi disable | Out-Null
     Invoke-Adb shell svc data disable | Out-Null
 }
@@ -274,12 +284,25 @@ if ($module) {
 $failed = $false
 switch ($Suite) {
     'compatibility' {
+        $sdk = (Invoke-Adb shell getprop ro.build.version.sdk | Out-String).Trim()
+        if ($sdk -notmatch '^[1-9][0-9]*$') { throw 'Cannot determine device SDK for the compatibility suite' }
+        if ([int]$sdk -lt 29) {
+            $selectors = & python -B scripts/site-isolation.py selectors --legacy
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot select legacy site test' }
+            if (-not (Invoke-Instrumentation 'isolation-legacy' $appTestPackage @('-e', 'class', $selectors))) { $failed = $true }
+        }
         if (-not (Invoke-Instrumentation 'pinned-base' $appTestPackage @('-e', 'ravenRequirePin', 'true', '-e', 'class', 'com.raven.app.RustTransportAndroidTest#pinnedBasePreservesFrozenVideoRecords,com.raven.app.RustTransportAndroidTest#pinnedAccountReadsUseHostSession'))) { $failed = $true }
         if (-not (Invoke-Instrumentation 'apk-verification' $appTestPackage @('-e', 'class', 'com.raven.app.RavenApkVerificationAndroidTest'))) { $failed = $true }
         if (-not (Invoke-Instrumentation 'offline-gallery' $appTestPackage @('-e', 'class', 'com.raven.app.LanGalleryImportAndroidTest'))) { $failed = $true }
     }
     default {
-        if ($appMode -eq 'smoke') {
+        if ($appMode -eq 'isolation') {
+            $selectors = & python -B scripts/site-isolation.py selectors
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot select site tests' }
+            $schema = $Suite.Substring('isolation-v'.Length)
+            if (-not (Invoke-Instrumentation $Suite $appTestPackage @('-e', 'ravenIsolationSchema', $schema, '-e', 'class', $selectors))) { $failed = $true }
+        }
+        elseif ($appMode -eq 'smoke') {
             if (-not (Invoke-Instrumentation "$Suite-smoke" $appTestPackage @('-e', 'class', 'com.raven.app.RavenSmokeAndroidTest'))) { $failed = $true }
         }
         elseif ($appMode -eq 'batched') {

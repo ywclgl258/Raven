@@ -7,8 +7,7 @@ import org.robolectric.internal.bytecode.ShadowProviders;
 
 /**
  * Keeps JNI-bearing Rust bridge classes on the parent/system ClassLoader across Robolectric
- * sandboxes so {@code System.loadLibrary("raven_parsers")} binds once per test JVM instead of
- * failing with "already loaded in another classloader".
+ * sandboxes so the host-only {@code raven_parsers} library binds once per test JVM.
  */
 public class RavenRustAndroidConfigurer extends AndroidConfigurer {
     public RavenRustAndroidConfigurer(ShadowProviders shadowProviders) {

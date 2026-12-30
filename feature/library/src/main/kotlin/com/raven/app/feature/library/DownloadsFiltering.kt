@@ -168,15 +168,16 @@ internal fun buildDownloadSections(
 
 internal fun sortDownloads(items: List<DownloadItem>, sort: DownloadSort): List<DownloadItem> {
     if (items.size < 2) return items.toList()
-    return nativeDownloadOrder(items, sort) ?: kotlinDownloadOrder(items, sort)
-}
-
-internal fun nativeDownloadOrder(items: List<DownloadItem>, sort: DownloadSort): List<DownloadItem>? {
-    if (!RustParsers.available) return null
+    // JVM and Rust natural-sort comparators diverge on surrogate pairs and non-ASCII Unicode digits
+    // (ART's isDigit accepts full-width ０-９ etc.), so those titles stay on the Kotlin comparator.
     if (sort != DownloadSort.QUEUE && items.any { row ->
             row.title.any { it.isSurrogate() || (it > '9' && it.isDigit()) }
         }
-    ) return null
+    ) return kotlinDownloadOrder(items, sort)
+    return checkNotNull(nativeDownloadOrder(items, sort)) { "Rust download sorting (op 706) unavailable" }
+}
+
+internal fun nativeDownloadOrder(items: List<DownloadItem>, sort: DownloadSort): List<DownloadItem>? {
     return RustParsers.request(706, {
         text(sort.name)
         int(items.size)

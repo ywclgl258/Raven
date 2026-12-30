@@ -5,12 +5,14 @@ import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.database.Change
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
-import com.raven.app.core.database.RavenDatabase
+import com.raven.app.core.database.PrivateLibraryVisibility
+import com.raven.app.core.database.DEFAULT_WATCH_LATER_NAME
 import com.raven.app.core.database.Select
 import com.raven.app.core.database.entity.ShelfEntity
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.model.SmartShelfEntry
+import com.raven.app.core.database.model.SmartShelfOverview
 import com.raven.app.core.database.read
 import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.database.write
@@ -74,7 +76,7 @@ class ShelfRepository(
     // ---- Built-in Watch Later guarantee ----
 
     suspend fun ensureWatchLaterShelf(
-        defaultName: String = RavenDatabase.DEFAULT_WATCH_LATER_NAME,
+        defaultName: String = DEFAULT_WATCH_LATER_NAME,
     ): Shelf {
         val now = clock()
         val entity = ShelfEntity(
@@ -201,6 +203,11 @@ class ShelfRepository(
     suspend fun saveSmartShelf(smartShelf: SmartShelf): SmartShelf = smartShelves.saveSmartShelf(smartShelf)
 
     suspend fun deleteSmartShelf(id: String) = smartShelves.deleteSmartShelf(id)
+
+    fun observeSmartShelfOverviews(
+        policy: PrivateLibraryVisibility? = null,
+        nowProvider: () -> Long = clock,
+    ): Flow<List<SmartShelfOverview>> = catalog.observeSmartShelfOverviews(policy, nowProvider)
 
     fun observeCatalog(): Flow<List<SmartShelfEntry>> = catalog.observeCatalog()
 

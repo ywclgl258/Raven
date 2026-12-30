@@ -48,6 +48,8 @@ pub enum ManifestError {
     MalformedJson(String),
     #[error("Unsupported manifest schema version: {0}")]
     UnsupportedSchema(u32),
+    #[error("Duplicate plugin ID '{0}'")]
+    DuplicateId(String),
     #[error("Incompatible WIT version: expected {expected}, got {actual}")]
     IncompatibleWit { expected: String, actual: String },
     #[error("Plugin '{id}' exceeds maximum allowed size ({size} > {limit} bytes)")]
@@ -83,6 +85,12 @@ pub fn verify_signed_manifest(
             expected: WIT_CONTRACT_VERSION.to_string(),
             actual: manifest.wit_version,
         });
+    }
+    let mut ids = std::collections::HashSet::with_capacity(manifest.plugins.len());
+    for entry in &manifest.plugins {
+        if !ids.insert(entry.id.as_str()) {
+            return Err(ManifestError::DuplicateId(entry.id.clone()));
+        }
     }
     Ok(manifest)
 }

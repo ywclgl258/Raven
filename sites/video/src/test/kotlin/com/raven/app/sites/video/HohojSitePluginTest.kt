@@ -6,6 +6,8 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpMethod
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -15,6 +17,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HohojSitePluginTest {
+    @Test
+    fun lazyCoversUseOnlyApprovedImagesForFreshAndCachedCards() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = HohojSitePlugin(http)
+        val cdn = "cdn-1.ggjav.com"
+        val covers = listOf(
+            """<img src="/icon.gif"><img data-src="//$cdn/first.webp" src="data:image/gif,x">""",
+            """<img data-original="/second.webp">""",
+            """<img data-src="https://other.invalid/x" src="//$cdn/third.jpg">""",
+            """<img data-src="https://$cdn.evil.invalid/x" src="https://user@$cdn/y">""",
+            """<img src="//$cdn/fifth.webp"><img data-src="https://other.invalid/icon.jpg">""",
+            """<img data-src="" src="data:image/gif,x"><img src="/sixth.jpg">""",
+            """<img data-original="https://other.invalid/icon.jpg"><img src="https://$cdn.evil.invalid/x">""",
+        )
+        val body = covers.mapIndexed { index, image ->
+            """<div class="video-item"><a href="/video?id=${index + 1}">$image
+                <span class="video-item-title">Clip $index</span></a></div>"""
+        }.joinToString("")
+        val expected = listOf(
+            "https://$cdn/first.webp", "$SITE/second.webp", "https://$cdn/third.jpg", "",
+            "https://$cdn/fifth.webp", "$SITE/sixth.jpg", "",
+        )
+        for (cached in listOf(false, true)) {
+            http.onGetDynamic("$SITE/") {
+                SiteHttpResponse(200, it.url, body = body.encodeToByteArray(), fromCache = cached)
+            }
+            val page = requireNotNull(plugin.feedSource.loadHome().primaryFeedPage)
+            assertEquals(cached, page.fromCache)
+            assertEquals(expected, page.items.map { it.coverUrl })
+        }
+        assertEquals(expected, HohojParser.parseCards(org.jsoup.Jsoup.parse(body)).map { it.coverUrl })
+        assertTrue(plugin.descriptor.matchesMediaHost(cdn))
+        assertFalse(plugin.descriptor.matchesMediaHost("$cdn.evil.invalid"))
+        val request = SiteHttpRequest(url = expected.first(), siteId = plugin.id)
+        assertTrue(plugin.authProvider.decorateRequestHeaders(request, cdn).keys.none {
+            it.equals("Cookie", true) || it.equals("Authorization", true)
+        })
+    }
+
     @Test
     fun wrappedMainPlayerKeepsIdentityAndRejectsOtherFrames() = runTest {
         val http = FakeHttpClientAdapter()

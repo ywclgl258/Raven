@@ -8,7 +8,7 @@ object WorkerInterpreter {
     @JvmStatic private external fun invoke(input: ByteArray, kind: Int, arg: Long, limit: Int, asc: Int): ByteArray?
 
     fun open(module: ByteArray): BiFunction<ByteArray, LongArray, ByteArray?> {
-        System.loadLibrary("raven_parsers")
+        System.loadLibrary(ravenJniLibraryName())
         check(install(module)) { "Invalid or duplicate site parser module" }
         return BiFunction { input, args ->
             require(args.size == 4)

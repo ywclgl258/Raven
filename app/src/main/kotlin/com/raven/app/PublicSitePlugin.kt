@@ -1,5 +1,6 @@
 package com.raven.app
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.AuthorRef
@@ -22,6 +23,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.CatalogSite
 import com.raven.app.core.sitespi.CommentInteractions
@@ -114,15 +116,22 @@ internal class PublicSitePlugin(
         object : FeedSource {
             override val supportedHomeKinds = source?.supportedHomeKinds.orEmpty()
 
-            // Legacy workers only accept language for home; never substitute their default stream.
             override suspend fun loadHome(language: ComicLanguage, mediaKind: MediaKind): HomeFeed =
-                source?.loadHome(language, mediaKind) ?: loadHome(language)
+                if (useHostEntry("TYPED_HOME", source != null)) {
+                    requireNotNull(source).loadHome(language, mediaKind)
+                } else {
+                    loadHome(language)
+                }
 
             override fun homeUpdates(language: ComicLanguage, mediaKind: MediaKind?) = flow {
-                if (source != null && (!canUseWorker() || mediaKind != null)) {
-                    emitAll(source.homeUpdates(language, mediaKind))
+                val useUpdates = useHostEntry("HOME_UPDATES", source != null) {
+                    flag(mediaKind != null)
+                    if (source != null) hostRestrictions()
+                }
+                if (useUpdates) {
+                    emitAll(requireNotNull(source).homeUpdates(language, mediaKind))
                 } else {
-                    emit(if (mediaKind == null) loadHome(language) else loadHome(language, mediaKind))
+                    emit(loadHome(language))
                 }
             }
 
@@ -143,9 +152,10 @@ internal class PublicSitePlugin(
                 }
 
             override suspend fun loadFeed(request: FeedRequest): FeedPage {
-                if (source != null && descriptor.sections.any { it.id == request.section && it.requiresAuth }) {
-                    return source.loadFeed(request)
+                val useHost = useHostEntry("FEED", source != null) {
+                    flag(descriptor.sections.any { it.id == request.section && it.requiresAuth })
                 }
+                if (useHost) return requireNotNull(source).loadFeed(request)
                 return source.attempt({ loadFeed(request) }) { page("feed", request) }
             }
         }
@@ -221,11 +231,44 @@ internal class PublicSitePlugin(
         return null
     }
 
-    private fun canUseWorker() = !needsHost() &&
-        !host.requiresHostAdapter &&
-        !descriptor.networkProfile.requiresAuthGate &&
-        !authProvider.requiresAuthGate &&
-        authProvider.mode != com.raven.app.core.sitespi.AuthMode.AgeConfirmation
+    private enum class Route { START, WORKER, HOST, ACCEPT, PROPAGATE, INDEX_ERROR, PARSE_ERROR, DISABLE_AND_HOST }
+
+    private fun route(event: String, hasAdapter: Boolean, facts: RustParsers.Packet.() -> Unit = {}): Route =
+        checkNotNull(RustParsers.request(874, {
+            text(event)
+            flag(hasAdapter)
+            facts()
+        }) { Route.valueOf(text()) }) { "Rust public site route unavailable" }
+
+    // A special host entry bypasses the public attempt, including its session lookup and fallback.
+    private fun useHostEntry(
+        event: String,
+        hasAdapter: Boolean,
+        facts: RustParsers.Packet.() -> Unit = {},
+    ): Boolean = when (val action = route(event, hasAdapter, facts)) {
+        Route.HOST -> true
+        Route.START -> false
+        else -> error("Unexpected public site entry action: $action")
+    }
+
+    private fun RustParsers.Packet.hostRestrictions() {
+        flag(needsHost())
+        flag(host.requiresHostAdapter)
+        flag(descriptor.networkProfile.requiresAuthGate)
+        flag(authProvider.requiresAuthGate)
+        flag(authProvider.mode == AuthMode.AgeConfirmation)
+    }
+
+    private fun canUseWorker(hasAdapter: Boolean = true): Boolean {
+        val action = route("START", hasAdapter) {
+            if (hasAdapter) hostRestrictions()
+        }
+        return when (action) {
+            Route.WORKER -> true
+            Route.HOST -> false
+            else -> error("Unexpected public site start action: $action")
+        }
+    }
 
     private fun workerInteractions(declaration: WorkDeclaration, fallback: WorkReplySource?): CommentInteractions? {
         val work = declaration.workActions.takeIf { declaration.pagedComments }.orEmpty()
@@ -286,9 +329,10 @@ internal class PublicSitePlugin(
         object : GallerySource by (source ?: catalogPages) {
             override suspend fun loadGalleryDetail(url: String): GalleryDetail {
                 val album = (host.linkResolver?.resolve(url) as? ResolvedLink.Gallery)?.id
-                if (source != null && album != null && GalleryUnlockCache.peek(id, album) != null) {
-                    return source.loadGalleryDetail(url)
+                val useHost = useHostEntry("GALLERY", source != null) {
+                    flag(album != null && GalleryUnlockCache.peek(id, album) != null)
                 }
+                if (useHost) return requireNotNull(source).loadGalleryDetail(url)
                 val result = source.attempt({ loadGalleryDetail(url) }) { catalogPages.loadGalleryDetail(url) }
                 // Do not retry a verified mismatch through another adapter or return an older partial result.
                 imageCounts?.check(album ?: result.item.id, result)
@@ -364,9 +408,10 @@ internal class PublicSitePlugin(
                 source.attempt({ loadNovelDetail(url) }) { detail<NovelDetail>("novel", url).also(::checkNovel) }
 
             override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent {
-                if (source?.requiresHostChapterDecoder == true) {
-                    return source.loadChapterContent(chapterUrl)
+                val useHost = useHostEntry("CHAPTER", source != null) {
+                    flag(source?.requiresHostChapterDecoder == true)
                 }
+                if (useHost) return requireNotNull(source).loadChapterContent(chapterUrl)
                 return source.attempt({ loadChapterContent(chapterUrl) }) {
                     detail<NovelChapterContent>("chapter", chapterUrl).also(::checkContent)
                 }
@@ -389,28 +434,44 @@ internal class PublicSitePlugin(
         truncationAware: Boolean = false,
         run: suspend () -> T,
     ): T {
-        if (this != null && !canUseWorker()) {
-            return fallback()
-        }
+        val hasAdapter = this != null
+        if (!canUseWorker(hasAdapter)) return requireNotNull(this).fallback()
+        val value: T
+        val hostRequired: Boolean
         try {
-            val value = run()
-            if (this == null || !needsHost()) return value
+            value = run()
+            hostRequired = hasAdapter && needsHost()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            if (failure is SiteException.Cancelled) throw failure
-            // Only the series-catalogue check needs "truncated" to survive: the follow sync keeps
-            // its baseline from it. Every other operation keeps the old retry-with-adapter path.
-            if (truncationAware && failure is SiteException.TruncatedCatalog) throw failure
-            if (failure is IndexFailure) throw failure.error
-            if (this == null) {
-                if (failure is SiteException) throw failure
-                throw SiteException.ParseError("站点插件解析失败", id, failure)
-            }
-            if (failure !is SiteException) onWorkerIncompatible()
-            RavenLog.w("SiteWorker", "Using built-in adapter for $id (${failure.javaClass.simpleName})")
+            handleReadFailure(failure, hasAdapter, truncationAware)
+            return requireNotNull(this).fallback()
         }
-        return requireNotNull(this).fallback()
+        // A bridge failure must never look like a bad reply or trigger a second read.
+        return when (val action = route("SUCCESS", hasAdapter) { if (hasAdapter) flag(hostRequired) }) {
+            Route.ACCEPT -> value
+            Route.HOST -> requireNotNull(this).fallback()
+            else -> error("Unexpected public site success action: $action")
+        }
+    }
+
+    private fun handleReadFailure(failure: Exception, hasAdapter: Boolean, truncationAware: Boolean) {
+        val action = when (failure) {
+            is SiteException.Cancelled -> route("CANCELLED", hasAdapter)
+            is SiteException.TruncatedCatalog -> route("TRUNCATED", hasAdapter) { flag(truncationAware) }
+            is IndexFailure -> route("INDEX_FAILURE", hasAdapter)
+            is SiteException -> route("SITE_ERROR", hasAdapter)
+            else -> route("INVALID_REPLY", hasAdapter)
+        }
+        when (action) {
+            Route.PROPAGATE -> throw failure
+            Route.INDEX_ERROR -> throw (failure as IndexFailure).error
+            Route.PARSE_ERROR -> throw SiteException.ParseError("站点插件解析失败", id, failure)
+            Route.DISABLE_AND_HOST -> onWorkerIncompatible()
+            Route.HOST -> Unit
+            else -> error("Unexpected public site failure action: $action")
+        }
+        RavenLog.w("SiteWorker", "Using built-in adapter for $id (${failure.javaClass.simpleName})")
     }
 
     private suspend inline fun <reified T> query(operation: String, request: FeedRequest): T {

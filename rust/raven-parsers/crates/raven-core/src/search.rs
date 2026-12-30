@@ -9,6 +9,13 @@ mod filters;
 pub(crate) use filters::fold;
 mod results;
 mod rewrite;
+#[cfg(not(target_arch = "wasm32"))]
+mod sort;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn sort_policy(data: &[u8]) -> Option<Vec<u8>> {
+    sort::run(data)
+}
 
 fn space(c: char) -> bool {
     (c.is_whitespace() && c != '\u{85}') || ('\u{1c}'..='\u{1f}').contains(&c)

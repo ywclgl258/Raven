@@ -2,6 +2,7 @@ package com.raven.app.feature.library
 
 import com.raven.app.core.common.EffectiveWorkTags
 import com.raven.app.core.common.NaturalSortComparator
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.WorkTagSnapshot
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
@@ -61,6 +62,11 @@ internal fun effectiveAuthorLabels(
     ).map { it.label.ifBlank { it.slug } }.distinct()
 }
 
+private class RawFavoriteTagIndex(
+    val options: List<FavoriteTagOption>,
+    val keptIndices: List<IntArray>,
+)
+
 internal fun buildFavoriteTagIndex(
     items: List<FavoriteItem>,
     cachedTags: Map<String, List<TagRef>>,
@@ -68,24 +74,40 @@ internal fun buildFavoriteTagIndex(
     siteAuthors: Map<String, List<TagRef>>,
     authorOverrides: Map<String, List<TagRef>>,
 ): FavoriteTagIndex {
-    val metadata = LinkedHashMap<String, TagRef>()
-    val counts = HashMap<String, Int>()
-    val tagsByKey = HashMap<String, List<TagRef>>(items.size)
-    for (item in items) {
-        val tags = effectiveTags(item, cachedTags, tagOverrides, authorOverrides, siteAuthors)
-            .filterNot(EffectiveWorkTags::isAuthorTag)
-            .distinctBy { "${it.namespace}:${it.slug.lowercase(Locale.ROOT)}" }
-        tagsByKey[item.compositeKey] = tags
-        tags.forEach { tag ->
-            val key = "${tag.namespace}:${tag.slug.lowercase(Locale.ROOT)}"
-            metadata.putIfAbsent(key, tag)
-            counts[key] = (counts[key] ?: 0) + 1
-        }
+    if (items.isEmpty()) return FavoriteTagIndex(emptyList(), emptyMap())
+    val rawTagsPerItem = items.map { item ->
+        effectiveTags(item, cachedTags, tagOverrides, authorOverrides, siteAuthors)
     }
-    val options = metadata.map { (key, tag) ->
-        FavoriteTagOption(key = key, label = tag.label.ifBlank { tag.slug }, count = counts[key] ?: 0)
-    }.sortedWith(compareByDescending<FavoriteTagOption> { it.count }.thenBy { it.label })
-    return FavoriteTagIndex(options = options, tagsByKey = tagsByKey)
+    val rawIndex = checkNotNull(
+        RustParsers.request(733, {
+            text("FAVORITE_TAG_INDEX")
+            int(rawTagsPerItem.size)
+            rawTagsPerItem.forEach { tags ->
+                int(tags.size)
+                tags.forEach { tag ->
+                    text(tag.namespace)
+                    text(tag.slug)
+                    text(tag.label)
+                    flag(EffectiveWorkTags.isAuthorTag(tag))
+                }
+            }
+        }) {
+            val optCount = count(Int.SIZE_BYTES * 3)
+            val options = List(optCount) {
+                FavoriteTagOption(key = text(), label = text(), count = int())
+            }
+            val itemCount = count(Int.SIZE_BYTES)
+            require(itemCount == rawTagsPerItem.size)
+            val kept = List(itemCount) { itemIdx -> indices(rawTagsPerItem[itemIdx].size) }
+            RawFavoriteTagIndex(options, kept)
+        },
+    ) { "Rust favorite tag index (op 733) unavailable" }
+    val tagsByKey = HashMap<String, List<TagRef>>(items.size)
+    items.forEachIndexed { idx, item ->
+        val rawTags = rawTagsPerItem[idx]
+        tagsByKey[item.compositeKey] = rawIndex.keptIndices[idx].map { rawTags[it] }
+    }
+    return FavoriteTagIndex(options = rawIndex.options, tagsByKey = tagsByKey)
 }
 
 /** Local search text including effective tags/authors (author override respected). */
@@ -137,45 +159,87 @@ internal fun buildFavoriteSections(
     return sections.map { it.copy(isCollapsed = it.key in collapsedKeys) }
 }
 
+private fun bucketFavorites(
+    items: List<FavoriteItem>,
+    itemKeys: List<List<String>>,
+    predefined: List<Pair<String, Int>>,
+    sortMode: Int,
+    includeEmpty: Boolean,
+    ungroupedKey: String,
+): List<Pair<String, List<FavoriteItem>>> = checkNotNull(
+    RustParsers.request(733, {
+        text("FAVORITE_BUCKET_GROUPS")
+        int(items.size)
+        itemKeys.forEach(::strings)
+        int(predefined.size)
+        predefined.forEach { (key, pos) ->
+            text(key)
+            int(pos)
+        }
+        int(sortMode)
+        flag(includeEmpty)
+        text(ungroupedKey)
+    }) {
+        val sectionCount = count(Int.SIZE_BYTES * 2)
+        List(sectionCount) {
+            val key = text()
+            val bucket = indices(items.size).map { items[it] }
+            key to bucket
+        }
+    },
+) { "Rust favorite bucket grouping (op 733) unavailable" }
+
 private fun folderSections(
     items: List<FavoriteItem>,
     folders: List<FavoriteFolderSummary>,
     foldersByKey: Map<String, Set<String>>,
 ): List<FavoriteSection> {
-    val byFolder = HashMap<String, MutableList<FavoriteItem>>()
-    val ungrouped = mutableListOf<FavoriteItem>()
-    items.forEach { item ->
-        val ids = foldersByKey[item.compositeKey].orEmpty()
-        if (ids.isEmpty()) ungrouped += item else ids.forEach { byFolder.getOrPut(it) { mutableListOf() } += item }
+    val byId = folders.associateBy { it.id }
+    val itemKeys = items.map { foldersByKey[it.compositeKey].orEmpty().toList() }
+    val predefined = folders.map { it.id to it.position }
+    return bucketFavorites(
+        items = items,
+        itemKeys = itemKeys,
+        predefined = predefined,
+        sortMode = 0,
+        includeEmpty = true,
+        ungroupedKey = "FOLDER:ungrouped",
+    ).map { (key, list) ->
+        if (key == "FOLDER:ungrouped") {
+            FavoriteSection("FOLDER:ungrouped", "未分组", "尚未归入文件夹", list)
+        } else {
+            val folder = byId[key]
+            FavoriteSection(
+                key = "FOLDER:$key",
+                title = folder?.name ?: key,
+                items = list,
+                folderId = folder?.id ?: key,
+            )
+        }
     }
-    val named = folders.sortedBy { it.position }.map { folder ->
-        FavoriteSection(
-            key = "FOLDER:${folder.id}",
-            title = folder.name,
-            items = byFolder[folder.id].orEmpty(),
-            folderId = folder.id,
-        )
-    }
-    return if (ungrouped.isEmpty()) named
-    else named + FavoriteSection("FOLDER:ungrouped", "未分组", "尚未归入文件夹", ungrouped)
 }
 
 private fun tagSections(items: List<FavoriteItem>, tagIndex: FavoriteTagIndex): List<FavoriteSection> {
-    val byTag = LinkedHashMap<String, MutableList<FavoriteItem>>()
-    val untagged = mutableListOf<FavoriteItem>()
-    items.forEach { item ->
-        val tags = tagIndex.tagsByKey[item.compositeKey].orEmpty()
-        if (tags.isEmpty()) untagged += item
-        else tags.forEach { tag ->
-            byTag.getOrPut("${tag.namespace}:${tag.slug.lowercase(Locale.ROOT)}") { mutableListOf() } += item
+    val itemKeys = items.map { item ->
+        tagIndex.tagsByKey[item.compositeKey].orEmpty()
+            .map { "${it.namespace}:${it.slug.lowercase(Locale.ROOT)}" }
+    }
+    val predefined = tagIndex.options.mapIndexed { i, opt -> opt.key to i }
+    val labels = tagIndex.options.associate { it.key to it.label }
+    return bucketFavorites(
+        items = items,
+        itemKeys = itemKeys,
+        predefined = predefined,
+        sortMode = 0,
+        includeEmpty = false,
+        ungroupedKey = "TAG:untagged",
+    ).map { (key, list) ->
+        if (key == "TAG:untagged") {
+            FavoriteSection("TAG:untagged", "未标记", "这些收藏还没有可用标签", list)
+        } else {
+            FavoriteSection("TAG:$key", labels[key] ?: key, "同一作品可出现在多个标签下", list)
         }
     }
-    val order = tagIndex.options.mapIndexed { i, opt -> opt.key to i }.toMap()
-    val named = byTag.entries.sortedBy { order[it.key] ?: Int.MAX_VALUE }.map { (key, list) ->
-        val label = tagIndex.options.firstOrNull { it.key == key }?.label ?: key
-        FavoriteSection("TAG:$key", label, "同一作品可出现在多个标签下", list)
-    }
-    return if (untagged.isEmpty()) named else named + FavoriteSection("TAG:untagged", "未标记", "这些收藏还没有可用标签", untagged)
 }
 
 private fun authorSections(
@@ -183,15 +247,19 @@ private fun authorSections(
     authorOverrides: Map<String, List<TagRef>>,
     siteAuthors: Map<String, List<TagRef>>,
 ): List<FavoriteSection> {
-    val byAuthor = LinkedHashMap<String, MutableList<FavoriteItem>>()
-    val unknown = mutableListOf<FavoriteItem>()
-    items.forEach { item ->
-        val labels = effectiveAuthorLabels(item, authorOverrides, siteAuthors)
-        if (labels.isEmpty()) unknown += item
-        else labels.forEach { byAuthor.getOrPut(it) { mutableListOf() } += item }
+    val itemKeys = items.map { effectiveAuthorLabels(it, authorOverrides, siteAuthors) }
+    return bucketFavorites(
+        items = items,
+        itemKeys = itemKeys,
+        predefined = emptyList(),
+        sortMode = 1,
+        includeEmpty = false,
+        ungroupedKey = "AUTHOR:unknown",
+    ).map { (key, list) ->
+        if (key == "AUTHOR:unknown") {
+            FavoriteSection("AUTHOR:unknown", "未指定作者", "可手动为该作品设置作者", list)
+        } else {
+            FavoriteSection("AUTHOR:$key", key, "作者", list)
+        }
     }
-    val named = byAuthor.entries.sortedBy { it.key.lowercase(Locale.ROOT) }.map { (author, list) ->
-        FavoriteSection("AUTHOR:$author", author, "作者", list)
-    }
-    return if (unknown.isEmpty()) named else named + FavoriteSection("AUTHOR:unknown", "未指定作者", "可手动为该作品设置作者", unknown)
 }

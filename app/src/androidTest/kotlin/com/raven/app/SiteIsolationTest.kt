@@ -2,6 +2,7 @@ package com.raven.app
 
 import android.os.Build
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
@@ -11,6 +12,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -18,9 +20,11 @@ import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.network.HostPacer
+import com.raven.app.core.network.RavenHttpClient
 import com.raven.app.core.security.InMemoryVaultStorage
 import com.raven.app.core.security.SessionVault
 import com.raven.app.core.security.VaultCipher
+import com.raven.app.core.sitespi.AccountReadPlugin
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpMethod
@@ -45,6 +49,7 @@ import java.io.File
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Signature
+import java.util.Collections
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,10 +60,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import com.raven.app.core.network.RavenHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.ByteString.Companion.toByteString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -67,16 +68,28 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.koin.core.context.GlobalContext
 
+internal val isolationSchema: String?
+    get() = InstrumentationRegistry.getArguments().getString("ravenIsolationSchema")
+
+/** Ordinary runtime tests have only the four update fixtures. A dedicated suite must never skip. */
+internal fun requireIsolationAssets(vararg names: String) {
+    val available = InstrumentationRegistry.getInstrumentation().context.assets.list("").orEmpty().toSet()
+    val missing = names.toSet() - available
+    val supported = Build.VERSION.SDK_INT >= 29 && missing.isEmpty()
+    if (isolationSchema == null) assumeTrue(supported)
+    else check(supported) { "Site isolation requires API 29+ and all fixtures. Missing: $missing" }
+}
+
 class SiteIsolationTest {
     @Test fun portableParserAndChannelIndexRunInTheIsolatedProcess() = runBlocking {
         val test = InstrumentationRegistry.getInstrumentation()
         val assets = test.context.assets
-        assumeTrue(Build.VERSION.SDK_INT >= 29 && "draft.json" in assets.list("").orEmpty())
+        requireIsolationAssets("draft.json", "worker.dex", "missav.dex")
         fun bytes(path: String) = assets.open(path).use { it.readBytes() }
         val rows = Json.parseToJsonElement(bytes("draft.json").decodeToString()).jsonObject.getValue("entries").jsonArray
         val row = rows.map { it.jsonObject }.firstOrNull { it.getValue("id").jsonPrimitive.content == SiteId.MISSAV.value }
-        assumeTrue(row?.get("minHostVersion")?.jsonPrimitive?.content == "61")
-        val bundle = SiteCodeBundle(requireNotNull(row).getValue("entry").jsonPrimitive.content,
+        assertEquals("61", requireNotNull(row).getValue("minHostVersion").jsonPrimitive.content)
+        val bundle = SiteCodeBundle(row.getValue("entry").jsonPrimitive.content,
             bytes("worker.dex"), bytes("missav.dex"))
         val transport = object : HttpClientAdapter {
             override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
@@ -104,14 +117,20 @@ class SiteIsolationTest {
     @Test fun allPackagesLoadAndPublicPageParsesOutsideHost() = runBlocking {
         val test = InstrumentationRegistry.getInstrumentation()
         val assets = test.context.assets
-        assumeTrue(Build.VERSION.SDK_INT >= 29 && "draft.json" in assets.list("").orEmpty())
+        requireIsolationAssets("draft.json", "index.json", "worker.dex")
         fun bytes(path: String) = assets.open(path).use { it.readBytes() }
         val bootstrap = GlobalContext.get().get<SiteBootstrap>()
         assertEquals(SiteStartup.READY, kotlinx.coroutines.withTimeout(60_000) { bootstrap.awaitNavigation() })
-        val registry = SiteRegistry(GlobalContext.get().get<SiteRegistry>().builtIns)
+        val replay = if (InstrumentationRegistry.getArguments().getString("ravenReplay").toBoolean()) {
+            SignedBundleReplay(test)
+        } else null
+        val installed = GlobalContext.get().get<SiteRegistry>().builtIns
+        val registry = replay?.offlineRegistry() ?: SiteRegistry(installed)
+        assertEquals(installed.map { it.descriptor }, registry.builtIns.map { it.descriptor })
         val sampleId = SiteId("samplefeed")
         val standalone = "samplefeed.dex" in assets.list("").orEmpty() &&
             bytes("draft.json").decodeToString().contains("\"samplefeed\"")
+        if (isolationSchema != null) assertTrue("Standalone samplefeed missing", standalone)
         assertEquals(null, registry.knownDescriptor(sampleId))
         val className = "com.raven.app.sites.portable.SampleSitePlugin"
         assertFalse(runCatching { test.targetContext.classLoader.loadClass(className) }.isSuccess)
@@ -167,6 +186,7 @@ class SiteIsolationTest {
             override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
                 assertFalse(request.allowCookies)
                 assertFalse(request.followRedirects)
+                replay?.workerResponse(request)?.let { return it }
                 if (request.url == "https://www.manwacx.cc/cate?page=1") {
                     return SiteHttpResponse(503, request.url)
                 }
@@ -180,15 +200,24 @@ class SiteIsolationTest {
         val runner = IsolatedSiteRunner(test.targetContext, transport)
         val file = File(test.targetContext.cacheDir, "${UUID.randomUUID()}.preferences_pb")
         val bundles = try {
-            installAndRestore(registry, file, runner, ::bytes)
+            installAndRestore(registry, file, runner, replay, ::bytes)
         } finally {
             file.delete()
         }
+        // AccountReadPlugin appends the APK-managed menu after public directories.
+        // Check the wire descriptor before that transformation and the exact installed order after it.
+        val rawAccounts = listOf(Asmr100SitePlugin(transport))
+        val managed = registry.builtIns.filterIsInstance<AccountReadPlugin>().associateBy { it.id }
+        assertEquals(managed.keys, rawAccounts.map { it.id }.toSet())
+        test.targetContext.installAccountReads(rawAccounts).forEach { installed ->
+            assertEquals(installed.id.value, managed.getValue(installed.id).descriptor, installed.descriptor)
+        }
+        val rawPlugins = (registry.builtIns + rawAccounts).associateBy { it.id }
         val loaded = bundles.map { (id, bundle) ->
             val host = registry.require(id)
             val response = runner.call(host.descriptor, bundle, "inspect", "")
             val inspected = Json.decodeFromString<SiteDescriptor>(response)
-            val expected = registry.builtIns.firstOrNull { it.id == id }?.descriptor ?: host.descriptor
+            val expected = rawPlugins[id]?.descriptor ?: host.descriptor
             assertEquals(id.value, expected, inspected)
             registry.builtIns.firstOrNull { it.id == id }?.let { original ->
                 val actual = runner.call(host.descriptor, bundle, "inspect", WorkDeclaration.INSPECT)
@@ -197,7 +226,23 @@ class SiteIsolationTest {
             }
             id
         }
-        assertEquals(if (standalone) SiteId.ALL_LIVE + sampleId else SiteId.ALL_LIVE, loaded)
+        assertEquals(SiteId.ALL_LIVE, loaded.filterNot { it == sampleId })
+        assertEquals(if (standalone) 1 else 0, loaded.count { it == sampleId })
+        SiteId.FROZEN.forEach { id ->
+            assertEquals(null, registry.get(id))
+            assertEquals("base", registry.catalog.value.sources[id]?.origin)
+            val record = registry.builtIns.single { it.id == id }
+            assertTrue(registry.record(id) === record)
+            assertFalse(registry.allDescriptors().any { it.id == id })
+            assertFalse(registry.withCapability(SiteCapability.SEARCH).any { it.id == id })
+            record.descriptor.allHosts.forEach { hostname ->
+                assertEquals(null, registry.findForHost(hostname))
+                assertEquals(null, registry.findForRequestHost(hostname))
+                assertEquals(null, registry.findForMediaHost(hostname))
+                assertEquals(null, registry.resolveLink("https://$hostname/"))
+            }
+        }
+        replay?.verify(registry, bundles)
         verifyLogin(bundles)
         if (standalone) {
             val v3 = Json.parseToJsonElement(bytes("index.json").decodeToString())
@@ -323,10 +368,32 @@ class SiteIsolationTest {
         }
     }
 
+    @Test
+    @SdkSuppress(maxSdkVersion = 28)
+    fun legacyHostReadsStatusWithoutDownloadingCode() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bootstrap = GlobalContext.get().get<SiteBootstrap>()
+        assertEquals(SiteStartup.READY, kotlinx.coroutines.withTimeout(60_000) { bootstrap.awaitNavigation() })
+        val registry = SiteRegistry(GlobalContext.get().get<SiteRegistry>().builtIns)
+        val file = File(context.cacheDir, "${UUID.randomUUID()}.preferences_pb")
+        try {
+            val loaded = installAndRestore(registry, file, null) { path ->
+                check(path == "index.json") { "A legacy host requested code: $path" }
+                context.assets.open("site-base-index.json").use { it.readBytes() }
+            }
+            assertTrue(loaded.isEmpty())
+            assertEquals(SiteId.ALL_LIVE.toSet(), registry.catalog.value.statuses.keys)
+            assertTrue(registry.catalog.value.sources.values.all { it.origin == "base" })
+        } finally {
+            file.delete()
+        }
+    }
+
     private suspend fun installAndRestore(
         registry: SiteRegistry,
         file: File,
-        runner: IsolatedSiteRunner,
+        runner: IsolatedSiteRunner?,
+        replay: SignedBundleReplay? = null,
         bytes: (String) -> ByteArray,
     ): Map<SiteId, SiteCodeBundle> {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -338,16 +405,26 @@ class SiteIsolationTest {
         val index = bytes("index.json")
         val digest = index.toByteString().sha256().hex()
         val manifest = Json.parseToJsonElement(index.decodeToString()).jsonObject
-        val v3 = manifest.getValue("schemaVersion").jsonPrimitive.content == "3"
+        val schema = manifest.getValue("schemaVersion").jsonPrimitive.content
+        val v3 = schema == "3"
+        isolationSchema?.let { assertEquals("Wrong fixture channel", it, schema) }
         val server = ControlledLoopback.socket(backlog = 8)
         val baseOrigin = "http://127.0.0.1:${server.localPort}"
         val legacy = "$baseOrigin/sites/index.json"
         val signed = "$baseOrigin/sites/v3/index.json"
-        val assets = manifest.getValue("entries").jsonArray.associate { item ->
-            val row = item.jsonObject
+        val rows = manifest.getValue("entries").jsonArray.map { it.jsonObject }
+        val frozen = rows.filter { SiteId(it.getValue("id").jsonPrimitive.content).isFrozen }
+        if (isolationSchema != null) {
+            assertEquals(SiteId.FROZEN.toSet(), frozen.map { SiteId(it.getValue("id").jsonPrimitive.content) }.toSet())
+            assertTrue(frozen.all { it.getValue("status").jsonPrimitive.content == "retired" })
+        }
+        val active = rows.filter { it !in frozen && it.getValue("status").jsonPrimitive.content == "active" }
+        val assets = active.associate { row ->
             row.getValue("sha256").jsonPrimitive.content to row.getValue("id").jsonPrimitive.content
         } + (manifest.getValue("workerSha256").jsonPrimitive.content to "worker")
-        val paths = mutableListOf<String>()
+        val expectedPaths = listOf("index.json", "$digest.sig") +
+            if (runner == null) emptyList() else listOf("$digest.code.sig") + assets.keys.map { "$it.dex" }
+        val paths = Collections.synchronizedList(mutableListOf<String>())
         val serverThread = Thread {
             while (!server.isClosed) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
@@ -386,25 +463,27 @@ class SiteIsolationTest {
                     endpoint = legacy,
                     endpoints = SiteCatalogEndpoints(signed = signed.takeIf { v3 }),
                     codeKey = { if (pinned) publicKeys.siteConfigPublicKey("site-code-signing-public.der") else code.public.encoded },
-                    loadCode = { plugin, bundle ->
+                    loadCode = if (runner == null) null else { plugin, bundle ->
                         if (pass == 1) loaded[plugin.id] = bundle
-                        PublicSitePlugin(plugin, { false }) { operation, payload ->
+                        val host = replay?.observeHost(plugin) ?: plugin
+                        PublicSitePlugin(host, { false }, signedOrigins = bundle.ownsOrigins) { operation, payload ->
+                            replay?.workerCalled(plugin.id, operation)
                             runner.call(plugin.descriptor, bundle, operation, payload)
                         }
                     },
-                    inspectChannels = { descriptor, bundle ->
+                    inspectChannels = if (runner == null) null else { descriptor, bundle ->
                         val reply = runner.call(descriptor, bundle, "inspect", "channels-v1")
                         if (reply.startsWith("channels-v1\n")) {
                             Json.decodeFromString<Map<String, List<SiteSectionSpec>>>(reply.substringAfter('\n'))
                         } else emptyMap()
                     },
-                    inspect = { descriptor, bundle ->
+                    inspect = if (runner == null) null else { descriptor, bundle ->
                         Json.decodeFromString<SiteDescriptor>(runner.call(descriptor, bundle, "inspect", ""))
                     },
                 )
                 try {
                     if (pass == 0) sync.refresh() else sync.restore()
-                    assertEquals(assets.size + 3, paths.size)
+                    assertEquals("Unexpected package request during pass $pass", expectedPaths.sorted(), paths.sorted())
                 } finally {
                     job.cancelAndJoin()
                 }

@@ -8,7 +8,7 @@ import com.raven.app.core.database.entity.NovelPreferencesEntity
 import com.raven.app.core.database.mapper.toNovelEntity
 import com.raven.app.core.database.mapper.toNovelTypography
 import com.raven.app.core.database.model.NovelTypographySettings
-import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.rustRunner
 import com.raven.app.core.database.read
 import com.raven.app.core.database.write
 import com.raven.app.core.database.writeBatch
@@ -96,7 +96,7 @@ class NovelPreferencesRepository(
         transactionRunner.read(Select.NovelSettings, native = { novels(it) }) { checkNotNull(dao).getAll() }
 
     suspend fun replaceAllRows(rows: List<NovelPreferencesEntity>) {
-        transactionRunner.nativeRoom?.writeBatch(Change.SaveNovel, rows.map { it.arguments() }) ?: checkNotNull(dao).upsertAll(rows)
+        transactionRunner.rustRunner?.writeBatch(Change.SaveNovel, rows.map { it.arguments() }) ?: checkNotNull(dao).upsertAll(rows)
     }
 
     private fun NovelPreferencesEntity.arguments(): Array<Any?> = arrayOf(

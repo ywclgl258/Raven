@@ -12,7 +12,7 @@ import com.raven.app.core.database.entity.TagSubscriptionEntity
 import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
-import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.rustRunner
 import com.raven.app.core.database.read
 import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.database.write
@@ -182,7 +182,7 @@ internal class SubscriptionTagStore(
             }
             ordered.mapIndexedNotNull { index, row -> if (row.sortOrder == index) null else row to index }
         }
-        transactionRunner.nativeRoom?.writeBatch(
+        transactionRunner.rustRunner?.writeBatch(
             Change.PositionSubscription,
             changes.map { (row, index) -> arrayOf<Any?>(row.siteId, row.slug, row.scope.name, index) },
         ) ?: changes.forEach { (row, index) ->

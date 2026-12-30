@@ -1,6 +1,5 @@
 package com.raven.app
 
-import android.os.Build
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.model.CommentAvatar
 import com.raven.app.core.model.CommentItem
@@ -36,11 +35,11 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okio.ByteString.Companion.toByteString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class WorkPluginIsolationTest {
@@ -49,7 +48,7 @@ class WorkPluginIsolationTest {
     private fun bytes(name: String) = assets.open(name).use { it.readBytes() }
 
     @Test fun independentWorkerDeclaresLayoutAndLoadsTwoPages() = runBlocking {
-        assumeTrue(Build.VERSION.SDK_INT >= 29 && "samplefeed.dex" in assets.list("").orEmpty())
+        requireIsolationAssets("draft.json", "worker.dex", "samplefeed.dex")
         val draft = Json.parseToJsonElement(bytes("draft.json").decodeToString()).jsonObject
         val row = draft.getValue("entries").jsonArray.map { it.jsonObject }
             .single { it.getValue("id").jsonPrimitive.content == "samplefeed" }
@@ -93,12 +92,18 @@ class WorkPluginIsolationTest {
     }
 
     @Test fun previousMangaDexUsesItsOriginalConstructor() = runBlocking {
-        assumeTrue(Build.VERSION.SDK_INT >= 29 && "previous-mangacopy.dex" in assets.list("").orEmpty())
+        requireIsolationAssets("previous-mangacopy.dex", "worker.dex")
+        val old = bytes("previous-mangacopy.dex")
+        if (isolationSchema != null) {
+            val stamp = Json.parseToJsonElement(bytes("previous.json").decodeToString()).jsonObject
+            assertEquals(stamp.getValue("sha256").jsonPrimitive.content, old.toByteString().sha256().hex())
+            assertFalse("Current site substituted for historical fixture", old.contentEquals(bytes("mangacopy.dex")))
+        }
         val fixture = object : HttpClientAdapter {
             override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse = error("Unexpected network")
         }
         val site = MangacopySitePlugin(fixture)
-        val bundle = SiteCodeBundle(site.javaClass.name, bytes("worker.dex"), bytes("previous-mangacopy.dex"))
+        val bundle = SiteCodeBundle(site.javaClass.name, bytes("worker.dex"), old)
         val runner = IsolatedSiteRunner(test.targetContext, fixture)
         val raw = runner.call(site.descriptor, bundle, "inspect", WorkDeclaration.INSPECT)
         val declaration = Json.decodeFromString<WorkDeclaration>(raw)
@@ -107,8 +112,7 @@ class WorkPluginIsolationTest {
     }
 
     @Test fun discussionWorkersReadOnlyTheirOwnPageAndExposeLocalLikes() = runBlocking {
-        val packages = listOf("ehentai", "jmcomic", "iwara", "4kup").map { "$it.dex" }
-        assumeTrue(Build.VERSION.SDK_INT >= 29 && assets.list("").orEmpty().toSet().containsAll(packages))
+        requireIsolationAssets("worker.dex", "ehentai.dex", "jmcomic.dex", "iwara.dex", "4kup.dex")
         val sessions = InMemorySiteSessionStore()
         val iwara = """{"results":[{"id":"42","body":"Hello"}]}"""
         val bodies = mapOf(
@@ -156,7 +160,7 @@ class WorkPluginIsolationTest {
     }
 
     @Test fun copyCommentsResolveParentIdsThroughTheWorkerWithoutFallback() = runBlocking {
-        assumeTrue(Build.VERSION.SDK_INT >= 29 && assets.list("").orEmpty().toSet().containsAll(listOf("mangacopy.dex", "copynovel.dex")))
+        requireIsolationAssets("worker.dex", "mangacopy.dex", "copynovel.dex")
         val posts = mutableListOf<String>()
         val sessions = InMemorySiteSessionStore()
         val fixture = object : HttpClientAdapter {

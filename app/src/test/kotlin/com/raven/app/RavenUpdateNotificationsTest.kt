@@ -3,7 +3,9 @@ package com.raven.app
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,6 +86,26 @@ class RavenUpdateNotificationsTest {
             "打开应用查看更新",
             publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
         )
+    }
+
+    @Test
+    fun disguisedLauncherHidesDetailsEvenWhenSettingsPermitThem() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val launcher = ComponentName(context.packageName, "com.raven.app.LauncherDefault")
+        context.packageManager.setComponentEnabledSetting(
+            launcher,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+
+        RavenUpdateNotifications.post(context, 7, redact = false)
+
+        val notification = shadowOf(manager).allNotifications.single()
+        assertEquals(
+            context.getString(R.string.update_notification_redacted),
+            notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+        assertEquals(0, notification.color)
     }
 
     @Test

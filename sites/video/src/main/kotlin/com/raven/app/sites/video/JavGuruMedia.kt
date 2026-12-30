@@ -30,7 +30,7 @@ internal enum class GuruMirror(
     val extract: suspend JavGuruMedia.(String, String) -> String?,
 ) {
     SB("x", "javclan.com", setOf("premilkyway.com"), extract = { _, html -> packedSource(html, sbLinks) }),
-    VO("t", "allisonargueworker.com", setOf("latencywriter-uplink.com"), "javlesbians.com", "/engine/",
+    VO("t", "brittanytotalunder.com", setOf("latencywriter-uplink.com"), "javlesbians.com", "/engine/",
         extract = { code, html -> voeSource(code, html) }),
     LU("e", "streamhihi.com", setOf("tnmr.org"), extract = { _, html -> packedSource(html, luSource) }),
     VI("c", "vidara.to", setOf("s1q2105.com", "97bf1.com"), prefix = "/hls/",

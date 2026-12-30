@@ -357,6 +357,13 @@ fn contains_room_master_table(path: &Path) -> bool {
 fn open(path: &str, takeover: bool) -> Vec<u8> {
     let mut out = Vec::new();
     let path = Path::new(path);
+    let _scan_access = match raven_library::upgrade_gate::default_access(path) {
+        Ok(access) => access,
+        Err(error) => {
+            fail(&mut out, &format!("Default database unavailable: {error}"));
+            return out;
+        }
+    };
     if !takeover && !path.as_os_str().is_empty() && contains_room_master_table(path) {
         fail(
             &mut out,
@@ -371,20 +378,25 @@ fn open(path: &str, takeover: bool) -> Vec<u8> {
     };
     match result {
         Ok(connection) => {
-            let mut state = live()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let handle = state.next;
-            state.next = state.next.wrapping_add(1);
-            state
-                .connections
-                .insert(handle, Arc::new(Mutex::new(connection)));
+            let handle = register(connection);
             put_int(&mut out, 1);
             put_int(&mut out, handle);
         }
         Err(error) => fail(&mut out, &error.to_string()),
     }
     out
+}
+
+pub(super) fn register(connection: Connection) -> i32 {
+    let mut state = live()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let handle = state.next;
+    state.next = state.next.wrapping_add(1);
+    state
+        .connections
+        .insert(handle, Arc::new(Mutex::new(connection)));
+    handle
 }
 
 pub(super) fn connection(handle: i32) -> Option<Arc<Mutex<Connection>>> {
@@ -922,6 +934,35 @@ mod tests {
 
     fn call(kind: i32, input: &[u8]) -> Vec<u8> {
         run(kind, input).expect("frame")
+    }
+
+    #[test]
+    fn v20_sources_and_maintenance_respect_the_writer_gate(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use raven_library::upgrade_gate::freeze;
+        let path = temp_path("writer_gate").with_file_name("raven.db");
+        let dir = path.parent().ok_or("missing directory")?;
+        let prefs = path.with_file_name("raven_preferences.db");
+        let library = Connection::open(&path)?;
+        let settings = Connection::open(&prefs)?;
+        assert!(freeze(dir).is_err());
+        drop(library);
+        assert!(freeze(dir).is_err());
+        drop(settings);
+        let exclusive = freeze(dir)?;
+        for kind in [550, 565] {
+            let result = call(kind, &text(path.to_str().ok_or("utf8")?));
+            assert_eq!(Reader(&result).int(), Some(0));
+        }
+        let result = call(550, &text(prefs.to_str().ok_or("utf8")?));
+        assert_eq!(Reader(&result).int(), Some(0));
+        drop(exclusive);
+        let handle = open_handle(prefs.to_str().ok_or("utf8")?);
+        assert!(freeze(dir).is_err());
+        assert_eq!(call(553, &int(handle)).len(), 8);
+        drop(freeze(dir)?);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
     }
 
     #[test]

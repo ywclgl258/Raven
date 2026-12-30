@@ -2,6 +2,7 @@ package com.raven.app.core.network
 
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.delay
@@ -11,7 +12,6 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.roundToLong
 import kotlin.random.Random
 
 /**
@@ -105,13 +105,13 @@ class HostPacer(
         jitterFraction: Double = DEFAULT_JITTER_FRACTION,
     ): Long {
         if (baseGapMs <= 0L) return 0L
-        val clampedJitter = jitterFraction.coerceIn(0.0, 0.5)
-        val factor = if (clampedJitter <= 0.0) {
-            1.0
-        } else {
-            Random.nextDouble(1.0 - clampedJitter, 1.0 + clampedJitter)
-        }
-        val effectiveGap = (baseGapMs * factor).roundToLong().coerceAtLeast(1L)
+        val sample = if (jitterFraction > 0) Random.nextDouble() else 0.0
+        val effectiveGap = checkNotNull(RustParsers.request(658, {
+            text("JITTER")
+            long(baseGapMs)
+            long(jitterFraction.toBits())
+            long(sample.toBits())
+        }) { long().also { require(it > 0) } }) { "Rust host jitter unavailable" }
         return pace(host, effectiveGap)
     }
 
@@ -160,13 +160,6 @@ class HostPacer(
                 long().also { require(it >= 0) } to long().also { require(it >= maxOf(now, next)) }
             }) { "Rust image reservation (op 611) unavailable" }
 
-        fun kotlinGap(): Long {
-            val base = if (requestHost || (mediaHost && paceImages)) {
-                interval.coerceAtLeast(MIN_BROWSER_IMAGE_GAP_MS)
-            } else DEFAULT_CDN_IMAGE_GAP_MS
-            val factor = (1.0 - DEFAULT_JITTER_FRACTION) + sample * (2.0 * DEFAULT_JITTER_FRACTION)
-            return (base * factor).roundToLong().coerceAtLeast(1L)
-        }
     }
 
     /**
@@ -179,7 +172,12 @@ class HostPacer(
         val slot = getOrCreateSlot(normalizedHost)
         slot.mutex.withLock {
             val now = clockMs()
-            val targetMs = now + cooldownMs
+            val targetMs = checkNotNull(RustParsers.request(658, {
+                text("PENALTY")
+                long(now)
+                long(slot.cooldownUntilMs)
+                long(cooldownMs)
+            }) { long().also { require(it >= slot.cooldownUntilMs) } }) { "Rust host cooldown unavailable" }
             if (targetMs > slot.cooldownUntilMs) {
                 // Invalidate pending reservations so they reserve staggered slots after cooldown.
                 slot.cooldownUntilMs = targetMs
@@ -204,24 +202,46 @@ class HostPacer(
         descriptor: SiteDescriptor?,
         pacingPolicy: SitePacingPolicy = SitePacingPolicy.Default,
         burstable: Boolean = false,
+    ): Long = scheduleRequest(host, encodedPath, kind, descriptor, pacingPolicy, burstable = burstable)
+
+    internal suspend fun paceForRequest(
+        host: String,
+        encodedPath: String,
+        request: SiteHttpRequest,
+        descriptor: SiteDescriptor?,
+        pacingPolicy: SitePacingPolicy,
+    ): Long = scheduleRequest(host, encodedPath, request.kind, descriptor, pacingPolicy, request = request)
+
+    private suspend fun scheduleRequest(
+        host: String,
+        encodedPath: String,
+        kind: SiteRequestKind,
+        descriptor: SiteDescriptor?,
+        pacingPolicy: SitePacingPolicy,
+        request: SiteHttpRequest? = null,
+        burstable: Boolean = false,
     ): Long {
-        if (kind == SiteRequestKind.PROBE || descriptor == null) return 0L
-        val isImage = kind == SiteRequestKind.IMAGE || BrowserHeaders.isImagePath(encodedPath)
-        val requestHost = descriptor.matchesRequestHost(host)
-        val imageHostRequested = !requestHost && isImage && pacingPolicy.paceImageHosts && descriptor.matchesMediaHost(host)
-        val (gapMs, burst) = checkNotNull(RustParsers.request(41, {
+        if (descriptor == null) return 0L
+        val operation = if (request == null) 41 else 658
+        val (gapMs, burst) = checkNotNull(RustParsers.request(operation, {
+            if (request != null) {
+                text("REQUEST")
+                text(request.method.name)
+                flag(request.authEpoch != null)
+                flag(request.headers.keys.any { CrossHostCredentialGuardInterceptor.isCredentialHeader(it) })
+            }
             text(kind.name)
-            flag(requestHost)
-            flag(imageHostRequested)
-            flag(isImage)
+            flag(descriptor.matchesRequestHost(host))
+            flag(descriptor.matchesMediaHost(host))
+            flag(BrowserHeaders.isImagePath(encodedPath))
             flag(pacingPolicy.paceImageHosts)
             flag(pacingPolicy.paceMediaRequests)
-            flag(burstable)
+            if (request == null) flag(burstable)
             long(descriptor.networkProfile.pageIntervalMs)
             long(descriptor.networkProfile.imageIntervalMs)
         }) {
             long().also { require(it >= 0L) } to int().also { require(it in 1..3) }
-        }) { "Rust request pacing (op 41) unavailable" }
+        }) { "Rust request pacing unavailable" }
         return pace(host, gapMs, burst)
     }
 
@@ -266,12 +286,5 @@ class HostPacer(
         const val BURST_RECOVERY_MS: Long = 60_000L
         /** The pacer clock starts near 0 at process start, so "no cooldown yet" needs its own sentinel. */
         private const val NEVER_PENALIZED: Long = Long.MIN_VALUE / 2
-
-        /** Sites that declare a 1 s+ page interval keep strict one-at-a-time pacing. */
-        internal fun pageBurstFor(gapMs: Long): Int = when {
-            gapMs >= 1_000L -> 1
-            gapMs > 500L -> 2
-            else -> 3
-        }
     }
 }

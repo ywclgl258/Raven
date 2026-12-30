@@ -44,54 +44,49 @@ try {
         }
     }
 
+    Invoke-Step "Stage live WASM plugins" {
+        & (Join-Path $PSScriptRoot "stage-wasm-plugins.ps1") -BuildMissing
+    }
+
+    $artifactPaths = @(
+        "shared/core-bridge/build/generated/wasm/sample_echo.wasm"
+        "shared/core-bridge/build/generated/wasm-plugins/v2-plugins/manifest.sha256"
+        "shared/core-bridge/build/generated/uniffi/kotlin/uniffi/raven_core/raven_core.kt"
+        "shared/core-bridge/build/native/desktop/win32-x86-64/raven_core.dll"
+        if ($Full) {
+            foreach ($abi in "arm64-v8a", "armeabi-v7a", "x86_64") {
+                "shared/core-bridge/build/native/androidCore/jniLibs/$abi/libraven_core.so"
+            }
+        }
+    )
+    foreach ($rel in $artifactPaths) {
+        $file = Get-Item -LiteralPath (Join-Path $repoRoot $rel)
+        if ($file.PSIsContainer -or $file.Length -eq 0) { throw "Invalid required v2 artifact: $rel" }
+    }
+    $bindings = "shared/core-bridge/build/generated/uniffi/kotlin/uniffi/raven_core/raven_core.kt"
+    if (Select-String -LiteralPath $bindings -SimpleMatch "Reference.reachabilityFence(" -Quiet) {
+        throw "UniFFI bindings require Android API 28. Regenerate with raven-ffi/uniffi.toml for minSdk 24."
+    }
+
     Invoke-Step "Rust Unit & WASM Tests" {
-        & cargo test --manifest-path rust/Cargo.toml
+        & cargo test --locked --manifest-path rust/Cargo.toml
         if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit code $LASTEXITCODE" }
     }
 
-    if (Get-Command python -ErrorAction SilentlyContinue) {
-        Invoke-Step "Windows Update Server Tests" {
-            & python -m unittest discover -s deploy/update-server/tests -p "test_publish_windows.py" -v
-            if ($LASTEXITCODE -ne 0) { throw "test_publish_windows.py failed with exit code $LASTEXITCODE" }
-        }
-    }
-
-    Invoke-Step "KMP/CMP Compile & Contract/Bridge Tests" {
-        & .\gradlew.bat "-Praven.v2=true" `
-            :shared:designsystem:desktopTest `
-            :shared:designsystem:compileKotlinDesktop `
-            :shared:designsystem:compileAndroidMain `
-            :shared:core-bridge:desktopTest `
-            :shared:core-bridge:compileKotlinDesktop `
+    Invoke-Step "Android Rust bridge and site manifest" {
+        & .\gradlew.bat `
+            :core:model:test --tests "com.raven.app.core.model.SiteManifestTest" `
             :shared:core-bridge:compileAndroidMain `
-            :shared:feature-browse:desktopTest `
-            :shared:feature-browse:compileKotlinDesktop `
-            :shared:feature-browse:compileAndroidMain `
-            :shared:feature-reader:desktopTest `
-            :shared:feature-reader:compileKotlinDesktop `
-            :shared:feature-reader:compileAndroidMain `
-            :shared:feature-library:desktopTest `
-            :shared:feature-library:compileKotlinDesktop `
-            :shared:feature-library:compileAndroidMain `
-            :shared:feature-player:desktopTest `
-            :shared:feature-player:compileKotlinDesktop `
-            :shared:feature-player:compileAndroidMain `
-            :shared:feature-settings:desktopTest `
-            :shared:feature-settings:compileKotlinDesktop `
-            :shared:feature-settings:compileAndroidMain `
-            :shared:ui-shell:compileKotlinDesktop `
-            :shared:ui-shell:compileAndroidMain `
-            :apps:windowsApp:compileKotlin `
-            :apps:windowsApp:test `
             --no-daemon
         if ($LASTEXITCODE -ne 0) { throw "Gradle v2 check failed with exit code $LASTEXITCODE" }
     }
 
     if ($Full) {
         Invoke-Step "Android v2 Bridge, App Compile & Baseline Profile" {
-            & .\gradlew.bat "-Praven.v2=true" `
+            & .\gradlew.bat `
                 :core:media:testDebugUnitTest --tests "com.raven.app.core.media.playback.LegacyMedia3OfflineBridgeTest" `
                 :app:compileDebugKotlin `
+                :app:compileDebugAndroidTestKotlin `
                 :app:testDebugUnitTest --tests "com.raven.app.v2.*" --tests "com.raven.app.AppDiGraphTest" `
                 :feature:widget:compileDebugKotlin `
                 :app:verifyBaselineProfile `
@@ -106,22 +101,12 @@ try {
     $results | Format-Table -AutoSize
 
     Write-Host "=== ARTIFACT SIZES ===" -ForegroundColor Cyan
-    $artifactPaths = @(
-        "shared/core-bridge/build/generated/wasm/sample_echo.wasm",
-        "shared/core-bridge/build/native/desktop/win32-x86-64/raven_core.dll",
-        "shared/core-bridge/build/native/android/jniLibs/arm64-v8a/libraven_core.so",
-        "shared/core-bridge/build/native/android/jniLibs/armeabi-v7a/libraven_core.so",
-        "shared/core-bridge/build/native/android/jniLibs/x86_64/libraven_core.so"
-    )
     $rows = foreach ($rel in $artifactPaths) {
-        $fullPath = Join-Path $repoRoot $rel
-        if (Test-Path $fullPath) {
-            $item = Get-Item $fullPath
-            [pscustomobject]@{
-                Artifact = $rel
-                SizeMB   = [Math]::Round($item.Length / 1MB, 2)
-                SizeKB   = [Math]::Round($item.Length / 1KB, 2)
-            }
+        $item = Get-Item -LiteralPath (Join-Path $repoRoot $rel)
+        [pscustomobject]@{
+            Artifact = $rel
+            SizeMB   = [Math]::Round($item.Length / 1MB, 2)
+            SizeKB   = [Math]::Round($item.Length / 1KB, 2)
         }
     }
     if ($rows) { $rows | Format-Table -AutoSize }

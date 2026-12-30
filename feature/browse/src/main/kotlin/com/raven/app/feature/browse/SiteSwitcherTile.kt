@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -53,6 +54,7 @@ internal fun SiteSwitcherTile(
     reorderEnabled: Boolean = false,
     isDropTarget: Boolean = false,
     accessibilityReorderActions: List<CustomAccessibilityAction> = emptyList(),
+    category: SiteSwitcherCategory? = null,
 ) {
     val isSelected = site.id == tiles.activeSiteId
     val isStartupDefault = site.id == tiles.startupDefaultSiteId
@@ -109,7 +111,7 @@ internal fun SiteSwitcherTile(
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         SiteTileTitle(site, isSelected, isUnhealthy, isPinned, tiles.editPinsMode, site.id in tiles.authenticated)
-        SiteTileSubtitle(site, isUnhealthy, isStartupDefault, onSurface3 = onElevatedSurface)
+        SiteTileSubtitle(site, isUnhealthy, isStartupDefault, onSurface3 = onElevatedSurface, category = category)
     }
 }
 
@@ -166,13 +168,19 @@ private fun SiteTileSubtitle(
     isUnhealthy: Boolean,
     isStartupDefault: Boolean,
     onSurface3: Boolean,
+    category: SiteSwitcherCategory?,
 ) {
     val colors = LocalRavenColors.current
     val accessNote = site.accessNote
-    val secondaryLine = when {
+    val detail = when {
         isUnhealthy -> "连接异常 · ${site.defaultHost}"
         !accessNote.isNullOrBlank() -> accessNote
         else -> site.defaultHost
+    }
+    val secondaryLine = when {
+        category == null -> detail
+        detail.isBlank() -> stringResource(category.title)
+        else -> "${stringResource(category.title)} · $detail"
     }
     if (secondaryLine.isNotBlank() || isStartupDefault) {
         Row(

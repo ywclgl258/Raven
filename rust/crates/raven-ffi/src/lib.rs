@@ -1,6 +1,22 @@
+// Keep Android's established JNI symbols and the shared UniFFI API in one linker unit.
+#[cfg(target_os = "android")]
+pub use raven_parsers as android_jni;
+
+mod audio;
+mod browse;
 mod callbacks;
+mod directory;
+mod discovery;
+mod documents;
 mod error;
+mod collections;
+mod library;
 mod models;
+mod playback;
+mod reader;
+mod sessions;
+mod rollback;
+mod navigation;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -13,25 +29,58 @@ use raven_crypto::{
     OsVaultCipher, PinRecord,
 };
 use raven_db::{DbTable, RavenDb, SettingValue};
-use raven_download::{migrate_private_to_shared, DeletionGenerationGuard, StorageLayout};
+use raven_download::{migrate_private_to_shared, StorageLayout};
 use raven_media_proxy::{LocalMediaProxyServer, StreamRegistration};
 use raven_media_utils::{inspect_cbz, unscramble_image, validate_image_bytes, OutputImageFormat};
 use raven_net::{HostPacer, RavenHttpPool};
-use raven_plugin_host::{FeedRequest, PluginError, RavenNetPluginTransport, WasmPluginHost};
+use raven_plugin_host::{PluginError, RavenNetPluginTransport, WasmPluginHost};
 use tokio::sync::broadcast;
 
+pub use audio::{FfiAudioJob, FfiAudioOffer, FfiFileQueue, FfiFileWakeup, FfiLocalAudioTrack};
+pub use browse::{FfiBrowseItemRef, FfiBrowsePage, FfiBrowseRequest, FfiBrowseSection};
 pub use callbacks::{FfiDbInvalidationEvent, FfiDbInvalidationListener, FfiOsVaultPort};
 use callbacks::FfiVaultCipherAdapter;
+pub use directory::{FfiDirectoryEntry, FfiDirectoryPage, FfiDirectoryScope, FfiDirectoryTarget};
+pub use discovery::*;
+pub use documents::{FfiDocumentChild, FfiDocumentInfo, FfiDocumentPort};
 pub use error::CoreFfiError;
+pub use navigation::{FfiBrowseNavigation, FfiBrowseSite, FfiBrowserLogin, FfiSiteAuth};
+pub use collections::*;
+pub use library::{FfiLibraryDownload, FfiLocalBook, FfiOpenedWork, FfiSharePreview, FfiWorkRoute};
+pub use playback::{FfiPlaybackRequest, FfiPlaybackSubtitle};
+pub use sessions::{FfiAccountPort, FfiPageAccount};
+pub use rollback::{FfiRollbackChange, FfiRollbackComparison, FfiRollbackInspection};
+pub use reader::novel::FfiNovelOffer;
+pub use reader::{FfiReaderChapter, FfiReaderContent, FfiReadingTarget};
 pub use models::{
     FfiCbzInspectResult, FfiCoreHealth, FfiFavoriteRecord, FfiFeedPage, FfiGalleryDetail,
     FfiGalleryPageInfo, FfiGalleryPageRef, FfiHomeFeed, FfiHomeSection,
     FfiImageValidationResult, FfiLibrarySearchHit, FfiMediaCard, FfiMigrationSummary,
     FfiPluginSummary, FfiProxyStatus, FfiProxyStreamRegistration, FfiSubtitleTrack,
-    FfiVideoDetail, FfiVideoStream,
+    FfiPrivacySettings, FfiVideoDetail, FfiVideoStream,
 };
 
 uniffi::setup_scaffolding!();
+
+/// The returned handle holds the default engine's writer gate. Dropping
+/// it releases the lease without touching either database.
+#[derive(uniffi::Object)]
+pub struct FfiV20Cutover {
+    _lease: raven_db::V20Cutover,
+}
+
+#[uniffi::export]
+pub fn begin_v20_cutover(source_path:String, destination_path:String) -> Result<Arc<FfiV20Cutover>, CoreFfiError> {
+    let lease = RavenDb::begin_v20_cutover(source_path.as_ref(), destination_path.as_ref())?;
+    Ok(Arc::new(FfiV20Cutover { _lease: lease }))
+}
+
+/// Prepare an independent database before creating an engine. Never replaces an existing target.
+#[uniffi::export]
+pub fn prepare_v20_copy(source_path: String, destination_path: String) -> Result<(), CoreFfiError> {
+    RavenDb::prepare_v20_copy(source_path.as_ref(), destination_path.as_ref())?;
+    Ok(())
+}
 
 fn now_epoch_ms() -> i64 {
     SystemTime::now()
@@ -55,6 +104,7 @@ fn db_table_name(table: DbTable) -> &'static str {
         DbTable::ImageFavorites => "image_favorites",
         DbTable::TagSubscriptions => "tag_subscriptions",
         DbTable::SavedSearches => "saved_searches",
+        DbTable::SubscriptionTotals => "raven_v2_subscription_totals",
         DbTable::UpdateInbox => "update_inbox",
         DbTable::InboxDismissed => "inbox_dismissed",
         DbTable::BlockedTerms => "blocked_terms",
@@ -116,9 +166,12 @@ pub struct RavenCoreEngine {
     db: Arc<RavenDb>,
     plugin_host: Arc<WasmPluginHost>,
     http_pool: Arc<RavenHttpPool>,
-    _host_pacer: Arc<HostPacer>,
-    _deletion_guard: Arc<DeletionGenerationGuard>,
-    vault: RwLock<Option<Arc<dyn OsVaultCipher>>>,
+    host_pacer: Arc<HostPacer>,
+    downloads: std::sync::OnceLock<raven_download::DownloadCoordinator>,
+    documents: std::sync::OnceLock<Arc<dyn FfiDocumentPort>>,
+    local_changes: Mutex<()>,
+    vault: sessions::Vault,
+    accounts: Arc<sessions::PageAccounts>,
     proxy: tokio::sync::Mutex<Option<Arc<LocalMediaProxyServer>>>,
     listeners: Arc<Mutex<HashMap<u64, Arc<dyn FfiDbInvalidationListener>>>>,
     next_listener_id: AtomicU64,
@@ -148,12 +201,14 @@ impl RavenCoreEngine {
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .map(|p| p.join("wasm-cache"));
+        let vault = Arc::new(RwLock::new(vault));
+        let accounts = Arc::new(sessions::PageAccounts::new(db.clone(), vault.clone()));
         let transport = Arc::new(
             RavenNetPluginTransport::new(Arc::clone(&http_pool), Arc::clone(&host_pacer))
-                .map_err(|detail| CoreFfiError::Internal { detail })?,
+                .map_err(|detail| CoreFfiError::Internal { detail })?
+                .with_page_sessions(accounts.clone()),
         );
         let plugin_host = Arc::new(WasmPluginHost::with_options(cache_dir, Some(transport), None)?);
-        let deletion_guard = Arc::new(DeletionGenerationGuard::new());
         let listeners: Arc<Mutex<HashMap<u64, Arc<dyn FfiDbInvalidationListener>>>> =
             Arc::new(Mutex::new(HashMap::new()));
         let stop_flag = Arc::new(AtomicBool::new(false));
@@ -167,30 +222,30 @@ impl RavenCoreEngine {
                 if thread_stop.load(Ordering::SeqCst) {
                     break;
                 }
-                match rx.blocking_recv() {
-                    Ok(ev) => {
-                        if thread_stop.load(Ordering::SeqCst) {
-                            break;
-                        }
-                        let ffi_ev = FfiDbInvalidationEvent {
-                            tables: ev
-                                .tables
-                                .into_iter()
-                                .map(|t| db_table_name(t).to_owned())
-                                .collect(),
-                            timestamp_ms: ev.timestamp_ms,
-                        };
-                        let snapshot: Vec<Arc<dyn FfiDbInvalidationListener>> =
-                            match thread_listeners.lock() {
-                                Ok(map) => map.values().cloned().collect(),
-                                Err(_) => break,
-                            };
-                        for listener in snapshot {
-                            listener.on_invalidated(ffi_ev.clone());
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                let event = match rx.blocking_recv() {
+                    Ok(ev) => FfiDbInvalidationEvent {
+                        tables: ev
+                            .tables
+                            .into_iter()
+                            .map(|t| db_table_name(t).to_owned())
+                            .collect(),
+                        timestamp_ms: ev.timestamp_ms,
+                    },
+                    Err(broadcast::error::RecvError::Lagged(_)) => FfiDbInvalidationEvent {
+                        tables: Vec::new(),
+                        timestamp_ms: now_epoch_ms(),
+                    },
                     Err(broadcast::error::RecvError::Closed) => break,
+                };
+                if thread_stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                let snapshot: Vec<_> = match thread_listeners.lock() {
+                    Ok(map) => map.values().cloned().collect(),
+                    Err(_) => break,
+                };
+                for listener in snapshot {
+                    listener.on_invalidated(event.clone());
                 }
             })
             .map_err(|err| CoreFfiError::Internal {
@@ -201,9 +256,12 @@ impl RavenCoreEngine {
             db,
             plugin_host,
             http_pool,
-            _host_pacer: host_pacer,
-            _deletion_guard: deletion_guard,
-            vault: RwLock::new(vault),
+            host_pacer,
+            downloads: std::sync::OnceLock::new(),
+            documents: std::sync::OnceLock::new(),
+            local_changes: Mutex::new(()),
+            vault,
+            accounts,
             proxy: tokio::sync::Mutex::new(None),
             listeners,
             next_listener_id: AtomicU64::new(1),
@@ -400,6 +458,31 @@ impl RavenCoreEngine {
         Ok(())
     }
 
+    pub fn privacy_settings(&self) -> Result<FfiPrivacySettings, CoreFfiError> {
+        let settings = self.db.privacy_settings()?;
+        Ok(FfiPrivacySettings {
+            global_incognito: settings.global_incognito,
+            site_incognito_ids: settings.site_incognito_ids.into_iter().collect(),
+            hidden_site_ids: settings.hidden_site_ids.into_iter().collect(),
+            hidden_shelf_ids: settings.hidden_shelf_ids.into_iter().collect(),
+        })
+    }
+
+    pub fn set_site_hidden(&self, site_id: String, hidden: bool) -> Result<(), CoreFfiError> {
+        self.db.set_site_hidden(&site_id, hidden)?;
+        Ok(())
+    }
+
+    pub fn set_shelf_hidden(&self, shelf_id: String, hidden: bool) -> Result<(), CoreFfiError> {
+        self.db.set_shelf_hidden(&shelf_id, hidden)?;
+        Ok(())
+    }
+
+    pub fn list_favorites(&self) -> Result<Vec<FfiFavoriteRecord>, CoreFfiError> {
+        let favorites = self.db.list_favorites(None, None)?;
+        Ok(favorites.into_iter().map(FfiFavoriteRecord::from).collect())
+    }
+
     pub fn upsert_favorite(&self, record: FfiFavoriteRecord) -> Result<(), CoreFfiError> {
         self.db.upsert_favorite(&record.into())?;
         Ok(())
@@ -411,6 +494,9 @@ impl RavenCoreEngine {
         kind: String,
         target_id: String,
     ) -> Result<(), CoreFfiError> {
+        if site_id == "local" && kind == "COMIC" {
+            return self.remove_local_book(&target_id);
+        }
         self.db.delete_favorite(&site_id, &kind, &target_id)?;
         Ok(())
     }
@@ -488,18 +574,36 @@ impl RavenCoreEngine {
     }
 }
 
+impl RavenCoreEngine {
+    async fn video_detail(&self, site_id: String, url: String) -> Result<raven_plugin_host::VideoDetail, CoreFfiError> {
+        self.require_browse_site(&site_id)?;
+        let id = site_id.clone();
+        let host = Arc::clone(&self.plugin_host);
+        let detail = tokio::task::spawn_blocking(move || {
+            host.call_load_video_detail(&id, &url)
+        })
+        .await
+        .map_err(|e| CoreFfiError::Internal {
+            detail: format!("Plugin load_video_detail task failed: {e}"),
+        })??
+        .map_err(map_plugin_error)?;
+        self.require_browse_site(&site_id)?;
+        Ok(detail)
+    }
+}
+
 #[uniffi::export(async_runtime = "tokio")]
 impl RavenCoreEngine {
     pub async fn load_wasm_plugin(
         &self,
         wasm_bytes: Vec<u8>,
+        expected_id: String,
+        expected_kind: String,
     ) -> Result<FfiPluginSummary, CoreFfiError> {
-        let host = Arc::clone(&self.plugin_host);
-        let summary = tokio::task::spawn_blocking(move || host.load_component(&wasm_bytes))
-            .await
-            .map_err(|e| CoreFfiError::Internal {
-                detail: format!("Plugin load task failed: {e}"),
-            })??;
+        let (summary, _) = self
+            .plugin_host
+            .load_component_for_async(wasm_bytes, expected_id, expected_kind)
+            .await?;
         Ok(FfiPluginSummary::from(summary))
     }
 
@@ -518,16 +622,7 @@ impl RavenCoreEngine {
         site_id: String,
         language: String,
     ) -> Result<FfiHomeFeed, CoreFfiError> {
-        let host = Arc::clone(&self.plugin_host);
-        let feed = tokio::task::spawn_blocking(move || {
-            host.call_load_home(&site_id, &language, None)
-        })
-        .await
-        .map_err(|e| CoreFfiError::Internal {
-            detail: format!("Plugin load_home task failed: {e}"),
-        })??
-        .map_err(map_plugin_error)?;
-        Ok(FfiHomeFeed::from(feed))
+        Ok(self.load_home(&site_id, &language).await?.into())
     }
 
     pub async fn plugin_search(
@@ -538,30 +633,19 @@ impl RavenCoreEngine {
         page: u32,
         language: String,
     ) -> Result<FfiFeedPage, CoreFfiError> {
-        let host = Arc::clone(&self.plugin_host);
-        let trimmed = query.trim().to_owned();
-        let req = FeedRequest {
-            section_id: String::new(),
-            query: if trimmed.is_empty() { None } else { Some(trimmed) },
+        self.require_browse_site(&site_id)?;
+        let request = FfiBrowseRequest {
+            site_id,
+            query,
             sort,
             page: page.max(1),
             language,
-            media_kind: None,
-            filters: Vec::new(),
+            ..Default::default()
         };
-        let page_result = tokio::task::spawn_blocking(move || {
-            if req.query.is_some() {
-                host.call_search(&site_id, &req)
-            } else {
-                host.call_load_feed(&site_id, &req)
-            }
-        })
-        .await
-        .map_err(|e| CoreFfiError::Internal {
-            detail: format!("Plugin search task failed: {e}"),
-        })??
-        .map_err(map_plugin_error)?;
-        Ok(FfiFeedPage::from(page_result))
+        Ok(self
+            .load_feed(&request.site_id, request.feed_request()?)
+            .await?
+            .into())
     }
 
     pub async fn plugin_load_video_detail(
@@ -569,16 +653,9 @@ impl RavenCoreEngine {
         site_id: String,
         url: String,
     ) -> Result<FfiVideoDetail, CoreFfiError> {
-        let host = Arc::clone(&self.plugin_host);
-        let detail = tokio::task::spawn_blocking(move || {
-            host.call_load_video_detail(&site_id, &url)
-        })
-        .await
-        .map_err(|e| CoreFfiError::Internal {
-            detail: format!("Plugin load_video_detail task failed: {e}"),
-        })??
-        .map_err(map_plugin_error)?;
-        Ok(FfiVideoDetail::from(detail))
+        let detail = self.video_detail(site_id.clone(), url).await?;
+        let audio_offer = self.audio_offer(&site_id, &detail);
+        Ok(FfiVideoDetail { audio_offer, ..detail.into() })
     }
 
     pub async fn plugin_load_gallery_detail(
@@ -586,15 +663,18 @@ impl RavenCoreEngine {
         site_id: String,
         url: String,
     ) -> Result<FfiGalleryDetail, CoreFfiError> {
+        self.require_browse_site(&site_id)?;
+        let id = site_id.clone();
         let host = Arc::clone(&self.plugin_host);
         let detail = tokio::task::spawn_blocking(move || {
-            host.call_load_gallery_detail(&site_id, &url)
+            host.call_load_gallery_detail(&id, &url)
         })
         .await
         .map_err(|e| CoreFfiError::Internal {
             detail: format!("Plugin load_gallery_detail task failed: {e}"),
         })??
         .map_err(map_plugin_error)?;
+        self.require_browse_site(&site_id)?;
         Ok(FfiGalleryDetail::from(detail))
     }
 
@@ -604,15 +684,18 @@ impl RavenCoreEngine {
         page_url: String,
         prefer_original: bool,
     ) -> Result<FfiGalleryPageInfo, CoreFfiError> {
+        self.require_browse_site(&site_id)?;
+        let id = site_id.clone();
         let host = Arc::clone(&self.plugin_host);
         let info = tokio::task::spawn_blocking(move || {
-            host.call_load_gallery_page(&site_id, &page_url, prefer_original, false)
+            host.call_load_gallery_page(&id, &page_url, prefer_original, false)
         })
         .await
         .map_err(|e| CoreFfiError::Internal {
             detail: format!("Plugin load_gallery_page task failed: {e}"),
         })??
         .map_err(map_plugin_error)?;
+        self.require_browse_site(&site_id)?;
         Ok(FfiGalleryPageInfo::from(info))
     }
 
@@ -624,7 +707,9 @@ impl RavenCoreEngine {
                 port: existing.port(),
             });
         }
-        let server = Arc::new(LocalMediaProxyServer::start().await?);
+        let server = Arc::new(
+            LocalMediaProxyServer::start_with_pool(self.http_pool.as_ref().clone()).await?,
+        );
         let port = server.port();
         *guard = Some(server);
         Ok(FfiProxyStatus {
@@ -659,6 +744,17 @@ impl RavenCoreEngine {
         stream_reg.stream_cache_enabled = reg.stream_cache_enabled;
         stream_reg.seek_cache_enabled = reg.seek_cache_enabled;
         stream_reg.allow_upstream = reg.allow_upstream;
+        if let Some(site) = reg.site_id {
+            self.require_browse_site(&site)?;
+            if self.db.is_incognito(&site)? {
+                stream_reg.incognito = true;
+                stream_reg.stream_cache_enabled = false;
+                stream_reg.seek_cache_enabled = false;
+            }
+            if self.plugin_host.descriptor(&site)?.capabilities.media_unwrap {
+                stream_reg.unwrapper = Some(Arc::new(raven_media_proxy::PngHeaderUnwrapper::new()));
+            }
+        }
         Ok(server.register_stream(stream_reg))
     }
 
@@ -668,5 +764,84 @@ impl RavenCoreEngine {
             server.unregister_stream(&stream_id);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod proxy_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::future::Future;
+    use std::sync::mpsc;
+    use std::task::{Context, Waker};
+
+    #[test]
+    fn lagging_listener_is_told_to_refresh_before_remaining_events() {
+        struct SlowListener {
+            entered: mpsc::Sender<()>,
+            deliver: mpsc::SyncSender<Vec<String>>,
+        }
+        impl FfiDbInvalidationListener for SlowListener {
+            fn on_invalidated(&self, event: FfiDbInvalidationEvent) {
+                if self.entered.send(()).is_ok() {
+                    let _ = self.deliver.send(event.tables);
+                }
+            }
+        }
+        let engine = RavenCoreEngine::open(":memory:".into()).unwrap();
+        let (entered, ready) = mpsc::channel();
+        let (deliver, events) = mpsc::sync_channel(0);
+        let id = engine
+            .subscribe_db_invalidation(Box::new(SlowListener { entered, deliver }))
+            .unwrap();
+        let timeout = std::time::Duration::from_secs(5);
+        engine.db.kv_put("first", "1").unwrap();
+        ready.recv_timeout(timeout).unwrap();
+        // The dispatcher is in the first callback. Evict the only privacy notification.
+        engine.db.set_site_hidden("hitomi", true).unwrap();
+        for _ in 0..80 {
+            engine.db.emit_invalidation(vec![DbTable::Kv]);
+        }
+        assert_eq!(events.recv_timeout(timeout).unwrap(), ["raven_v2_kv"]);
+        assert!(events.recv_timeout(timeout).unwrap().is_empty());
+        assert_eq!(events.recv_timeout(timeout).unwrap(), ["raven_v2_kv"]);
+        engine.unsubscribe_db_invalidation(id).unwrap();
+    }
+
+    #[test]
+    fn cancelled_plugin_load_never_publishes_the_component() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../shared/core-bridge/build/generated/wasm-plugins/v2-plugins");
+        let bytes = std::fs::read(root.join("hanime1.wasm")).expect("stage the WASM plugins first");
+        let engine = RavenCoreEngine::open(":memory:".into()).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            // Hold the only blocking worker until the caller drops the pending UniFFI future.
+            let (release, wait) = mpsc::channel();
+            let gate = tokio::task::spawn_blocking(move || wait.recv());
+            let load = || engine.load_wasm_plugin(bytes.clone(), "hanime1".into(), "VIDEO".into());
+            let mut pending = Box::pin(load());
+            assert!(pending
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending());
+            drop(pending);
+            release.send(()).unwrap();
+            gate.await.unwrap().unwrap();
+            tokio::task::spawn_blocking(|| ()).await.unwrap();
+            assert!(
+                engine.list_plugins().is_empty(),
+                "cancelled load changed the registry"
+            );
+            let loaded = load().await.unwrap();
+            assert_eq!(loaded.id, "hanime1");
+            assert_eq!(engine.list_plugins().len(), 1);
+        });
     }
 }

@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/raven-core", "crates/raven-ffi-c"]
+members = [".", "crates/raven-core", "crates/raven-ffi-c", "crates/raven-navigation", "crates/raven-transfer", "crates/raven-library"]
 resolver = "2"
 
 [package]
@@ -10,7 +10,7 @@ rust-version = "1.88"
 publish = false
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [features]
 device-metrics = ["raven-core/device-metrics"]

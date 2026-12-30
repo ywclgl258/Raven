@@ -22,7 +22,7 @@ pub use manifest::{
 pub use transport::{
     is_host_allowed, resolve_account_bucket, HostHttpRequest, HostHttpResponse,
     InMemoryPluginSessionVault, PluginHttpTransport, PluginSessionVault, RavenNetPluginTransport,
-    TransportError,
+    PageSession, PageSessionSource, TransportError,
 };
 
 pub const DEFAULT_CALL_FUEL: u64 = 100_000_000;
@@ -40,6 +40,7 @@ pub use raven::plugin::types::{
 };
 
 struct HostState {
+    site_id: Option<String>,
     wasi_ctx: WasiCtx,
     resource_table: ResourceTable,
     allowed_hosts: Vec<String>,
@@ -58,6 +59,7 @@ impl HostState {
         session_vault: Arc<dyn PluginSessionVault>,
     ) -> Self {
         Self {
+            site_id: None,
             // Strictly zero-capability sandbox: no preopens, no env, no stdio, no raw sockets.
             wasi_ctx: WasiCtx::builder().build(),
             resource_table: ResourceTable::new(),
@@ -247,7 +249,7 @@ impl raven::plugin::host_http::Host for HostState {
             profile: req.profile,
             timeout_ms: req.timeout_ms,
         };
-        match transport.send(&host_req) {
+        match transport.send_for_site(self.site_id.as_deref(), &host_req) {
             Ok(resp) => Ok(raven::plugin::types::HttpResponse {
                 status: resp.status,
                 final_url: resp.final_url,
@@ -415,20 +417,56 @@ impl WasmPluginHost {
     ) -> Result<(PluginSummary, LoadMetrics), CoreError> {
         verify_plugin_wasm_bytes(entry, wasm_bytes)
             .map_err(|e| CoreError::Plugin(format!("Plugin verification failed: {e}")))?;
-        let (summary, metrics) = self.load_component_with_metrics(wasm_bytes)?;
-        if summary.id != entry.id {
-            return Err(CoreError::Plugin(format!(
-                "Plugin ID mismatch: manifest='{}', component='{}'",
-                entry.id, summary.id
-            )));
-        }
-        Ok((summary, metrics))
+        self.load_component_for(wasm_bytes, &entry.id, &entry.primary_kind)
+    }
+
+    /// Bundled components have already passed the platform's pinned byte digest check.
+    /// Check their descriptors in the same pre-registration path as signed downloads.
+    pub fn load_component_for(
+        &self,
+        wasm_bytes: &[u8],
+        expected_id: &str,
+        expected_kind: &str,
+    ) -> Result<(PluginSummary, LoadMetrics), CoreError> {
+        self.load_component_checked(wasm_bytes, Some((expected_id, expected_kind)))
     }
 
     pub fn load_component_with_metrics(
         &self,
         wasm_bytes: &[u8],
     ) -> Result<(PluginSummary, LoadMetrics), CoreError> {
+        self.load_component_checked(wasm_bytes, None)
+    }
+
+    /// Dropping the caller while a blocking worker compiles must not change the registry.
+    pub async fn load_component_for_async(
+        self: &Arc<Self>,
+        bytes: Vec<u8>,
+        expected_id: String,
+        expected_kind: String,
+    ) -> Result<(PluginSummary, LoadMetrics), CoreError> {
+        let host = Arc::clone(self);
+        let prepared = tokio::task::spawn_blocking(move || {
+            host.prepare_component(&bytes, Some((&expected_id, &expected_kind)))
+        })
+        .await
+        .map_err(|e| CoreError::Internal(format!("Plugin load task failed: {e}")))??;
+        self.publish_component(prepared)
+    }
+
+    fn load_component_checked(
+        &self,
+        wasm_bytes: &[u8],
+        expected: Option<(&str, &str)>,
+    ) -> Result<(PluginSummary, LoadMetrics), CoreError> {
+        self.publish_component(self.prepare_component(wasm_bytes, expected)?)
+    }
+
+    fn prepare_component(
+        &self,
+        wasm_bytes: &[u8],
+        expected: Option<(&str, &str)>,
+    ) -> Result<(LoadedPlugin, LoadMetrics), CoreError> {
         let start = Instant::now();
         let (component, cache_hit) = if let Some(cache) = self.artifact_cache.as_ref() {
             cache
@@ -458,26 +496,40 @@ impl WasmPluginHost {
             version: desc.version.clone(),
         };
 
-        let mut guard = self
-            .plugins
-            .write()
-            .map_err(|_| CoreError::Internal("Plugin registry lock poisoned".to_string()))?;
-        guard.insert(
-            summary.id.clone(),
+        // Reject mismatched descriptors before replacing any active component.
+        if let Some((expected_id, expected_kind)) = expected {
+            if summary.id != expected_id || summary.primary_kind != expected_kind {
+                return Err(CoreError::Plugin(format!(
+                    "Plugin descriptor mismatch: expected {expected_id}/{expected_kind}, got {}/{}",
+                    summary.id, summary.primary_kind
+                )));
+            }
+        }
+
+        Ok((
             LoadedPlugin {
-                summary: summary.clone(),
+                summary,
                 descriptor: desc,
                 account_bucket,
                 component,
             },
-        );
-        Ok((
-            summary,
             LoadMetrics {
                 cache_hit,
                 compile_or_load_ms,
             },
         ))
+    }
+
+    fn publish_component(
+        &self,
+        (plugin, metrics): (LoadedPlugin, LoadMetrics),
+    ) -> Result<(PluginSummary, LoadMetrics), CoreError> {
+        let summary = plugin.summary.clone();
+        self.plugins
+            .write()
+            .map_err(|_| CoreError::Internal("Plugin registry lock poisoned".to_string()))?
+            .insert(summary.id.clone(), plugin);
+        Ok((summary, metrics))
     }
 
     fn instantiate_plugin(
@@ -500,6 +552,8 @@ impl WasmPluginHost {
             )
         };
         let mut store = self.new_store(allowed_hosts, media_hosts, account_bucket)?;
+        // Bound by the catalog lookup. Neither a guest-supplied URL nor its account bucket selects a session.
+        store.data_mut().site_id = Some(site_id.to_owned());
         let instance = SiteWorld::instantiate(&mut store, &component, &self.linker)
             .map_err(|e| CoreError::Plugin(format!("Failed to instantiate plugin {site_id}: {e}")))?;
         Ok((store, instance))
@@ -720,6 +774,12 @@ impl WasmPluginHost {
             .raven_plugin_media()
             .call_plan_unscramble(&mut store, chapter_id, filename_stem, width, height)
             .map_err(|e| CoreError::Plugin(format!("Plugin {site_id} plan_unscramble failed: {e}")))
+    }
+
+    pub fn loaded_as(&self, site_id: &str, kind: &str) -> Result<bool, CoreError> {
+        let plugins = self.plugins.read()
+            .map_err(|_| CoreError::Plugin("Plugin registry lock poisoned".into()))?;
+        Ok(plugins.get(site_id).is_some_and(|p| p.summary.primary_kind == kind))
     }
 
     pub fn loaded_plugins(&self) -> Vec<PluginSummary> {

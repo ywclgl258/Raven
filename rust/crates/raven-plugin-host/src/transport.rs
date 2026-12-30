@@ -79,6 +79,21 @@ pub enum TransportError {
 
 pub trait PluginHttpTransport: Send + Sync {
     fn send(&self, req: &HostHttpRequest) -> Result<HostHttpResponse, TransportError>;
+
+    fn send_for_site(&self, _id: Option<&str>, req: &HostHttpRequest) -> Result<HostHttpResponse, TransportError> {
+        self.send(req)
+    }
+}
+
+// Session headers are added after the guest boundary. Never put these fields in a Debug request.
+#[derive(PartialEq, Eq)]
+pub struct PageSession {
+    pub generation: i64,
+    pub header_value: String,
+}
+
+pub trait PageSessionSource: Send + Sync {
+    fn page_session(&self, site: &str, url: &Url, api: bool) -> Result<Option<PageSession>, TransportError>;
 }
 
 pub trait PluginSessionVault: Send + Sync {
@@ -170,6 +185,7 @@ pub fn apply_default_browser_headers(headers: &mut HeaderMap, profile: ClientPro
 
 /// Production HTTP transport delegating to `raven-net`'s shared `RavenHttpPool` and `HostPacer`.
 pub struct RavenNetPluginTransport {
+    sessions: Option<Arc<dyn PageSessionSource>>,
     pool: Arc<RavenHttpPool>,
     pacer: Arc<HostPacer>,
     runtime: tokio::runtime::Runtime,
@@ -183,10 +199,16 @@ impl RavenNetPluginTransport {
             .build()
             .map_err(|e| format!("Failed to create plugin HTTP runtime: {e}"))?;
         Ok(Self {
+            sessions: None,
             pool,
             pacer,
             runtime,
         })
+    }
+
+    pub fn with_page_sessions(mut self, sessions: Arc<dyn PageSessionSource>) -> Self {
+        self.sessions = Some(sessions);
+        self
     }
 
     fn parse_profile(raw: &str) -> ClientProfile {
@@ -203,6 +225,10 @@ impl RavenNetPluginTransport {
 
 impl PluginHttpTransport for RavenNetPluginTransport {
     fn send(&self, req: &HostHttpRequest) -> Result<HostHttpResponse, TransportError> {
+        self.send_for_site(None, req)
+    }
+
+    fn send_for_site(&self, site_id: Option<&str>, req: &HostHttpRequest) -> Result<HostHttpResponse, TransportError> {
         let method = Method::from_bytes(req.method.trim().as_bytes())
             .map_err(|e| TransportError::InvalidInput(format!("Invalid HTTP method: {e}")))?;
         let parsed_url = Url::parse(req.url.trim())
@@ -218,17 +244,49 @@ impl PluginHttpTransport for RavenNetPluginTransport {
         raven_net::sanitize_headers_for_profile(profile, &mut headers);
         apply_default_browser_headers(&mut headers, profile);
 
-        let client = self.pool.client(profile).clone();
+        let scoped = site_id.zip(self.sessions.as_ref()).filter(|_| {
+            matches!(req.profile.as_str(), "page" | "api") && method == Method::GET && req.body.is_none()
+                && parsed_url.scheme() == "https" && parsed_url.port().is_none()
+                && parsed_url.username().is_empty() && parsed_url.password().is_none()
+        });
+        let account = || match scoped {
+            Some((site, source)) => source.page_session(site, &parsed_url, req.profile == "api"),
+            None => Ok(None),
+        };
+        let session = account()?;
+        let authenticated = session.as_ref().is_some_and(|s| !s.header_value.is_empty());
+        let client = if authenticated {
+            raven_net::strip_credential_headers(&mut headers);
+            headers.remove(http::header::HOST);
+            if let Some(s) = &session {
+                let mut value = HeaderValue::from_str(&s.header_value)
+                    .map_err(|_| TransportError::InvalidInput("Invalid account header".into()))?;
+                value.set_sensitive(true);
+                let name = if req.profile == "api" { http::header::AUTHORIZATION } else { http::header::COOKIE };
+                headers.insert(name, value);
+            }
+            self.pool.no_redirect_client(profile).clone()
+        } else {
+            self.pool.client(profile).clone()
+        };
+        let verify = || {
+            if account()? != session {
+                return Err(TransportError::Network("Account changed during request".into()));
+            }
+            Ok(())
+        };
         let pacer = Arc::clone(&self.pacer);
         let policy = SitePacingPolicy::default();
         let body = req.body.clone();
         let timeout = req.timeout_ms.map(Duration::from_millis);
 
+        let request_url = parsed_url.clone();
         self.runtime.block_on(async move {
             if !host.is_empty() {
                 pacer.acquire(&host, &policy).await;
             }
-            let mut builder = client.request(method, parsed_url).headers(headers);
+            verify()?;
+            let mut builder = client.request(method, request_url).headers(headers);
             if let Some(b) = body {
                 builder = builder.body(b);
             }
@@ -240,6 +298,9 @@ impl PluginHttpTransport for RavenNetPluginTransport {
                 .await
                 .map_err(|e| TransportError::Network(format_error_chain(&e)))?;
             let status = resp.status().as_u16();
+            if authenticated && resp.status().is_redirection() {
+                return Err(TransportError::Network("Account page redirected".into()));
+            }
             if status == 429 || status == 503 {
                 let retry_hdr = resp
                     .headers()
@@ -258,6 +319,7 @@ impl PluginHttpTransport for RavenNetPluginTransport {
             let resp_headers = resp
                 .headers()
                 .iter()
+                .filter(|(k, _)| !authenticated || *k != http::header::SET_COOKIE)
                 .filter_map(|(k, v)| v.to_str().ok().map(|s| (k.as_str().to_string(), s.to_string())))
                 .collect();
             let bytes = resp
@@ -265,6 +327,7 @@ impl PluginHttpTransport for RavenNetPluginTransport {
                 .await
                 .map_err(|e| TransportError::Network(format_error_chain(&e)))?
                 .to_vec();
+            verify()?;
             Ok(HostHttpResponse {
                 status,
                 final_url,

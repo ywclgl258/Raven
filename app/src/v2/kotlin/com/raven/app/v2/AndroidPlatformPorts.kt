@@ -23,9 +23,12 @@ import kotlinx.coroutines.withContext
  */
 class AndroidFileSystemPort(
     private val context: Context,
+    private val bookPicker: suspend (Boolean) -> String?,
     private val openPicker: (suspend (mimeTypes: Array<String>) -> String?)? = null,
     private val savePicker: (suspend (suggestedName: String) -> String?)? = null,
 ) : FileSystemPort {
+    override suspend fun pickLocalBook(folder: Boolean): String? = bookPicker(folder)
+
     override suspend fun pickOpenFile(title: String, extensions: List<String>): String? {
         val picker = openPicker ?: return null
         val mimeTypes = if (extensions.isEmpty()) arrayOf("*/*") else extensions.map(::extensionToMime).toTypedArray()

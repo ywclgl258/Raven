@@ -1350,17 +1350,16 @@ class RoomRustWriteComparisonAndroidTest {
                 try {
                     val notifier = RustCommitNotifier(room)
                     val runner = RustConnectionTransactionRunner(rust, notifier::notifyCommitted)
-                    val favorites = FavoriteRepository(room.favoriteDao(), runner, clock = { 9L })
-                    val history = HistoryRepository(
-                        room.watchProgressDao(),
-                        room.readingProgressDao(),
-                        runner,
-                    )
+                    val favorites = FavoriteRepository(transactionRunner = runner, clock = { 9L })
+                    val history = HistoryRepository(transactionRunner = runner)
+                    val roomReader = FavoriteRepository(room.favoriteDao(), TestRoomTransactionRunner(room))
                     runBlocking {
                         val flow = favorites.observeAll().produceIn(this)
+                        val roomFlow = roomReader.observeAll().produceIn(this)
                         try {
                             val initial = withTimeout(15_000) { flow.receive() }
                             assertEquals(listOf("pre-cutover"), initial.map { it.targetId })
+                            assertEquals(initial, withTimeout(15_000) { roomFlow.receive() })
 
                             val invalidated = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
                             val observer = object : InvalidationTracker.Observer("favorites") {
@@ -1381,6 +1380,7 @@ class RoomRustWriteComparisonAndroidTest {
                                     ),
                                 )
                                 val updated = withTimeout(15_000) { flow.receive() }
+                                assertEquals(updated, withTimeout(15_000) { roomFlow.receive() })
                                 assertEquals(
                                     listOf("post-cutover", "pre-cutover"),
                                     updated.map { it.targetId }.sorted(),
@@ -1409,6 +1409,7 @@ class RoomRustWriteComparisonAndroidTest {
                                 invalidated.any { it.contains("favorites") },
                             )
                         } finally {
+                            roomFlow.cancel()
                             flow.cancel()
                         }
                     }

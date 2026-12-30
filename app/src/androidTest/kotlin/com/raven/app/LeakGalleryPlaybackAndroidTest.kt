@@ -15,6 +15,7 @@ import com.raven.app.core.media.playback.OnlineMediaRequest
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.sitespi.AccountReadPlugin.Companion.baseClassLoader
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
@@ -48,11 +49,11 @@ class LeakGalleryPlaybackAndroidTest {
             val registry = koin.get<SiteRegistry>()
             check(registry.builtIns.map { it.id } == SiteId.ALL_LIVE + SiteId.FROZEN)
             val site = registry.require(SiteId.LEAKGALLERY)
-            val loader = site.javaClass.classLoader
+            val loader = site.baseClassLoader
             report("base=${BuildConfig.SITE_BASE_SHA256} sites=${registry.size} loader=${loader?.javaClass?.simpleName}")
             val overlays = registry.builtIns.filter { registry.get(it.id) !== it }.map { it.id.value }
             report("overlays=$overlays")
-            check(loader is DexClassLoader && registry.builtIns.all { it.javaClass.classLoader === loader })
+            check(loader is DexClassLoader && registry.builtIns.all { it.baseClassLoader === loader })
             check(registry.builtIns.single { it.id == site.id } === site)
             val feed = requireNotNull(site.feedSource).loadHome()
             val samples = feed.primaryFeedPage?.items.orEmpty().filter { (it.durationSeconds ?: 0) >= 20 }.take(2)

@@ -1,0 +1,303 @@
+{
+  "fixture": "loopback only, generated silent SMPTE bars",
+  "windows": {
+    "mp4": {
+      "mode": "mp4",
+      "events": [
+        "ready",
+        "video-detail",
+        "video-high"
+      ],
+      "revoked": 1,
+      "bytes": 10564,
+      "sha256": [
+        "8f4bc40ba2853942a51770db87d09ec57e8cdb5f298437808f78b6a96490e84c"
+      ],
+      "dll": "34cc000042c9cdfc04317fdd02c35f8f805be7ab9d0bdd2441c3b42ad6811b36",
+      "plugin_sha256": "da32bbf36a7ea0e93e14c3507db78b1c246cb3581b333b6aa95463c924ed5244"
+    },
+    "hls": {
+      "mode": "hls",
+      "events": [
+        "ready",
+        "video-detail",
+        "hls-master",
+        "hls-child",
+        "hls-part-0",
+        "hls-part-1",
+        "hls-part-2"
+      ],
+      "revoked": 5,
+      "bytes": 47188,
+      "sha256": [
+        "ba993167baf0f95c6f04d9c6038cc9f0675683e76d40e9f84334f2b089aa2baa",
+        "f13baef2c5345848819fe21f92b46579af230d49f5c3dae2e2a97f9295096afe",
+        "25654af27e7a72480af54ba4c220e8f9096d73ca87238898c9ed0fbd40f564fd"
+      ],
+      "dll": "34cc000042c9cdfc04317fdd02c35f8f805be7ab9d0bdd2441c3b42ad6811b36",
+      "plugin_sha256": "da32bbf36a7ea0e93e14c3507db78b1c246cb3581b333b6aa95463c924ed5244"
+    }
+  },
+  "android": {
+    "24": {
+      "mp4": {
+        "api": 24,
+        "pid": 3486,
+        "actions": [
+          "write",
+          "proxy-ready",
+          "clicked Raven Video QA",
+          "playing 12000",
+          "decoded-inline"
+        ],
+        "plugin_sha256": "da32bbf36a7ea0e93e14c3507db78b1c246cb3581b333b6aa95463c924ed5244",
+        "events": [
+          "ready",
+          "video-list",
+          "video-list",
+          "video-detail",
+          "video-high"
+        ],
+        "quality": 1080,
+        "bytes": 10564,
+        "sha256": "8f4bc40ba2853942a51770db87d09ec57e8cdb5f298437808f78b6a96490e84c",
+        "app": "86b47378961ba0f54422672b3f17c94b626e077b4fc91a95d48284cfd767de1f",
+        "test": "576f00e7414334062d120fbba793658427b0ab6cffbb0f55c0e3d5f3e9a75f83"
+      },
+      "hls": {
+        "api": 24,
+        "pid": 3491,
+        "actions": [
+          "write",
+          "proxy-ready",
+          "clicked Raven Video QA",
+          "playing 12000",
+          "decoded-inline",
+          "hls-ended"
+        ],
+        "plugin_sha256": "da32bbf36a7ea0e93e14c3507db78b1c246cb3581b333b6aa95463c924ed5244",
+        "events": [
+          "ready",
+          "video-list",
+          "video-list",
+          "video-detail",
+          "hls-master",
+          "hls-child",
+          "hls-part-0",
+          "hls-part-1",
+          "hls-part-2"
+        ],
+        "quality": 1080,
+        "resources": [
+          {
+            "event": "hls-master",
+            "total": 107,
+            "sha256": "958c96ef89f730f8bd2a2f327b03784ca381503c10989084423fe4a1b383aeea"
+          },
+          {
+            "event": "hls-child",
+            "total": 242,
+            "sha256": "c2aea0c21ca1a50f28dc1fd7b1171abd18fc66d252be446b0842a255a8bc28d1"
+          },
+          {
+            "event": "hls-part-0",
+            "total": 15980,
+            "sha256": "ba993167baf0f95c6f04d9c6038cc9f0675683e76d40e9f84334f2b089aa2baa"
+          },
+          {
+            "event": "hls-part-1",
+            "total": 15604,
+            "sha256": "f13baef2c5345848819fe21f92b46579af230d49f5c3dae2e2a97f9295096afe"
+          },
+          {
+            "event": "hls-part-2",
+            "total": 15604,
+            "sha256": "25654af27e7a72480af54ba4c220e8f9096d73ca87238898c9ed0fbd40f564fd"
+          }
+        ],
+        "bytes": 47188,
+        "app": "86b47378961ba0f54422672b3f17c94b626e077b4fc91a95d48284cfd767de1f",
+        "test": "576f00e7414334062d120fbba793658427b0ab6cffbb0f55c0e3d5f3e9a75f83"
+      },
+      "standalone": {
+        "pids": [
+          3416,
+          3489
+        ],
+        "counts": [
+          1,
+          1,
+          9,
+          1
+        ],
+        "apk": "35867777ddee578f5b82a0b1308a09c711eb1b83252513b601badf72396f9cd9"
+      }
+    },
+    "34": {
+      "mp4": {
+        "api": 34,
+        "pid": 3391,
+        "actions": [
+          "write",
+          "proxy-ready",
+          "clicked Raven Video QA",
+          "playing 12000",
+          "decoded-inline"
+        ],
+        "plugin_sha256": "da32bbf36a7ea0e93e14c3507db78b1c246cb3581b333b6aa95463c924ed5244",
+        "events": [
+          "ready",
+          "video-list",
+          "video-list",
+          "video-detail",
+          "video-high"
+        ],
+        "quality": 1080,
+        "bytes": 10564,
+        "sha256": "8f4bc40ba2853942a51770db87d09ec57e8cdb5f298437808f78b6a96490e84c",
+        "app": "86b47378961ba0f54422672b3f17c94b626e077b4fc91a95d48284cfd767de1f",
+        "test": "576f00e7414334062d120fbba793658427b0ab6cffbb0f55c0e3d5f3e9a75f83"
+      },
+      "hls": {
+        "api": 34,
+        "pid": 3531,
+        "actions": [
+          "write",
+          "proxy-ready",
+          "clicked Raven Video QA",
+          "playing 12000",
+          "decoded-inline",
+          "hls-ended"
+        ],
+        "plugin_sha256": "da32bbf36a7ea0e93e14c3507db78b1c246cb3581b333b6aa95463c924ed5244",
+        "events": [
+          "ready",
+          "video-list",
+          "video-list",
+          "video-detail",
+          "hls-master",
+          "hls-child",
+          "hls-part-0",
+          "hls-part-1",
+          "hls-part-2"
+        ],
+        "quality": 1080,
+        "resources": [
+          {
+            "event": "hls-master",
+            "total": 107,
+            "sha256": "958c96ef89f730f8bd2a2f327b03784ca381503c10989084423fe4a1b383aeea"
+          },
+          {
+            "event": "hls-child",
+            "total": 242,
+            "sha256": "c2aea0c21ca1a50f28dc1fd7b1171abd18fc66d252be446b0842a255a8bc28d1"
+          },
+          {
+            "event": "hls-part-0",
+            "total": 15980,
+            "sha256": "ba993167baf0f95c6f04d9c6038cc9f0675683e76d40e9f84334f2b089aa2baa"
+          },
+          {
+            "event": "hls-part-1",
+            "total": 15604,
+            "sha256": "f13baef2c5345848819fe21f92b46579af230d49f5c3dae2e2a97f9295096afe"
+          },
+          {
+            "event": "hls-part-2",
+            "total": 15604,
+            "sha256": "25654af27e7a72480af54ba4c220e8f9096d73ca87238898c9ed0fbd40f564fd"
+          }
+        ],
+        "bytes": 47188,
+        "app": "86b47378961ba0f54422672b3f17c94b626e077b4fc91a95d48284cfd767de1f",
+        "test": "576f00e7414334062d120fbba793658427b0ab6cffbb0f55c0e3d5f3e9a75f83"
+      },
+      "standalone": {
+        "pids": [
+          3287,
+          3764
+        ],
+        "counts": [
+          1,
+          1,
+          9,
+          1
+        ],
+        "apk": "35867777ddee578f5b82a0b1308a09c711eb1b83252513b601badf72396f9cd9"
+      }
+    }
+  },
+  "audioRegression": {
+    "api": 34,
+    "write_pid": 3749,
+    "reopen_pid": 4523,
+    "expired_revision": 2,
+    "fresh_revision": 3,
+    "partial_bytes": 384022,
+    "resume_offset": 7989,
+    "attempt": 2,
+    "offline_sha256": [
+      "6e49db6ecc812f32cb043fb3c02e4aea55329fa8df27724c5b4e2a76ed57c360",
+      "71d9aeaf8e698aa8598b22423dd3c0551343456629a1cf00bbbc2c39b68bf606"
+    ],
+    "playing_ms": [
+      12000,
+      24000
+    ]
+  },
+  "normalDebugBuilds": {
+    "v2": {
+      "app": {
+        "id": "com.raven.app.debug",
+        "sha256": "2fb87f1adc31651767ba0e3b510c0170b07aae9c1d4ab7b9538321b74548ce2d",
+        "native": [
+          "lib/arm64-v8a/libraven_core.so",
+          "lib/arm64-v8a/libraven_parsers.so",
+          "lib/armeabi-v7a/libraven_core.so",
+          "lib/x86_64/libraven_core.so"
+        ],
+        "wasm": 39
+      },
+      "test": {
+        "id": "com.raven.app.debug.test",
+        "sha256": "e321125a1ed3f409693483d5cd670aa89687a48509de1805adb29c39856bac97",
+        "native": [],
+        "wasm": 0
+      },
+      "tests": {
+        "shared/core-bridge": 10,
+        "shared/designsystem": 17,
+        "shared/feature-reader": 10,
+        "shared/feature-browse": 10,
+        "shared/feature-player": 7,
+        "shared/feature-library": 9,
+        "shared/feature-settings": 4,
+        "shared/ui-shell": 6,
+        "apps/windowsApp": 16,
+        "app": 13,
+        "core/media": 3
+      }
+    },
+    "default": {
+      "app": {
+        "id": "com.raven.app.debug",
+        "sha256": "f7959899b3af5c2876b0d9de7dd0342df3bb66b223fdcb33936ed6b6a509481e",
+        "native": [
+          "lib/arm64-v8a/libraven_parsers.so"
+        ],
+        "wasm": 0
+      },
+      "test": {
+        "id": "com.raven.app.debug.test",
+        "sha256": "3fb8ba4c520cab0c7ea36a35bbffd52bcfe0cc658c5d2cac8c384ce655f60691",
+        "native": [],
+        "wasm": 0
+      },
+      "tests": {
+        "PlaybackPlanningTest": 12,
+        "StreamSourceTest": 6
+      }
+    }
+  }
+}

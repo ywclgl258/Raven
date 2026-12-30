@@ -1,0 +1,10 @@
+{
+  "sha256": "09085b06c5615590b97893772757d2dff3e3227ac5e3b93b40d47d39cd274232",
+  "app": "com.raven.app.debug",
+  "abi": "arm64-v8a",
+  "verifiedWasm": 39,
+  "coreSha256": "20b0c34376c41fb0ae98aea755551d714839fc20ccfb3547949b5346e6cfaf42",
+  "separateParserPackaged": false,
+  "originalAndroidUI": true,
+  "alternativeUI": false
+}

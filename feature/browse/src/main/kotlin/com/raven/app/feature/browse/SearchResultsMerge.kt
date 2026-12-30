@@ -17,11 +17,9 @@ internal fun mergeFeedPage(
     cursor: String?,
 ): MergedFeedPage {
     val cursorChanged = page.nextCursor != null && page.nextCursor != cursor
-    nativeMergeFeedPage(existing, page, requestedPage, cursorChanged)?.let { return it }
-    val merged = mergeUniqueMediaItems(existing, page.items)
-    val emptyNext = page.items.isEmpty() && page.nextPage?.let { it > requestedPage } == true
-    val progressed = merged.size > existing.size || emptyNext || cursorChanged
-    return MergedFeedPage(merged, page.hasMore && progressed, emptyNext)
+    return checkNotNull(nativeMergeFeedPage(existing, page, requestedPage, cursorChanged)) {
+        "Rust feed page merge (op 28) unavailable"
+    }
 }
 
 internal fun nativeMergeFeedPage(

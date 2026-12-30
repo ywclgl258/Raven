@@ -59,7 +59,12 @@ internal fun PlayerActivity.PlayerContent() {
             }
         }
     }
-    SecureHostWindow(loadedSettings?.privacyScreenSecure, privateSession.unlocked)
+    SecureHostWindow(
+        loadedSettings?.privacyScreenSecure,
+        privateSession.unlocked,
+        lockState,
+        trustedSettings = !preferenceRouter.isUsingEmergencyStore,
+    )
     RavenHostTheme(appSettings, safeCoverMode, darkMediaChrome = isFullscreen || isInPipMode) {
         RavenPrivacyGate(coordinator = appLockCoordinator) {
             val startup by sites.state.collectAsStateWithLifecycle()

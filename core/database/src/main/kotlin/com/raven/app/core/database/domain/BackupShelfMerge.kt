@@ -1,7 +1,7 @@
 package com.raven.app.core.database.domain
 
 import com.raven.app.core.common.RustParsers
-import com.raven.app.core.database.RavenDatabase
+import com.raven.app.core.database.DEFAULT_WATCH_LATER_NAME
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
@@ -73,7 +73,7 @@ private fun nativeShelves(local: Map<String, Shelf>, incoming: Map<String, Shelf
                 val collided = flag()
                 add(
                     winner.copy(
-                        name = if (collided) winner.name.ifBlank { RavenDatabase.DEFAULT_WATCH_LATER_NAME } else winner.name,
+                        name = if (collided) winner.name.ifBlank { DEFAULT_WATCH_LATER_NAME } else winner.name,
                         coverCompositeKey = winner.coverCompositeKey?.takeIf(String::isNotBlank),
                         isSystem = flag(),
                         isHidden = flag(),
@@ -88,7 +88,7 @@ private fun nativeShelves(local: Map<String, Shelf>, incoming: Map<String, Shelf
 
 private fun defaultWatchLater(now: Long) = Shelf(
     id = Shelf.WATCH_LATER_ID,
-    name = RavenDatabase.DEFAULT_WATCH_LATER_NAME,
+    name = DEFAULT_WATCH_LATER_NAME,
     isSystem = true,
     createdAt = now,
     modifiedAt = now,
@@ -96,7 +96,7 @@ private fun defaultWatchLater(now: Long) = Shelf(
 
 // A fresh install seeds watch-later with the install timestamp. Preserve imported customizations.
 private fun Shelf.isPristineWatchLater() = id == Shelf.WATCH_LATER_ID && note.isBlank() &&
-    coverCompositeKey.isNullOrBlank() && !isPinned && name == RavenDatabase.DEFAULT_WATCH_LATER_NAME
+    coverCompositeKey.isNullOrBlank() && !isPinned && name == DEFAULT_WATCH_LATER_NAME
 
 private fun mergeShelfItems(
     local: List<ShelfItem>,

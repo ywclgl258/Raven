@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.sitespi.SitePlugin
@@ -136,11 +137,17 @@ class HomeFeedSnapshotStore(
         isPublicVisible: Boolean,
         hasAccountSession: Boolean,
     ): Boolean {
-        if (plugin == null || key.incognito || !isPublicVisible || hasAccountSession) return false
+        if (plugin == null) return false
         val profile = plugin.descriptor.networkProfile
-        return !profile.disableFeedSnapshot &&
-            !profile.requiresAuthGate &&
-            !plugin.authProvider.requiresAuthGate
+        return checkNotNull(RustParsers.request(877, {
+            text("DISK")
+            flag(key.incognito)
+            flag(isPublicVisible)
+            flag(hasAccountSession)
+            flag(profile.disableFeedSnapshot)
+            flag(profile.requiresAuthGate)
+            flag(plugin.authProvider.requiresAuthGate)
+        }) { flag() }) { "Rust home snapshot eligibility (op 877) unavailable" }
     }
 
     private fun isFeedEligible(plugin: SitePlugin?, feed: HomeFeed): Boolean {
@@ -148,11 +155,17 @@ class HomeFeedSnapshotStore(
         val hasItems = feed.primaryFeedPage?.items?.isNotEmpty() == true ||
             feed.sections.any { it.items.isNotEmpty() } ||
             feed.heroItems.isNotEmpty()
-        if (!hasItems) return false
-        val restricted = plugin.descriptor.sections.filter { it.requiresAuth }.mapTo(mutableSetOf()) { it.id }
-        if (restricted.isEmpty()) return true
-        return feed.primaryFeedRequest?.section !in restricted &&
-            feed.sections.none { it.seeAllRequest?.section in restricted }
+        val restricted = plugin.descriptor.sections.filter { it.requiresAuth }.map { it.id }
+        val requested = buildList {
+            feed.primaryFeedRequest?.section?.let(::add)
+            feed.sections.mapNotNullTo(this) { it.seeAllRequest?.section }
+        }
+        return checkNotNull(RustParsers.request(877, {
+            text("SNAPSHOT")
+            flag(hasItems)
+            strings(restricted)
+            strings(requested)
+        }) { flag() }) { "Rust home snapshot content policy (op 877) unavailable" }
     }
 
     private fun snapshotFile(key: HomeFeedKey): File {

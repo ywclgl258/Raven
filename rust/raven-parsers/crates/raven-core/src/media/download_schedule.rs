@@ -1,5 +1,5 @@
 //! Decisions use a fresh persisted row, never the task captured by an old timer.
-//! Host jobs and Android wakeups carry only an ID and the expected retry deadline.
+//! A host job is bound to its original row generation. Android wakeups look up the current ID.
 use super::{download_failure, flag};
 use crate::{put_text, wire::Reader};
 
@@ -8,6 +8,16 @@ pub(super) fn run(r: &mut Reader<'_>) -> Option<Vec<u8>> {
     if matches!(event, "FILE_ERROR" | "GALLERY_ERROR") {
         return download_failure::classify_and_retry(r, event == "FILE_ERROR");
     }
+    let owner = if event == "FILE_RUN" {
+        let kind = r.text()?;
+        let created = r.long()?;
+        let current = r.long()?;
+        let deadline = if flag(r)? { Some(r.long()?) } else { None };
+        Some((kind, created == current, deadline))
+    } else {
+        None
+    };
+    let event = if owner.is_some() { r.text()? } else { event };
     let kind = r.text()?;
     let status = r.text()?;
     let now = r.long()?;
@@ -16,7 +26,10 @@ pub(super) fn run(r: &mut Reader<'_>) -> Option<Vec<u8>> {
     let online = flag(r)?;
     let writable = flag(r)?;
     let expected = if event == "TIMER" {
-        Some(r.long()?)
+        Some(match owner {
+            Some((_, _, at)) => at?,
+            None => r.long()?,
+        })
     } else {
         None
     };
@@ -28,7 +41,35 @@ pub(super) fn run(r: &mut Reader<'_>) -> Option<Vec<u8>> {
         .filter(|_| waiting)
         .map_or(0, |at| at.saturating_sub(now).max(0));
     let allowed = online && writable;
+    let stale = owner.is_some_and(|(original_kind, same_generation, expected_deadline)| {
+        !same_generation
+            || !file
+            || original_kind != kind
+            || match event {
+                "CONTINUE" => deadline != expected_deadline,
+                "CLAIM" if waiting || expected_deadline.is_some() => {
+                    !waiting || deadline != expected_deadline
+                }
+                _ => false,
+            }
+    });
+    if owner.is_some()
+        && !matches!(
+            event,
+            "CLAIM" | "CONTINUE" | "TIMER" | "PUBLISHED" | "CHECK"
+        )
+    {
+        return None;
+    }
     let action = match event {
+        _ if stale => "IGNORE",
+        "PUBLISHED" if owner.is_some() => {
+            if status == "COMPLETED" {
+                "NOTIFY"
+            } else {
+                "IGNORE"
+            }
+        }
         "PAUSE" if pending => "PAUSE",
         "INTERRUPT" if pending && !waiting => "QUEUE",
         "PAUSE" | "INTERRUPT" => "IGNORE",
@@ -107,6 +148,50 @@ mod tests {
         let wait = if action == "WAIT" { result.long()? } else { 0 };
         result.finish()?;
         Some((action, wait))
+    }
+
+    #[test]
+    fn captured_file_events_require_the_same_generation_type_and_deadline() {
+        for (event, status, expected) in [
+            ("CLAIM", "RETRY_WAIT", "CLAIM"),
+            ("TIMER", "RETRY_WAIT", "START"),
+            ("CONTINUE", "DOWNLOADING", "CLAIM"),
+            ("PUBLISHED", "COMPLETED", "NOTIFY"),
+            ("CHECK", "QUEUED", "RETRY_LATER"),
+        ] {
+            let decide = |kind: &str, created: i64, observed: i64, current: &str| {
+                let mut data = Vec::new();
+                put_text(&mut data, "FILE_RUN");
+                put_text(&mut data, "NOVEL");
+                data.extend(42_i64.to_be_bytes());
+                data.extend(created.to_be_bytes());
+                put_int(&mut data, 1);
+                data.extend(500_i64.to_be_bytes());
+                for text in [event, kind, current] {
+                    put_text(&mut data, text);
+                }
+                data.extend(1_000_i64.to_be_bytes());
+                put_int(&mut data, 1);
+                data.extend(observed.to_be_bytes());
+                for value in [1, 1, 1] {
+                    put_int(&mut data, value);
+                }
+                let result = run(858, &data).unwrap();
+                let mut reader = Reader(&result);
+                let action = reader.text().unwrap().to_owned();
+                reader.finish().unwrap();
+                data.pop();
+                assert!(run(858, &data).is_none());
+                action
+            };
+            assert_eq!(decide("NOVEL", 42, 500, status), expected);
+            assert_eq!(decide("AUDIO", 42, 500, status), "IGNORE");
+            assert_eq!(decide("NOVEL", 43, 500, status), "IGNORE");
+            assert_eq!(decide("NOVEL", 42, 500, "PAUSED"), "IGNORE");
+            if matches!(event, "TIMER" | "CLAIM" | "CONTINUE") {
+                assert_eq!(decide("NOVEL", 42, 999, status), "IGNORE");
+            }
+        }
     }
 
     #[test]

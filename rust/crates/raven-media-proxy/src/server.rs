@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
@@ -17,7 +18,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use raven_net::{
-    execute_with_redirect_guard, sanitize_headers_for_profile, ClientProfile, RavenHttpPool,
+    execute_with_redirect_policy, sanitize_headers_for_profile, ClientProfile, RavenHttpPool,
     DEFAULT_MAX_REDIRECTS,
 };
 use tokio::net::TcpListener;
@@ -27,12 +28,14 @@ use url::Url;
 use crate::auth::ProxyToken;
 use crate::cache::{is_vod_hls_playlist, CacheTier, CacheWriteOptions, MediaCacheManager};
 use crate::error::ProxyError;
+use crate::hls;
 use crate::refresh::{should_refresh_on_status, RefreshCoordinator, StreamUrlRefresher};
 use crate::unwrap::{
     check_buffer_limit, parse_single_byte_range, slice_byte_range, MediaTransportUnwrapper,
 };
 
 type ProxyBody = BoxBody<Bytes, std::io::Error>;
+type UpstreamBody = Pin<Box<dyn futures_util::Stream<Item = reqwest::Result<Bytes>> + Send + Sync>>;
 
 /// Stream descriptor registered with [`LocalMediaProxyServer`].
 #[derive(Clone)]
@@ -73,16 +76,76 @@ impl StreamRegistration {
     }
 }
 
+#[derive(Clone)]
+struct RegisteredStream {
+    reg: StreamRegistration,
+    routes: Arc<hls::Routes>,
+}
+
+impl RegisteredStream {
+    fn child(mut self, key: &str) -> Option<Self> {
+        let target = self.routes.lookup(key)?;
+        let reg = &mut self.reg;
+        reg.stream_id = format!("hls|{}|{key}", reg.stream_id);
+        reg.target_url = target.url.into();
+        reg.content_type = (target.kind == hls::Kind::Playlist).then(|| hls::MIME.to_owned());
+        // A failed child must never be replaced by a refreshed *parent* manifest.
+        reg.refresher = None;
+        if target.kind == hls::Kind::Key {
+            reg.incognito = true;
+            reg.unwrapper = None;
+        }
+        reg.headers = reg
+            .headers
+            .iter()
+            .filter_map(|(name, value)| {
+                let value = match name.to_ascii_lowercase().as_str() {
+                    "user-agent" | "accept" | "accept-language" => value.clone(),
+                    "referer" | "origin" => {
+                        let page = Url::parse(value).ok()?;
+                        if !matches!(page.scheme(), "http" | "https") {
+                            return None;
+                        }
+                        let origin = page.origin().ascii_serialization();
+                        if name.eq_ignore_ascii_case("referer") {
+                            format!("{origin}/")
+                        } else {
+                            origin
+                        }
+                    }
+                    _ => return None,
+                };
+                Some((name.clone(), value))
+            })
+            .collect();
+        Some(self)
+    }
+}
+
 struct ServerState {
+    port: u16,
     token: ProxyToken,
     pool: RavenHttpPool,
     cache: Arc<MediaCacheManager>,
-    streams: Mutex<HashMap<String, StreamRegistration>>,
+    streams: Mutex<HashMap<String, RegisteredStream>>,
     refresh_coordinator: RefreshCoordinator,
 }
 
 impl ServerState {
-    fn lock_streams(&self) -> std::sync::MutexGuard<'_, HashMap<String, StreamRegistration>> {
+    fn lookup(&self, path: &str) -> Option<RegisteredStream> {
+        if let Some(path) = path.strip_prefix("/hls/") {
+            let (scope, key) = path.split_once('/')?;
+            let parent = self
+                .lock_streams()
+                .values()
+                .find(|v| v.routes.scope == scope)
+                .cloned()?;
+            return parent.child(key);
+        }
+        self.lock_streams().get(&extract_stream_id(path)?).cloned()
+    }
+
+    fn lock_streams(&self) -> std::sync::MutexGuard<'_, HashMap<String, RegisteredStream>> {
         match self.streams.lock() {
             Ok(g) => g,
             Err(p) => p.into_inner(),
@@ -101,7 +164,12 @@ impl LocalMediaProxyServer {
     /// Starts the proxy on an ephemeral `127.0.0.1:0` loopback port with a fresh pool, cache,
     /// and 256-bit random authentication token.
     pub async fn start() -> Result<Self, ProxyError> {
-        let pool = RavenHttpPool::new()?;
+        Self::start_with_pool(RavenHttpPool::new()?).await
+    }
+
+    /// Reuse the engine's clients and live proxy settings while keeping each
+    /// playback server's authentication token, stream registry and cache private.
+    pub async fn start_with_pool(pool: RavenHttpPool) -> Result<Self, ProxyError> {
         let cache = Arc::new(MediaCacheManager::new());
         let token = ProxyToken::generate();
         Self::start_with(pool, cache, token).await
@@ -119,6 +187,7 @@ impl LocalMediaProxyServer {
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
 
         let state = Arc::new(ServerState {
+            port: local_addr.port(),
             token,
             pool,
             cache,
@@ -192,7 +261,13 @@ impl LocalMediaProxyServer {
     /// Registers (or replaces) a stream entry and returns its authenticated loopback proxy URL.
     pub fn register_stream(&self, reg: StreamRegistration) -> String {
         let id = reg.stream_id.clone();
-        self.state.lock_streams().insert(id.clone(), reg);
+        self.state.lock_streams().insert(
+            id.clone(),
+            RegisteredStream {
+                reg,
+                routes: Arc::new(hls::Routes::new()),
+            },
+        );
         self.proxy_url(&id)
     }
 
@@ -226,15 +301,7 @@ async fn handle_request(state: Arc<ServerState>, req: Request<Incoming>) -> Resp
         return resp;
     }
 
-    let Some(stream_id) = extract_stream_id(req.uri().path()) else {
-        return text_response(StatusCode::NOT_FOUND, "Stream route not found");
-    };
-
-    let reg = {
-        let guard = state.lock_streams();
-        guard.get(&stream_id).cloned()
-    };
-    let Some(reg) = reg else {
+    let Some(RegisteredStream { reg, routes }) = state.lookup(req.uri().path()) else {
         return text_response(StatusCode::NOT_FOUND, "Stream not registered");
     };
 
@@ -251,6 +318,22 @@ async fn handle_request(state: Arc<ServerState>, req: Request<Incoming>) -> Resp
         .get(reg.cache_tier, &cache_key, reg.session_key.as_deref())
     {
         let content_type = hit.content_type.or_else(|| reg.content_type.clone());
+        if hls::is_playlist(&reg.target_url, content_type.as_deref()) || hls::has_header(&hit.data)
+        {
+            let Ok(base) = Url::parse(&reg.target_url) else {
+                return text_response(StatusCode::BAD_GATEWAY, "Invalid HLS base URL");
+            };
+            return playlist_response(
+                &state,
+                &reg,
+                &routes,
+                &base,
+                hit.data,
+                None,
+                client_range.as_deref(),
+                is_head,
+            );
+        }
         return build_bytes_response(
             hit.data,
             content_type.as_deref(),
@@ -264,12 +347,13 @@ async fn handle_request(state: Arc<ServerState>, req: Request<Incoming>) -> Resp
         return text_response(StatusCode::NOT_FOUND, "Offline media not found in cache");
     }
 
-    fetch_upstream_and_respond(state, reg, cache_key, method, client_range, is_head).await
+    fetch_upstream_and_respond(state, reg, routes, cache_key, method, client_range, is_head).await
 }
 
 async fn fetch_upstream_and_respond(
     state: Arc<ServerState>,
     reg: StreamRegistration,
+    routes: Arc<hls::Routes>,
     cache_key: String,
     method: Method,
     client_range: Option<String>,
@@ -293,16 +377,13 @@ async fn fetch_upstream_and_respond(
             }
         };
 
-        let upstream_headers = build_upstream_headers(
-            &current_headers,
-            if reg.unwrapper.is_some() {
-                None
-            } else {
-                client_range.as_deref()
-            },
-        );
+        let mut upstream_headers =
+            build_upstream_headers(&current_headers, client_range.as_deref());
 
-        let upstream_resp = match execute_with_redirect_guard(
+        if hls::is_playlist(&current_url, reg.content_type.as_deref()) || reg.unwrapper.is_some() {
+            upstream_headers.remove(RANGE);
+        }
+        let upstream_resp = match execute_with_redirect_policy(
             &state.pool,
             ClientProfile::Media,
             method.clone(),
@@ -310,12 +391,13 @@ async fn fetch_upstream_and_respond(
             upstream_headers,
             None,
             DEFAULT_MAX_REDIRECTS,
+            |target| hls::allowed(&parsed_url, target),
         )
         .await
         {
             Ok(resp) => resp,
-            Err(err) => {
-                return text_response(StatusCode::BAD_GATEWAY, &format!("Upstream error: {err}"));
+            Err(_) => {
+                return text_response(StatusCode::BAD_GATEWAY, "Upstream request failed");
             }
         };
 
@@ -329,12 +411,21 @@ async fn fetch_upstream_and_respond(
                     .await
                 {
                     Ok(fresh) => {
+                        if !Url::parse(&fresh.url).is_ok_and(|url| hls::allowed(&parsed_url, &url))
+                        {
+                            return text_response(
+                                StatusCode::BAD_GATEWAY,
+                                "Invalid refreshed media URL",
+                            );
+                        }
                         {
                             let mut guard = state.lock_streams();
                             if let Some(existing) = guard.get_mut(&reg.stream_id) {
-                                if existing.target_url == current_url {
-                                    existing.target_url = fresh.url.clone();
-                                    existing.headers = fresh.headers.clone();
+                                if Arc::ptr_eq(&existing.routes, &routes)
+                                    && existing.reg.target_url == current_url
+                                {
+                                    existing.reg.target_url = fresh.url.clone();
+                                    existing.reg.headers = fresh.headers.clone();
                                 }
                             }
                         }
@@ -367,9 +458,18 @@ async fn fetch_upstream_and_respond(
         .get(CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.parse::<u64>().ok())
-        .or_else(|| if is_head { None } else { response.content_length() });
+        .or_else(|| {
+            if is_head {
+                None
+            } else {
+                response.content_length()
+            }
+        });
     let content_range = response.headers().get(CONTENT_RANGE).cloned();
     let accept_ranges = response.headers().get(ACCEPT_RANGES).cloned();
+    let base = response.url().clone();
+    let playlist_hint = hls::is_playlist(&current_url, reg.content_type.as_deref())
+        || hls::is_playlist(base.as_str(), upstream_ct.as_deref());
     let effective_ct = reg.content_type.clone().or(upstream_ct);
 
     if is_head || !status.is_success() {
@@ -380,22 +480,8 @@ async fn fetch_upstream_and_respond(
             content_range,
             accept_ranges,
             is_head,
-            response,
+            Box::pin(response.bytes_stream()),
         );
-    }
-
-    if let Some(unwrapper) = reg.unwrapper.clone() {
-        return handle_unwrapped_response(
-            state,
-            reg,
-            cache_key,
-            unwrapper,
-            response,
-            effective_ct,
-            content_length,
-            client_range,
-        )
-        .await;
     }
 
     let can_cache = status == StatusCode::OK
@@ -407,20 +493,66 @@ async fn fetch_upstream_and_respond(
             reg.seek_cache_enabled,
         );
 
-    if reg.cache_tier == CacheTier::HlsVodSeek && status == StatusCode::OK {
-        let is_playlist = is_hls_playlist_response(&current_url, effective_ct.as_deref());
-        if is_playlist {
-            return handle_hls_playlist_response(
-                state,
-                reg,
-                cache_key,
-                response,
-                effective_ct,
-                client_range,
-                can_cache,
-            )
-            .await;
+    // Some CDNs use an opaque URL and application/octet-stream for every resource.
+    // Probe only the magic bytes and replay all consumed chunks for ordinary media.
+    let mut stream: UpstreamBody = Box::pin(response.bytes_stream());
+    let mut probe = Vec::new();
+    if !playlist_hint || reg.unwrapper.is_some() {
+        let mut prefix = Vec::new();
+        while probe.len() < 10 {
+            match stream.next().await {
+                Some(Ok(chunk)) => {
+                    if chunk.is_empty() {
+                        continue;
+                    }
+                    probe.extend(chunk.iter().take(10 - probe.len()));
+                    prefix.push(Ok(chunk));
+                    if !matches!(probe.first(), Some(0xef | b'#') | None) {
+                        break;
+                    }
+                }
+                Some(Err(_)) => {
+                    return text_response(StatusCode::BAD_GATEWAY, "Upstream read error")
+                }
+                None => break,
+            }
         }
+        stream = Box::pin(futures_util::stream::iter(prefix).chain(stream));
+    }
+    if (playlist_hint || hls::has_header(&probe)) && status != StatusCode::OK {
+        return text_response(StatusCode::BAD_GATEWAY, "Incomplete HLS manifest");
+    }
+    if hls::has_header(&probe) || (playlist_hint && reg.unwrapper.is_none()) {
+        return handle_hls_playlist_response(
+            state,
+            reg,
+            routes,
+            base,
+            stream,
+            content_length,
+            client_range,
+            can_cache.then_some(cache_key),
+        )
+        .await;
+    }
+    if let Some(unwrapper) = reg.unwrapper.clone() {
+        return handle_unwrapped_response(
+            state,
+            reg,
+            routes,
+            base,
+            cache_key,
+            unwrapper,
+            stream,
+            effective_ct,
+            content_length,
+            client_range,
+            playlist_hint,
+        )
+        .await;
+    }
+
+    if reg.cache_tier == CacheTier::HlsVodSeek && status == StatusCode::OK {
         if can_cache {
             let max_seg = state.cache.hls_segment_max_bytes();
             let is_vod = reg
@@ -433,7 +565,7 @@ async fn fetch_upstream_and_respond(
                     state,
                     reg,
                     cache_key,
-                    response,
+                    stream,
                     effective_ct,
                     client_range,
                     max_seg,
@@ -448,7 +580,7 @@ async fn fetch_upstream_and_respond(
                     state,
                     reg,
                     cache_key,
-                    response,
+                    stream,
                     effective_ct,
                     client_range,
                     tier_max,
@@ -465,7 +597,7 @@ async fn fetch_upstream_and_respond(
         content_range,
         accept_ranges,
         false,
-        response,
+        stream,
     )
 }
 
@@ -473,16 +605,18 @@ async fn fetch_upstream_and_respond(
 async fn handle_unwrapped_response(
     state: Arc<ServerState>,
     reg: StreamRegistration,
+    routes: Arc<hls::Routes>,
+    base: Url,
     cache_key: String,
     unwrapper: Arc<dyn MediaTransportUnwrapper>,
-    response: reqwest::Response,
+    mut stream: UpstreamBody,
     fallback_ct: Option<String>,
     content_length: Option<u64>,
     client_range: Option<String>,
+    playlist_hint: bool,
 ) -> Response<ProxyBody> {
     let max_bytes = unwrapper.max_buffered_bytes();
     let probe_target = unwrapper.probe_bytes().min(max_bytes);
-    let mut stream = response.bytes_stream();
     let mut prefix = Vec::with_capacity(probe_target);
 
     while prefix.len() < probe_target {
@@ -497,7 +631,10 @@ async fn handle_unwrapped_response(
                 prefix.extend_from_slice(&chunk);
             }
             Some(Err(err)) => {
-                return text_response(StatusCode::BAD_GATEWAY, &format!("Upstream read error: {err}"));
+                return text_response(
+                    StatusCode::BAD_GATEWAY,
+                    &format!("Upstream read error: {}", err.without_url()),
+                );
             }
             None => break,
         }
@@ -505,6 +642,9 @@ async fn handle_unwrapped_response(
 
     let should_buffer = unwrapper.should_buffer_response(&prefix, content_length);
     if !should_buffer {
+        if playlist_hint {
+            return text_response(StatusCode::BAD_GATEWAY, "Invalid HLS manifest");
+        }
         let prefix_bytes = Bytes::from(prefix);
         if client_range.is_some()
             && content_length
@@ -526,7 +666,7 @@ async fn handle_unwrapped_response(
                     Err(err) => {
                         return text_response(
                             StatusCode::BAD_GATEWAY,
-                            &format!("Upstream read error: {err}"),
+                            &format!("Upstream read error: {}", err.without_url()),
                         );
                     }
                 }
@@ -544,11 +684,12 @@ async fn handle_unwrapped_response(
         let body = if prefix_bytes.is_empty() {
             BodyExt::boxed(StreamBody::new(tail.map(|res| res.map(Frame::data))))
         } else {
-            let head = futures_util::stream::once(std::future::ready(Ok::<
-                Bytes,
-                std::io::Error,
-            >(prefix_bytes)));
-            BodyExt::boxed(StreamBody::new(head.chain(tail).map(|res| res.map(Frame::data))))
+            let head = futures_util::stream::once(std::future::ready(Ok::<Bytes, std::io::Error>(
+                prefix_bytes,
+            )));
+            BodyExt::boxed(StreamBody::new(
+                head.chain(tail).map(|res| res.map(Frame::data)),
+            ))
         };
         let mut builder = Response::builder()
             .status(StatusCode::OK)
@@ -584,7 +725,10 @@ async fn handle_unwrapped_response(
                 full.extend_from_slice(&chunk);
             }
             Err(err) => {
-                return text_response(StatusCode::BAD_GATEWAY, &format!("Upstream read error: {err}"));
+                return text_response(
+                    StatusCode::BAD_GATEWAY,
+                    &format!("Upstream read error: {}", err.without_url()),
+                );
             }
         }
     }
@@ -603,6 +747,21 @@ async fn handle_unwrapped_response(
     };
 
     let content_type = unwrapped.content_type.or(fallback_ct);
+    if playlist_hint
+        || hls::has_header(&unwrapped.payload)
+        || hls::is_playlist(base.as_str(), content_type.as_deref())
+    {
+        return playlist_response(
+            &state,
+            &reg,
+            &routes,
+            &base,
+            unwrapped.payload,
+            Some(&cache_key),
+            client_range.as_deref(),
+            false,
+        );
+    }
     if reg.cache_tier != CacheTier::PermanentOffline {
         let _ = state.cache.put(
             reg.cache_tier,
@@ -621,73 +780,93 @@ async fn handle_unwrapped_response(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_hls_playlist_response(
     state: Arc<ServerState>,
     reg: StreamRegistration,
-    cache_key: String,
-    response: reqwest::Response,
-    content_type: Option<String>,
+    routes: Arc<hls::Routes>,
+    base: Url,
+    mut stream: UpstreamBody,
+    content_length: Option<u64>,
     client_range: Option<String>,
-    can_cache: bool,
+    cache_key: Option<String>,
 ) -> Response<ProxyBody> {
-    let limit = state
-        .cache
-        .tier_max_bytes(CacheTier::HlsVodSeek)
-        .unwrap_or(usize::MAX);
-    let mut stream = response.bytes_stream();
+    if content_length.is_some_and(|len| len > hls::MAX_INPUT as u64) {
+        return text_response(StatusCode::PAYLOAD_TOO_LARGE, "HLS manifest too large");
+    }
     let mut buf = Vec::new();
     while let Some(item) = stream.next().await {
-        match item {
-            Ok(chunk) => {
-                if check_buffer_limit(buf.len(), chunk.len(), limit).is_err() {
-                    let prefix_bytes = Bytes::from(buf);
-                    let head = futures_util::stream::once(std::future::ready(Ok::<
-                        Bytes,
-                        std::io::Error,
-                    >(prefix_bytes)));
-                    let tail = stream.map(|res| {
-                        res.map_err(|err| std::io::Error::new(std::io::ErrorKind::Other, err))
-                    });
-                    let mut builder = Response::builder().status(StatusCode::OK);
-                    if let Some(ref ct) = content_type {
-                        builder = builder.header(CONTENT_TYPE, ct);
-                    }
-                    return finish_response(
-                        builder,
-                        BodyExt::boxed(StreamBody::new(head.chain(tail).map(|res| res.map(Frame::data)))),
-                    );
-                }
-                buf.extend_from_slice(&chunk);
-            }
-            Err(err) => {
-                return text_response(StatusCode::BAD_GATEWAY, &format!("Upstream read error: {err}"));
-            }
+        let Ok(chunk) = item else {
+            return text_response(StatusCode::BAD_GATEWAY, "HLS upstream read error");
+        };
+        if check_buffer_limit(buf.len(), chunk.len(), hls::MAX_INPUT).is_err() {
+            return text_response(StatusCode::PAYLOAD_TOO_LARGE, "HLS manifest too large");
         }
+        buf.extend_from_slice(&chunk);
     }
+    playlist_response(
+        &state,
+        &reg,
+        &routes,
+        &base,
+        Bytes::from(buf),
+        cache_key.as_deref(),
+        client_range.as_deref(),
+        false,
+    )
+}
 
-    let bytes = Bytes::from(buf);
-    if let Ok(text) = std::str::from_utf8(&bytes) {
-        let is_vod = if let Some(prefix) = reg.hls_session_prefix.as_deref() {
+#[allow(clippy::too_many_arguments)]
+fn playlist_response(
+    state: &ServerState,
+    reg: &StreamRegistration,
+    routes: &hls::Routes,
+    base: &Url,
+    bytes: Bytes,
+    cache_key: Option<&str>,
+    client_range: Option<&str>,
+    is_head: bool,
+) -> Response<ProxyBody> {
+    let (Ok(text), Ok(root)) = (std::str::from_utf8(&bytes), Url::parse(&reg.target_url)) else {
+        return text_response(StatusCode::BAD_GATEWAY, "Invalid HLS manifest");
+    };
+    let manifest = match routes.rewrite(text, &root, base, state.port, &state.token) {
+        Ok(value) => value,
+        Err(hls::Error::Invalid) => {
+            return text_response(StatusCode::BAD_GATEWAY, "Invalid HLS manifest")
+        }
+        Err(hls::Error::TooLarge) => {
+            return text_response(StatusCode::PAYLOAD_TOO_LARGE, "HLS manifest too large")
+        }
+    };
+
+    // Master playlists lack ENDLIST even for VOD. Only a media playlist determines
+    // whether this seek session may cache segments.
+    if !manifest.master {
+        let vod = if let Some(prefix) = reg.hls_session_prefix.as_deref() {
             state.cache.record_hls_playlist(prefix, text)
         } else {
             is_vod_hls_playlist(text)
         };
-        if can_cache && is_vod {
+        // Never store a proxy token. A redirected base cannot be reconstructed from
+        // cached raw text, so re-fetch those manifests while still caching segments.
+        if let Some(key) = cache_key
+            .filter(|_| vod && root == *base && reg.cache_tier != CacheTier::PermanentOffline)
+        {
             let _ = state.cache.put(
-                CacheTier::HlsVodSeek,
-                &cache_key,
-                bytes.clone(),
-                content_type.clone(),
-                write_options(&reg),
+                reg.cache_tier,
+                key,
+                bytes,
+                Some(hls::MIME.to_owned()),
+                write_options(reg),
             );
         }
     }
-
     build_bytes_response(
-        bytes,
-        content_type.as_deref(),
-        client_range.as_deref(),
-        false,
+        Bytes::from(manifest.text),
+        Some(hls::MIME),
+        client_range,
+        is_head,
     )
 }
 
@@ -695,12 +874,11 @@ async fn handle_bounded_cached_response(
     state: Arc<ServerState>,
     reg: StreamRegistration,
     cache_key: String,
-    response: reqwest::Response,
+    mut stream: UpstreamBody,
     content_type: Option<String>,
     client_range: Option<String>,
     limit: usize,
 ) -> Response<ProxyBody> {
-    let mut stream = response.bytes_stream();
     let mut buf = Vec::new();
     while let Some(item) = stream.next().await {
         match item {
@@ -724,13 +902,18 @@ async fn handle_bounded_cached_response(
                     }
                     return finish_response(
                         builder,
-                        BodyExt::boxed(StreamBody::new(head.chain(tail).map(|res| res.map(Frame::data)))),
+                        BodyExt::boxed(StreamBody::new(
+                            head.chain(tail).map(|res| res.map(Frame::data)),
+                        )),
                     );
                 }
                 buf.extend_from_slice(&chunk);
             }
             Err(err) => {
-                return text_response(StatusCode::BAD_GATEWAY, &format!("Upstream read error: {err}"));
+                return text_response(
+                    StatusCode::BAD_GATEWAY,
+                    &format!("Upstream read error: {}", err.without_url()),
+                );
             }
         }
     }
@@ -751,7 +934,10 @@ async fn handle_bounded_cached_response(
     )
 }
 
-fn build_upstream_headers(reg_headers: &[(String, String)], range_header: Option<&str>) -> HeaderMap {
+fn build_upstream_headers(
+    reg_headers: &[(String, String)],
+    range_header: Option<&str>,
+) -> HeaderMap {
     let mut headers = HeaderMap::new();
     for (name, value) in reg_headers {
         if let (Ok(header_name), Ok(header_value)) = (
@@ -825,7 +1011,7 @@ fn build_passthrough_response(
     content_range: Option<HeaderValue>,
     accept_ranges: Option<HeaderValue>,
     is_head: bool,
-    response: reqwest::Response,
+    stream: UpstreamBody,
 ) -> Response<ProxyBody> {
     let mut builder = Response::builder().status(status);
     if let Some(ct) = content_type {
@@ -843,7 +1029,7 @@ fn build_passthrough_response(
     let body = if is_head {
         empty_body()
     } else {
-        let stream = response.bytes_stream().map(|res| {
+        let stream = stream.map(|res| {
             res.map(Frame::data)
                 .map_err(|err| std::io::Error::new(std::io::ErrorKind::Other, err))
         });
@@ -858,7 +1044,10 @@ fn range_not_satisfiable(total_len: u64) -> Response<ProxyBody> {
         .header(ACCEPT_RANGES, "bytes")
         .header(CONTENT_RANGE, format!("bytes */{total_len}"))
         .header(CONTENT_TYPE, "text/plain; charset=utf-8");
-    finish_response(builder, full_body(Bytes::from_static(b"Range Not Satisfiable")))
+    finish_response(
+        builder,
+        full_body(Bytes::from_static(b"Range Not Satisfiable")),
+    )
 }
 
 fn text_response(status: StatusCode, msg: &str) -> Response<ProxyBody> {
@@ -906,20 +1095,6 @@ fn cache_key_for_registration(reg: &StreamRegistration) -> String {
         }
     }
     reg.stream_id.clone()
-}
-
-fn is_hls_playlist_response(url: &str, content_type: Option<&str>) -> bool {
-    let base_url = url.split('?').next().unwrap_or(url);
-    let base_url = base_url.split('#').next().unwrap_or(base_url);
-    if base_url.to_ascii_lowercase().ends_with(".m3u8") {
-        return true;
-    }
-    content_type
-        .map(|ct| {
-            let lower = ct.to_ascii_lowercase();
-            lower.contains("mpegurl")
-        })
-        .unwrap_or(false)
 }
 
 fn extract_stream_id(path: &str) -> Option<String> {

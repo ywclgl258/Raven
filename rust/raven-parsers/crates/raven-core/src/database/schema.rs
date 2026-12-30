@@ -10,6 +10,23 @@ const SCHEMA_V20_JSON: &str = include_str!(
     "../../../../../../core/database/schemas/com.raven.app.core.database.RavenDatabase/20.json"
 );
 
+pub(super) const LATER: &str = "watch-later";
+pub(super) const DEFAULT_NAME: &str = "稍后看";
+
+#[cfg(feature = "sqlite")]
+pub(super) fn identity_hash() -> Option<&'static str> {
+    static IDENTITY: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
+        let doc: serde_json::Value = serde_json::from_str(SCHEMA_V20_JSON).ok()?;
+        Some(
+            doc.get("database")?
+                .get("identityHash")?
+                .as_str()?
+                .to_owned(),
+        )
+    });
+    IDENTITY.as_deref()
+}
+
 #[cfg(feature = "sqlite")]
 pub(super) fn v20_setup_and_ddl() -> Option<(Vec<String>, Vec<String>)> {
     let doc: serde_json::Value = serde_json::from_str(SCHEMA_V20_JSON).ok()?;

@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 pub type Window = VecDeque<(String, i64)>;
 
 pub const MAX_UNITS: usize = 128;
-pub const MAX_NAME_BYTES: usize = 4096;
+pub use super::file_download::MAX_NAME_BYTES;
 
 #[derive(Default)]
 struct Runs {
@@ -163,9 +163,9 @@ impl FileRun {
 
 pub fn probe_file(job: i64, online: bool, units: Window) -> Option<(i32, i32, bool)> {
     if units.len() > MAX_UNITS
-        || units.iter().any(|(name, expected)| {
-            !valid_name(name) || name.len() > MAX_NAME_BYTES || *expected < -1
-        })
+        || units
+            .iter()
+            .any(|(name, expected)| !valid_name(name) || *expected < -1)
     {
         return None;
     }

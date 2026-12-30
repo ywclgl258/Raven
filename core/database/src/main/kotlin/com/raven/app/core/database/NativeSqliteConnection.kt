@@ -3,11 +3,21 @@ package com.raven.app.core.database
 import com.raven.app.core.common.NativeBackupPreview
 import com.raven.app.core.common.NativeScheduling
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.database.converter.RavenMediaTypeConverters
+import com.raven.app.core.database.domain.SmartShelfEvaluator
+import com.raven.app.core.database.domain.catalogEntry
+import com.raven.app.core.database.domain.shelfFilter
+import com.raven.app.core.database.mapper.sanitized
+import com.raven.app.core.database.model.SmartShelfEntry
+import com.raven.app.core.database.model.SmartShelfOverview
+import com.raven.app.core.database.repository.cachedTags
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SmartShelf
 import java.io.Closeable
 
 /**
- * P4/P9: JNI handle to the Rust-owned SQLite connection layer (operations 550..566,
- * available when `libraven_parsers` is built with the `sqlite` feature). Responses start
+ * P4/P9: JNI handle to the Rust-owned SQLite connection layer (operations 550..566, 568, 569 and 571..573,
+ * provided by Android's `libraven_core.so` through the `raven-parsers/sqlite` feature). Responses start
  * with a status flag; SQLite failures surface as [IllegalStateException] with the native
  * message instead of an empty result.
  */
@@ -37,6 +47,82 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
             map(List(count(Int.SIZE_BYTES)) { readSqlValue() })
         }
     }
+
+    private val mediaTypes = RavenMediaTypeConverters()
+
+    private fun RustParsers.Packet.visibility(policy: PrivateLibraryVisibility?) {
+        check(policy?.restoring != true)
+        flag(policy?.revealPrivate == true)
+        strings(policy?.hiddenSiteIds.orEmpty().map { it.value })
+    }
+
+    private fun RustParsers.Frame.work(): SmartShelfEntry {
+        val site = SiteId(text())
+        val media = text()
+        val kind = mediaTypes.toMediaKind(text())
+        val title = text()
+        val url = text()
+        val cover = text()
+        val status = text().takeIf { it.isNotEmpty() }?.let(mediaTypes::toDownloadStatus)
+        return catalogEntry(site, media, kind, title, url, cover, status) { cachedTags { text() } }
+    }
+
+    internal fun catalogPage(
+        offset: Int,
+        policy: PrivateLibraryVisibility?,
+    ): Pair<Boolean, List<SmartShelfEntry>> = outcome(571, {
+        int(offset)
+        visibility(policy)
+    }) {
+        flag() to List(count(56)) { work() }
+    }
+
+    // Legacy tag JSON and oversized frames use the paged catalog with the same rule evaluator.
+    // SQL errors always propagate. No partial rule result can be displayed.
+    private fun <T> filteredCatalog(
+        operation: Int,
+        policy: PrivateLibraryVisibility?,
+        shelves: List<SmartShelf>,
+        now: Long,
+        decode: RustParsers.Frame.(SmartShelf, Int) -> T,
+    ): List<T>? {
+        if (shelves.isEmpty()) return emptyList()
+        return RustParsers.request(operation, {
+            int(handle)
+            visibility(policy)
+            int(shelves.size)
+            for (shelf in shelves) {
+                shelfFilter(shelf, shelf.filterSpec.sanitized(), now, SmartShelfEvaluator.MAX_RESULTS)
+            }
+        }) {
+            if (!flag()) error(text())
+            if (!flag()) emptyList()
+            else {
+                require(count(8) == shelves.size)
+                shelves.map { shelf -> decode(shelf, int().also { require(it >= 0) }) }
+            }
+        }?.takeIf { it.isNotEmpty() }
+    }
+
+    internal fun shelfOverviews(
+        policy: PrivateLibraryVisibility?,
+        shelves: List<SmartShelf>,
+        now: Long,
+    ): List<SmartShelfOverview>? = filteredCatalog(572, policy, shelves, now) { shelf, total ->
+        val size = count(Int.SIZE_BYTES)
+        require(size <= minOf(3, total))
+        SmartShelfOverview(shelf, total, List(size) { text() })
+    }
+
+    internal fun shelfEntries(
+        policy: PrivateLibraryVisibility?,
+        shelf: SmartShelf,
+        now: Long,
+    ): List<SmartShelfEntry>? = filteredCatalog(573, policy, listOf(shelf), now) { _, total ->
+        val size = count(56)
+        require(size == minOf(SmartShelfEvaluator.MAX_RESULTS, total))
+        List(size) { work() }
+    }?.single()
 
     fun takeCommittedChanges(): List<String> =
         outcome(554, {}) { List(count(Int.SIZE_BYTES)) { text() } }
@@ -186,6 +272,8 @@ class NativeSqliteConnection private constructor(private val handle: Int) : Clos
     }
 
     companion object {
+        internal fun fromLibraryHandle(handle: Int): NativeSqliteConnection = NativeSqliteConnection(handle)
+
         fun openInMemory(): NativeSqliteConnection = open("")
 
         /**

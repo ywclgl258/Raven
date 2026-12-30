@@ -7,7 +7,7 @@ import com.raven.app.core.database.dao.ShelfDao
 import com.raven.app.core.database.dao.ShelfItemDao
 import com.raven.app.core.database.entity.ShelfItemEntity
 import com.raven.app.core.database.mapper.toEntity
-import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.rustRunner
 import com.raven.app.core.database.read
 import com.raven.app.core.database.write
 import com.raven.app.core.database.writeBatch
@@ -46,7 +46,7 @@ internal class ShelfItemOperations(
             if (shelfId == Shelf.WATCH_LATER_ID) ensureWatchLater()
             val shelf = requireNotNull(findShelf(shelfId)) { "Shelf not found: $shelfId" }
             val now = clock()
-            val count = transactionRunner.nativeRoom?.writeBatch(
+            val count = transactionRunner.rustRunner?.writeBatch(
                 Change.AddShelfItem, items.map { it.appendArguments(shelfId, now) },
             ) ?: appendWithDao(shelfId, items, now)
             if (count > 0) touch(shelfId, nextModifiedAt(shelf.modifiedAt))
@@ -137,7 +137,7 @@ internal class ShelfItemOperations(
             key = { it.siteId to it.mediaId }, position = ShelfItemEntity::position,
         ) ?: fallbackPositions(existing, keys, delta)
         val changes = plan.changes ?: return@transactionRunner false
-        transactionRunner.nativeRoom?.writeBatch(
+        transactionRunner.rustRunner?.writeBatch(
             Change.PositionShelfItem, changes.map { (row, position) -> arrayOf<Any?>(shelfId, row.siteId, row.mediaId, position) },
         ) ?: changes.forEach { (row, position) ->
             checkNotNull(shelfItemDao).updatePosition(shelfId, row.siteId, row.mediaId, position)

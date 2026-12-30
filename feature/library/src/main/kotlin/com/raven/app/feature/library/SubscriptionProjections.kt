@@ -1,5 +1,6 @@
 package com.raven.app.feature.library
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.SearchScope
@@ -25,35 +26,55 @@ internal fun deriveSubscriptionGroups(
     inbox: List<UpdateInboxItem>,
     eligibleSiteIds: Set<SiteId>,
 ): List<SubscriptionGroup> {
-    val unreadBySource = inbox.filter { it.sourceKind == InboxSourceKind.TAG_SUBSCRIPTION && !it.isRead }
-        .groupingBy { it.sourceId }.eachCount()
-    return subscriptions.groupBy { it.scope to it.slug }.map { (key, rows) ->
-        val (scope, slug) = key
-        val sortedRows = rows.sortedWith(
-            compareBy<TagSubscription> { it.siteId.value }.thenBy { it.sortOrder }.thenBy { it.label },
-        )
-        val siteIds = sortedRows.mapTo(linkedSetOf()) { it.siteId }
-        val sourceIds = sortedRows.mapTo(linkedSetOf()) { SubscriptionSyncRunner.subscriptionSourceId(it) }
-        val coverage = when {
-            siteIds.size <= 1 -> SubscriptionCoverage.SINGLE
-            eligibleSiteIds.size > 1 && siteIds.containsAll(eligibleSiteIds) -> SubscriptionCoverage.ALL
-            else -> SubscriptionCoverage.MULTI
-        }
-        SubscriptionGroup(
-            key = "${scope.name}:$slug",
-            slug = slug,
-            label = sortedRows.firstOrNull { it.label.isNotBlank() }?.let(::subscriptionDisplayLabel)
-                ?: if (scope == SearchScope.TAG) TagDisplayText.display(slug) else slug,
-            scope = scope,
-            coverage = coverage,
-            subscriptions = sortedRows,
-            siteCount = siteIds.size,
-            unreadCount = sourceIds.sumOf { unreadBySource[it] ?: 0 },
-        )
-    }.sortedWith(
-        compareBy<SubscriptionGroup> { group -> group.subscriptions.minOf { it.sortOrder } }
-            .thenBy { it.label.lowercase() }
-            .thenBy { it.scope.name }
-            .thenBy { it.slug },
-    )
+    if (subscriptions.isEmpty()) return emptyList()
+    return checkNotNull(
+        RustParsers.request(733, {
+            text("SUBSCRIPTION_GROUPS")
+            strings(eligibleSiteIds.map { it.value })
+            int(inbox.size)
+            inbox.forEach { item ->
+                flag(item.sourceKind == InboxSourceKind.TAG_SUBSCRIPTION)
+                flag(item.isRead)
+                text(item.sourceId)
+            }
+            int(subscriptions.size)
+            subscriptions.forEach { sub ->
+                text(sub.scope.name)
+                text(sub.slug)
+                text(sub.siteId.value)
+                int(sub.sortOrder)
+                text(sub.label)
+                text(if (sub.label.isNotBlank()) subscriptionDisplayLabel(sub) else "")
+                text(if (sub.scope == SearchScope.TAG) TagDisplayText.display(sub.slug) else sub.slug)
+                text(SubscriptionSyncRunner.subscriptionSourceId(sub))
+            }
+        }) {
+            val groupCount = count(Int.SIZE_BYTES * 8)
+            List(groupCount) {
+                val key = text()
+                val scope = SearchScope.valueOf(text())
+                val slug = text()
+                val label = text()
+                val coverage = when (int()) {
+                    0 -> SubscriptionCoverage.SINGLE
+                    1 -> SubscriptionCoverage.MULTI
+                    2 -> SubscriptionCoverage.ALL
+                    else -> error("Invalid subscription coverage code")
+                }
+                val siteCount = int()
+                val unreadCount = int()
+                val rows = indices(subscriptions.size).map { subscriptions[it] }
+                SubscriptionGroup(
+                    key = key,
+                    slug = slug,
+                    label = label,
+                    scope = scope,
+                    coverage = coverage,
+                    subscriptions = rows,
+                    siteCount = siteCount,
+                    unreadCount = unreadCount,
+                )
+            }
+        },
+    ) { "Rust subscription groups (op 733) unavailable" }
 }

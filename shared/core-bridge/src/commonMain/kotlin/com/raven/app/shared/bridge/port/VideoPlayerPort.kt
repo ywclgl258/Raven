@@ -9,6 +9,7 @@ data class VideoSubtitleTrack(
     val language: String = "",
     val url: String? = null,
     val external: Boolean = false,
+    val mimeType: String? = null,
 )
 
 /** Subtitle rendering style and timing offset parameters. */
@@ -41,6 +42,8 @@ data class VideoMediaRequest(
     val outroStartMs: Long? = null,
     val siteId: String = "",
     val streamId: String = "",
+    val isHls: Boolean = false,
+    val incognito: Boolean = false,
 )
 
 /** Playback lifecycle states emitted by platform video backends. */

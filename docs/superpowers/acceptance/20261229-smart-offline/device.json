@@ -1,0 +1,60 @@
+[
+  {
+    "api": 24,
+    "write_pid": 3375,
+    "reopen_pid": 3559,
+    "expired_revision": 2,
+    "fresh_revision": 3,
+    "partial_bytes": 384022,
+    "resume_offset": 7989,
+    "attempt": 2,
+    "offline_sha256": [
+      "6e49db6ecc812f32cb043fb3c02e4aea55329fa8df27724c5b4e2a76ed57c360",
+      "71d9aeaf8e698aa8598b22423dd3c0551343456629a1cf00bbbc2c39b68bf606"
+    ],
+    "playing_ms": [
+      12000,
+      24000
+    ],
+    "reopen_clicks": [
+      "智能书架",
+      "1 项作品",
+      "Raven Audio QA",
+      "2 · Track 2"
+    ],
+    "standalone_pids": [
+      3402,
+      3438
+    ],
+    "standalone_plugins": 39
+  },
+  {
+    "api": 34,
+    "write_pid": 3552,
+    "reopen_pid": 4167,
+    "expired_revision": 2,
+    "fresh_revision": 3,
+    "partial_bytes": 344064,
+    "resume_offset": 7989,
+    "attempt": 2,
+    "offline_sha256": [
+      "6e49db6ecc812f32cb043fb3c02e4aea55329fa8df27724c5b4e2a76ed57c360",
+      "71d9aeaf8e698aa8598b22423dd3c0551343456629a1cf00bbbc2c39b68bf606"
+    ],
+    "playing_ms": [
+      12000,
+      24000
+    ],
+    "reopen_clicks": [
+      "智能书架",
+      "1 项作品",
+      "Raven Audio QA",
+      "2 · Track 2"
+    ],
+    "standalone_pids": [
+      3791,
+      3843
+    ],
+    "standalone_plugins": 39
+  }
+]

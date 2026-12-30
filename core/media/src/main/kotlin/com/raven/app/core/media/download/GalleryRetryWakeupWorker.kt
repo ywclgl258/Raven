@@ -6,14 +6,18 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ListenableWorker.Result as WorkResult
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -45,11 +49,7 @@ class GalleryRetryWakeupWorker(
             RavenLog.w("GalleryRetryWakeup", "Unable to resume download", failure)
             false
         }
-        val retry = checkNotNull(RustParsers.request(727, {
-            text("RESUMED")
-            flag(resumed)
-        }) { flag() }) { "Rust op 727 unavailable" }
-        return if (retry) Result.retry() else Result.success()
+        return downloadWakeupResult(resumed)
     }
 
     companion object {
@@ -57,26 +57,50 @@ class GalleryRetryWakeupWorker(
         private const val FILE_TASK_ID = "fileTaskId"
 
         fun schedule(context: Context, taskId: String, delayMs: Long, file: Boolean = false) {
-            val (request, policy) = checkNotNull(RustParsers.request(727, {
-                text("WAKEUP")
-                long(delayMs)
-            }) {
-                val intervalMs = long()
-                val constraints = Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.valueOf(text()))
-                    .setRequiresBatteryNotLow(flag())
-                    .build()
-                OneTimeWorkRequestBuilder<GalleryRetryWakeupWorker>()
-                    .apply {
-                        if (file) setInputData(Data.Builder().putString(FILE_TASK_ID, taskId).build())
-                    }
-                    .setInitialDelay(intervalMs, TimeUnit.MILLISECONDS)
-                    .setConstraints(constraints)
-                    .setBackoffCriteria(BackoffPolicy.valueOf(text()), long(), TimeUnit.MILLISECONDS)
-                    .build() to ExistingWorkPolicy.valueOf(text())
-            }) { "Rust op 727 unavailable" }
-            WorkManager.getInstance(context.applicationContext)
-                .enqueueUniqueWork("$UNIQUE_WORK_NAME:$taskId", policy, request)
+            val request = OneTimeWorkRequestBuilder<GalleryRetryWakeupWorker>()
+            if (file) request.setInputData(Data.Builder().putString(FILE_TASK_ID, taskId).build())
+            enqueueDownloadWakeup(context, "$UNIQUE_WORK_NAME:$taskId", delayMs, DownloadWakeup.WAKEUP, request)
         }
     }
+}
+
+enum class DownloadWakeup { WAKEUP, QUEUE_WAKEUP }
+
+/** Submit Rust's one-time wakeup plan verbatim, including how duplicate work is handled. */
+fun enqueueDownloadWakeup(
+    context: Context,
+    name: String,
+    delayMs: Long,
+    mode: DownloadWakeup,
+    builder: OneTimeWorkRequest.Builder,
+): Operation {
+    val (request, policy) = checkNotNull(RustParsers.request(727, {
+        text(mode.name)
+        long(delayMs)
+    }) {
+        val intervalMs = long()
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.valueOf(text()))
+            .setRequiresBatteryNotLow(flag())
+            .build()
+        builder.setInitialDelay(intervalMs, TimeUnit.MILLISECONDS)
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.valueOf(text()), long(), TimeUnit.MILLISECONDS)
+            .build() to ExistingWorkPolicy.valueOf(text())
+    }) { "Rust op 727 unavailable" }
+    return WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(name, policy, request)
+}
+
+/** KEEP can retain an older request. Observe the unique name, including an already pruned result. */
+suspend fun awaitDownloadWakeupFinished(context: Context, name: String) {
+    WorkManager.getInstance(context.applicationContext).getWorkInfosForUniqueWorkFlow(name)
+        .first { rows -> rows.all { it.state.isFinished } }
+}
+
+fun downloadWakeupResult(resumed: Boolean): WorkResult {
+    val retry = checkNotNull(RustParsers.request(727, {
+        text("RESUMED")
+        flag(resumed)
+    }) { flag() }) { "Rust op 727 unavailable" }
+    return if (retry) WorkResult.retry() else WorkResult.success()
 }

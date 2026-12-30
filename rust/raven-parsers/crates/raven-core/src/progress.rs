@@ -29,12 +29,7 @@ impl Watch {
         })
     }
     fn done(&self) -> bool {
-        let end = if self.duration <= 40_000 {
-            self.duration
-        } else {
-            self.duration - 20_000
-        };
-        self.complete || (!self.audio && end > 0 && self.pos >= end)
+        raven_library::watch_done(self.pos, self.duration, self.complete, self.audio)
     }
 }
 
@@ -52,7 +47,7 @@ impl Reading {
         })
     }
     fn done(&self) -> bool {
-        self.complete || self.total > 0 && self.page >= self.total
+        raven_library::reading_done(self.page.into(), self.total.into(), self.complete)
     }
 }
 

@@ -1,0 +1,135 @@
+{
+  "emulator": [
+    {
+      "api": 24,
+      "apk": {
+        "com.raven.app.debug": "b79e5eb69480b89c24f7d6cb0edbc880fdaf9151acdc0ea6e478964af861f819",
+        "com.raven.app.debug.test": "281e0284b0846fefcab552c4c513f0f2530cb54b7bd18395c4f90bd0294fd15e"
+      },
+      "count": 10,
+      "tests": [
+        "androidKeyStoreVaultInteropAndNineSiteSessionAadIsolation",
+        "bundledPluginsMatchLiveSiteIdsKindsAndDigests",
+        "coldStartMatchesDefaultAndroidForAllLiveAndFrozenPreferences",
+        "collectionsRemainConsistentAfterReopen",
+        "copiesCurrentV20LibraryAndPreferencesWithoutChangingTheSource",
+        "cutoverHoldsOffBothDefaultStoresUntilTheV21LeaseCloses",
+        "libraryRoundTripMatchesDesktop",
+        "readerProgressSurvivesReopen",
+        "upgradesDbAndIdempotentlyImportsLegacyDataStoreWithFts4",
+        "verifiesPinV2Rvnbk02DualRootStorageMigrationAndLoopbackProxy"
+      ],
+      "network": "isolated",
+      "startup": {
+        "servicesWhileBlocked": 4,
+        "foregroundServices": 0,
+        "workerRuns": 1,
+        "workerAttemptsWhileBlocked": 2,
+        "startupWaitMs": 10502
+      },
+      "additionalTests": [
+        "com.raven.app.v2.StartupLeaseTest",
+        "com.raven.app.RavenColdLockTest"
+      ]
+    },
+    {
+      "api": 34,
+      "apk": {
+        "com.raven.app.debug": "b79e5eb69480b89c24f7d6cb0edbc880fdaf9151acdc0ea6e478964af861f819",
+        "com.raven.app.debug.test": "281e0284b0846fefcab552c4c513f0f2530cb54b7bd18395c4f90bd0294fd15e"
+      },
+      "count": 10,
+      "tests": [
+        "androidKeyStoreVaultInteropAndNineSiteSessionAadIsolation",
+        "bundledPluginsMatchLiveSiteIdsKindsAndDigests",
+        "coldStartMatchesDefaultAndroidForAllLiveAndFrozenPreferences",
+        "collectionsRemainConsistentAfterReopen",
+        "copiesCurrentV20LibraryAndPreferencesWithoutChangingTheSource",
+        "cutoverHoldsOffBothDefaultStoresUntilTheV21LeaseCloses",
+        "libraryRoundTripMatchesDesktop",
+        "readerProgressSurvivesReopen",
+        "upgradesDbAndIdempotentlyImportsLegacyDataStoreWithFts4",
+        "verifiesPinV2Rvnbk02DualRootStorageMigrationAndLoopbackProxy"
+      ],
+      "network": "isolated",
+      "startup": {
+        "foregroundServices": 4,
+        "servicesWhileBlocked": 4,
+        "startupWaitMs": 10502,
+        "workerAttemptsWhileBlocked": 2,
+        "workerRuns": 1
+      },
+      "additionalTests": [
+        "com.raven.app.v2.StartupLeaseTest",
+        "com.raven.app.RavenColdLockTest"
+      ]
+    }
+  ],
+  "debugX86_64": {
+    "lib/x86_64/libraven_core.so": "9da4bca14714ec4defa6514d0a2b210f110bc6a8254a4a4740b976987e1f6211",
+    "lib/x86_64/libraven_parsers.so": "a62216f5ea18bdfdf64e091ec4ad06eebff432a191adab6396fc800625db971d"
+  },
+  "beforeStartupFix": {
+    "lib/x86_64/libraven_core.so": "9da4bca14714ec4defa6514d0a2b210f110bc6a8254a4a4740b976987e1f6211",
+    "lib/x86_64/libraven_parsers.so": "a24bfa5ba1ea156610edfedcf4dcfd6db2b2b7968e5440324464643f5745f2ee"
+  },
+  "matchedPlugins": 39,
+  "v2": {
+    "app": {
+      "id": "com.raven.app.debug",
+      "sha256": "155056bb5e82896395ea349f5f2b6f173916d7e37efdd70fc6f6b24ecea1efcc",
+      "native": [
+        "lib/arm64-v8a/libraven_core.so",
+        "lib/arm64-v8a/libraven_parsers.so",
+        "lib/armeabi-v7a/libraven_core.so",
+        "lib/x86_64/libraven_core.so"
+      ],
+      "wasm": 39
+    },
+    "test": {
+      "id": "com.raven.app.debug.test",
+      "sha256": "281e0284b0846fefcab552c4c513f0f2530cb54b7bd18395c4f90bd0294fd15e",
+      "native": [],
+      "wasm": 0
+    },
+    "tests": {
+      "shared/core-bridge": 11,
+      "shared/designsystem": 17,
+      "shared/feature-reader": 10,
+      "shared/feature-browse": 10,
+      "shared/feature-player": 7,
+      "shared/feature-library": 9,
+      "shared/feature-settings": 4,
+      "shared/ui-shell": 6,
+      "apps/windowsApp": 16,
+      "app": 13,
+      "core/media": 3
+    }
+  },
+  "default": {
+    "app": {
+      "id": "com.raven.app.debug",
+      "sha256": "90c20292959ceb5aa94dee72f500094db91ee88d1fa2bb1198fe5749b18ce05a",
+      "native": [
+        "lib/arm64-v8a/libraven_parsers.so"
+      ],
+      "wasm": 0
+    },
+    "test": {
+      "id": "com.raven.app.debug.test",
+      "sha256": "64ad08be5f0cd118c13dd37e8c1c955110802ef82564daeff341b17bac0fa864",
+      "native": [],
+      "wasm": 0
+    }
+  },
+  "defaultJvmTests": {
+    "com.raven.app.AppLockSessionCoordinatorTest": 7,
+    "com.raven.app.DefaultAppStartupTest": 2,
+    "com.raven.app.core.database.CutoverDatabaseTest": 16,
+    "com.raven.app.core.database.LibraryFtsMigrationTest": 7,
+    "com.raven.app.core.database.NativeSchemaMigrationTest": 3,
+    "com.raven.app.feature.settings.SettingsPrivacyTest": 3
+  },
+  "defaultRustTests": 847,
+  "rustWorkspaceTests": 220
+}

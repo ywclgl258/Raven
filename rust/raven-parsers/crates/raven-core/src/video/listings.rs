@@ -700,6 +700,7 @@ impl BrowseFields<'_> {
 
 fn browse_card(kind: i32, item: ElementRef<'_>, detail: bool, out: &mut Vec<u8>) -> Option<()> {
     let mut image = item.select(css!("img")).next();
+    let mut fallback_src = None;
     let mut date = Vec::new();
     let mut rating = None;
     let mut views = None;
@@ -713,9 +714,14 @@ fn browse_card(kind: i32, item: ElementRef<'_>, detail: bool, out: &mut Vec<u8>)
             if !detail && title.is_empty() {
                 return Some(());
             }
-            image = item.select(css!("img[src]")).next();
+            image = item.select(css!("img[data-src],img[data-original]")).next();
+            // Keep one ordinary src if the lazy image only offers unusable URLs.
+            fallback_src = item
+                .select(css!("img[src]"))
+                .find(|img| Some(*img) != image)
+                .and_then(|img| img.attr("src"));
             rating = stars(&first(item, css!(".video-item-rating")));
-            &["src"]
+            &["data-src", "data-original", "src"]
         }
         171 => {
             let heading = first(item, css!("h3"));
@@ -826,7 +832,13 @@ fn browse_card(kind: i32, item: ElementRef<'_>, detail: bool, out: &mut Vec<u8>)
         quality,
         dates: &date,
     }
-    .emit(out, covers.iter().filter_map(|k| image?.attr(k)))?;
+    .emit(
+        out,
+        covers
+            .iter()
+            .filter_map(|k| image?.attr(k))
+            .chain(fallback_src),
+    )?;
     put_int(out, links.len() as i32);
     for link in links {
         let href = link.attr("href")?;
@@ -1418,6 +1430,34 @@ mod tests {
         }
         assert!(parse(152, "<h1>Broken</h1><script>No results</script>").is_none());
         assert!(parse(152, "<p>無結果</p>").is_none());
+    }
+
+    #[test]
+    fn hohoj_keeps_lazy_thumbnail_candidates_before_the_placeholder() {
+        let html = r#"<div class="video-item"><a href="/video?id=42">
+            <img src="/icon.png"><img src="data:image/gif,x" data-src="//cdn-1.ggjav.com/a.webp" data-original="/b.jpg">
+            <img src="/unrelated.jpg">
+            <span class="video-item-title">Clip</span></a></div>"#;
+        let bytes = browse(170, html).unwrap();
+        let mut frame = Reader(&bytes);
+        frame.int().unwrap();
+        frame.strings().unwrap();
+        assert_eq!(frame.text(), Some("Clip"));
+        frame.text().unwrap();
+        frame.int().unwrap();
+        frame.long().unwrap();
+        frame.int().unwrap();
+        frame.int().unwrap();
+        frame.strings().unwrap();
+        assert_eq!(
+            frame.strings(),
+            Some(vec![
+                "//cdn-1.ggjav.com/a.webp",
+                "/b.jpg",
+                "data:image/gif,x",
+                "/icon.png"
+            ])
+        );
     }
 
     #[test]

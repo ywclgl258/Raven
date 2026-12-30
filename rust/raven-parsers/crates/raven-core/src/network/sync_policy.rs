@@ -79,8 +79,56 @@ pub fn update(mut r: Reader<'_>) -> Option<Vec<u8>> {
     match mode {
         0 => is_newer_tag(r),
         1 => choose_asset(r),
+        2 => parse_semver_wire(r),
+        3 => compare_semver_wire(r),
         _ => None,
     }
+}
+
+fn parse_semver_wire(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let raw = r.text()?;
+    r.finish()?;
+    let mut out = Vec::new();
+    match parse_semver(raw) {
+        None => put_int(&mut out, 0),
+        Some(v) => {
+            put_int(&mut out, 1);
+            put_int(&mut out, v.numbers.len() as i32);
+            for n in v.numbers {
+                put_int(&mut out, n);
+            }
+            match v.prerelease {
+                None => put_int(&mut out, 0),
+                Some(pre) => {
+                    put_int(&mut out, 1);
+                    put_text(&mut out, &pre);
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+fn compare_semver_wire(mut r: Reader<'_>) -> Option<Vec<u8>> {
+    let a = r.text()?;
+    let b = r.text()?;
+    r.finish()?;
+    let mut out = Vec::new();
+    match (parse_semver(a), parse_semver(b)) {
+        (Some(va), Some(vb)) => {
+            put_int(&mut out, 1);
+            put_int(
+                &mut out,
+                match compare_versions(&va, &vb) {
+                    Ordering::Less => -1,
+                    Ordering::Equal => 0,
+                    Ordering::Greater => 1,
+                },
+            );
+        }
+        _ => put_int(&mut out, 0),
+    }
+    Some(out)
 }
 
 fn is_newer_tag(mut r: Reader<'_>) -> Option<Vec<u8>> {
@@ -749,5 +797,43 @@ mod tests {
             ),
             (4, String::new(), String::new())
         );
+    }
+
+    #[test]
+    fn semver_wire_modes_parse_and_compare() {
+        let mut parse_ok = Vec::new();
+        put_int(&mut parse_ok, 2);
+        put_text(&mut parse_ok, "v1.2.3-rc.1+build");
+        let out = update(Reader(&parse_ok)).unwrap();
+        let mut r = Reader(&out);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.int(), Some(3));
+        assert_eq!((r.int(), r.int(), r.int()), (Some(1), Some(2), Some(3)));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.text(), Some("rc.1"));
+        assert!(r.finish().is_some());
+
+        let mut parse_bad = Vec::new();
+        put_int(&mut parse_bad, 2);
+        put_text(&mut parse_bad, "not-a-version");
+        assert_eq!(update(Reader(&parse_bad)), Some(0_i32.to_be_bytes().to_vec()));
+
+        let mut cmp = Vec::new();
+        put_int(&mut cmp, 3);
+        put_text(&mut cmp, "1.2.3-alpha.1");
+        put_text(&mut cmp, "1.2.3");
+        let out = update(Reader(&cmp)).unwrap();
+        let mut r = Reader(&out);
+        assert_eq!((r.int(), r.int()), (Some(1), Some(-1)));
+        assert!(r.finish().is_some());
+
+        let mut cmp_bad = Vec::new();
+        put_int(&mut cmp_bad, 3);
+        put_text(&mut cmp_bad, "1.2");
+        put_text(&mut cmp_bad, "bad");
+        assert_eq!(update(Reader(&cmp_bad)), Some(0_i32.to_be_bytes().to_vec()));
+
+        parse_ok.push(0);
+        assert_eq!(update(Reader(&parse_ok)), None);
     }
 }

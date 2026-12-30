@@ -51,6 +51,7 @@ pub enum DownloadError {
 impl From<raven_net::NetError> for DownloadError {
     fn from(err: raven_net::NetError) -> Self {
         match err {
+            raven_net::NetError::CredentialViolation(_) => Self::Integrity("Download destination denied".into()),
             raven_net::NetError::Tls(msg) => Self::Tls(msg),
             raven_net::NetError::Http(reqwest_err) => Self::from_reqwest_error(&reqwest_err),
             raven_net::NetError::RateLimited { host, retry_after } => Self::RateLimited {

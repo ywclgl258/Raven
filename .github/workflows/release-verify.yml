@@ -29,6 +29,9 @@ jobs:
 
   verify-release:
     name: Signed APK, Certificate & Package Metadata
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 2
     needs: authorize-ref
     environment: release-signing
     permissions:
@@ -60,7 +63,7 @@ jobs:
       - name: Set up Rust Android toolchain
         uses: ./.github/actions/setup-rust-android
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android wasm32-wasip2
 
       - name: Validate external signing and build Release APK
         shell: bash

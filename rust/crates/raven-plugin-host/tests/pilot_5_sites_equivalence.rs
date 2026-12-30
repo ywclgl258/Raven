@@ -286,7 +286,7 @@ impl PluginHttpTransport for RoutingMockHttp {
 
 fn load_pilot(host: &WasmPluginHost, id: &str) -> usize {
     let wasm_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../../plugins/{id}/target/wasm32-wasip2/release/{id}.wasm"));
+        .join(format!("../../../shared/core-bridge/build/generated/wasm-plugins/v2-plugins/{id}.wasm"));
     let bytes = std::fs::read(&wasm_path)
         .unwrap_or_else(|e| panic!("missing built pilot wasm {}: {e}", wasm_path.display()));
     assert!(

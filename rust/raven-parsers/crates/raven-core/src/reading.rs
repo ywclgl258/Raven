@@ -5,7 +5,8 @@ use crate::{
     put_int,
     wire::{indices, Reader},
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+mod page_rules;
 
 pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
     let r = Reader(input);
@@ -17,6 +18,7 @@ pub fn run(kind: i32, input: &[u8]) -> Option<Vec<u8>> {
         84 => annotations(r),
         85 => sessions(r),
         86..=88 => stats_query(kind, r),
+        89 => page_rules::run(r),
         _ => None,
     }
 }
@@ -137,94 +139,41 @@ fn schedule(mut r: Reader<'_>) -> Option<Vec<u8>> {
     Some(out)
 }
 
-#[derive(Clone, Copy)]
-struct Work<'a> {
-    latest: i32,
-    media: &'a str,
-    updated: i64,
-    set_series: bool,
-    // Explicit or inherited series metadata precedes chapter-derived metadata.
-    title: Option<i32>,
-    url: Option<i32>,
-    fallback_title: Option<i32>,
-    fallback_url: Option<i32>,
-    cover: i32,
-    has_cover: bool,
-}
-
-impl Work<'_> {
-    fn merge(&mut self, mut other: Self) {
-        if other.updated > self.updated
-            || (other.updated == self.updated
-                && other
-                    .media
-                    .encode_utf16()
-                    .cmp(self.media.encode_utf16())
-                    .is_gt())
-        {
-            std::mem::swap(self, &mut other);
-        }
-        self.set_series = true;
-        self.title = self
-            .title
-            .or(other.title)
-            .or(self.fallback_title)
-            .or(other.fallback_title);
-        self.url = self
-            .url
-            .or(other.url)
-            .or(self.fallback_url)
-            .or(other.fallback_url);
-        if !self.has_cover {
-            self.cover = other.cover;
-            self.has_cover = other.has_cover;
-        }
-    }
-}
-
 fn history(mut r: Reader<'_>) -> Option<Vec<u8>> {
-    let mut by_key = HashMap::new();
-    let mut work: Vec<Work<'_>> = Vec::new();
+    let mut history = raven_library::History::default();
     for i in 0..r.count()? {
         let site = r.text()?;
-        let key = r.text()?;
+        let work = r.text()?;
         let media = r.text()?;
         let updated = r.long()?;
         let flags = r.int()?;
         if !(0..32).contains(&flags) {
             return None;
         }
-        let index = i as i32;
-        let row = Work {
-            latest: index,
-            media,
-            updated,
-            set_series: flags & 1 != 0 && key != media,
-            title: (flags & 2 != 0).then_some(index),
-            url: (flags & 4 != 0).then_some(index),
-            fallback_title: (flags & 8 != 0).then_some(index),
-            fallback_url: (media == key).then_some(index),
-            cover: index,
-            has_cover: flags & 16 != 0,
-        };
-        let pos = *by_key.entry((site, key)).or_insert(work.len());
-        if pos == work.len() {
-            work.push(row);
-        } else {
-            work[pos].merge(row);
-        }
+        history.push(
+            i,
+            raven_library::Chapter {
+                site,
+                work,
+                media,
+                updated,
+                implicit_series: flags & 1 != 0,
+                has_title: flags & 2 != 0,
+                has_url: flags & 4 != 0,
+                has_fallback_title: flags & 8 != 0,
+                has_cover: flags & 16 != 0,
+            },
+        );
     }
     r.finish()?;
-    // Match stable Kotlin ordering across different works with equal timestamps.
-    work.sort_by_key(|entry| std::cmp::Reverse(entry.updated));
     let mut out = Vec::new();
-    for row in work {
+    for row in history.finish() {
         for value in [
-            row.latest,
+            row.latest as i32,
             row.set_series.into(),
-            row.title.unwrap_or(-1),
-            row.url.unwrap_or(-1),
-            row.cover,
+            row.title.map_or(-1, |i| i as i32),
+            row.url.map_or(-1, |i| i as i32),
+            row.cover as i32,
         ] {
             put_int(&mut out, value);
         }

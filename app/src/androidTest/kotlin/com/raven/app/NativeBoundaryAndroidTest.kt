@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.raven.app.core.common.RustContract
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.database.model.AppSettings
 import java.io.ByteArrayOutputStream
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -13,7 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Device-side V2 native boundary checks against the real ARM64 `libraven_parsers.so`.
+ * Device-side native boundary checks against the packaged `libraven_core.so`.
  *
  * Mirrors the JVM contract suite on the host process' actual library and proves that a stale
  * result, a replayed write, a broken frame and a legacy fallback are reported as typed outcomes
@@ -46,6 +47,41 @@ class NativeBoundaryAndroidTest {
         assertTrue(RustParsers.available)
         assertEquals(RustParsers.CONTRACT_VERSION, RustContract.version())
         assertTrue(RustContract.handshake())
+    }
+
+    @Test
+    fun specialSiteReadsUseThePackagedHostPolicy() {
+        RustParsers.loadOrThrow()
+        fun route(event: String, vararg facts: Boolean) = RustParsers.request(874, {
+            text(event)
+            facts.forEach { flag(it) }
+        }) { text() }
+
+        assertEquals("HOST", route("TYPED_HOME", true))
+        assertEquals("START", route("TYPED_HOME", false))
+        assertEquals("HOST", route("HOME_UPDATES", true, true, false, false, false, false, false))
+        assertEquals("START", route("HOME_UPDATES", false, true))
+        for (entry in listOf("FEED", "GALLERY", "CHAPTER")) {
+            assertEquals("HOST", route(entry, true, true))
+            assertEquals("START", route(entry, true, false))
+        }
+    }
+
+    @Test
+    fun backgroundUpdatesUsePackagedNotificationPolicy() {
+        RustParsers.loadOrThrow()
+        val settings = AppSettings(updateNotificationsEnabled = true)
+        with(RavenUpdateNotifications) {
+            assertFalse(shouldReadSettings(0, 0))
+            assertTrue(shouldReadSettings(0, 1))
+            assertEquals(UpdateVisibility.SKIP, visibility(settings.copy(updateNotificationsEnabled = false)))
+            assertEquals(UpdateVisibility.NORMAL, visibility(settings))
+            assertEquals(UpdateVisibility.REDACTED, visibility(settings.copy(incognitoMode = true)))
+            assertEquals(UpdateVisibility.SKIP, finalVisibility(0, false, false))
+            assertEquals(UpdateVisibility.NORMAL, finalVisibility(3, false, false))
+            assertEquals(UpdateVisibility.REDACTED, finalVisibility(3, true, false))
+            assertEquals(UpdateVisibility.REDACTED, finalVisibility(3, false, true))
+        }
     }
 
     @Test

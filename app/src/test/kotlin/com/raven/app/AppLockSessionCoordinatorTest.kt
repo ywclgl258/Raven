@@ -63,6 +63,39 @@ class AppLockSessionCoordinatorTest {
     }
 
     @Test
+    fun biometricResultCannotUnlockANewerSessionOrSetItsError() = runTest {
+        val lock = createCoordinator()
+        assertNull(lock.biometricRevision())
+        val settings = AppSettings(appLockEnabled = true, appLockTimeoutSeconds = 0)
+        lock.onSettingsLoaded(settings)
+        val old = checkNotNull(lock.biometricRevision())
+        assertTrue(lock.verifyPin("123456"))
+        lock.onAppBackgrounded(2000)
+        lock.onAppForegrounded(2001)
+        assertTrue(lock.state.value.isLocked)
+        lock.onBiometricError(old, "stale")
+        assertNull(lock.state.value.errorMessage)
+        lock.onBiometricUnlocked(old)
+        assertTrue(lock.state.value.isLocked)
+        lock.onBiometricUnlocked(checkNotNull(lock.biometricRevision()))
+        assertTrue(lock.state.value.allowsOwnerAccess)
+    }
+
+    @Test
+    fun aMissingSettingOrRecoveryStoreNeverClearsTheSecureFlag() {
+        fun secure(setting: Boolean? = false, privateSpace: Boolean = false, initialized: Boolean = true,
+                   locked: Boolean = false, trusted: Boolean = true) =
+            com.raven.app.feature.settings.requiresSecureWindow(setting, privateSpace, initialized, locked, trusted)
+        assertFalse(secure())
+        assertTrue(secure(setting = null))
+        assertTrue(secure(setting = true))
+        assertTrue(secure(privateSpace = true))
+        assertTrue(secure(initialized = false))
+        assertTrue(secure(locked = true))
+        assertTrue(secure(trusted = false))
+    }
+
+    @Test
     fun coldStartLocksOnlyAfterRealSettingsEnableAppLock() {
         val coordinator = createCoordinator()
         assertFalse(coordinator.state.value.lockInitialized)

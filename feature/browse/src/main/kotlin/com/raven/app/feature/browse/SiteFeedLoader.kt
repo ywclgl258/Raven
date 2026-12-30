@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.storage.hasActiveAccountSession
 import com.raven.app.core.model.ComicLanguage
@@ -76,8 +77,15 @@ internal class SiteFeedLoader(
     private fun restoreTab(current: SiteFeedNetworkState, key: SiteFeedKey): Boolean {
         tabPages.keys.removeAll { it.authEpoch != key.authEpoch || it.language != key.language || it.sort != key.sort }
         val previous = current.loadedKey
-        if (previous != null && previous.copy(sectionOverride = key.sectionOverride) == key &&
-            current.rawItems.isNotEmpty() && !current.isRefreshing && current.errorMessage == null
+        val sameScopeKey = previous != null && previous.copy(sectionOverride = key.sectionOverride) == key
+        if (previous != null && siteFeedDecision(
+                "SITE_FEED_TAB_SAVE",
+                true,
+                sameScopeKey,
+                current.rawItems.isNotEmpty(),
+                current.isRefreshing,
+                current.errorMessage != null,
+            )
         ) {
             tabPages[previous] = current.copy(isRefreshing = false, isLoadingMore = false)
         }
@@ -191,7 +199,15 @@ internal class SiteFeedLoader(
                 if (!isCurrent(generation, key)) return@launch
                 val failure = error.feedFailure("SiteFeed", requests.section)
                 state.update { current ->
-                    if ((isRefresh || showingSnapshot) && current.loadedKey == key && current.rawItems.isNotEmpty() && !failure.authRequired) {
+                    if (siteFeedDecision(
+                            "SITE_FEED_FAILED",
+                            isRefresh,
+                            showingSnapshot,
+                            current.loadedKey == key,
+                            current.rawItems.isNotEmpty(),
+                            failure.authRequired,
+                        )
+                    ) {
                         current.copy(isLoading = false, isRefreshing = false, errorMessage = failure.message, connectionIssue = failure.connectionIssue)
                     } else {
                         SiteFeedNetworkState(
@@ -206,7 +222,7 @@ internal class SiteFeedLoader(
 
     private fun beginLoad(key: SiteFeedKey, isRefresh: Boolean) {
         state.update { current ->
-            if (isRefresh && current.loadedKey == key && current.rawItems.isNotEmpty()) {
+            if (siteFeedDecision("SITE_FEED_BEGIN_REFRESH", isRefresh, current.loadedKey == key, current.rawItems.isNotEmpty())) {
                 current.copy(isRefreshing = true, isLoading = false, errorMessage = null, connectionIssue = false, isLoadingMore = false)
             } else {
                 SiteFeedNetworkState(loadedKey = key)
@@ -262,10 +278,23 @@ internal class SiteFeedLoader(
     }
 
     fun loadNextPage() {
-        if (loadJob?.isActive == true || paginateJob?.isActive == true) return
         val snap = state.value
-        val key = snap.loadedKey?.takeIf(::matchesSession) ?: return
-        if (snap.isLoading || snap.isRefreshing || snap.isLoadingMore || snap.authGateRequired || !snap.hasMore) return
+        val candidateKey = snap.loadedKey?.takeIf(::matchesSession)
+        if (!siteFeedDecision(
+                "SITE_FEED_CAN_PAGINATE",
+                loadJob?.isActive == true,
+                paginateJob?.isActive == true,
+                candidateKey != null,
+                snap.isLoading,
+                snap.isRefreshing,
+                snap.isLoadingMore,
+                snap.authGateRequired,
+                snap.hasMore,
+            )
+        ) {
+            return
+        }
+        val key = candidateKey ?: return
         val targetPlugin = plugin ?: return
         val generation = requestGeneration
         state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
@@ -301,6 +330,14 @@ internal class SiteFeedLoader(
         if (!isCurrent(generation, key)) return
         state.value = SiteFeedNetworkState(loadedKey = key, isLoading = false, folderSelectionExpired = true)
     }
+
+    private fun siteFeedDecision(action: String, vararg flags: Boolean): Boolean =
+        checkNotNull(
+            RustParsers.request(877, {
+                text(action)
+                flags.forEach { flag(it) }
+            }) { flag() },
+        ) { "Rust site feed policy (op 877) unavailable: $action" }
 
     private fun isCurrent(generation: Long, key: SiteFeedKey) = generation == requestGeneration && matchesSession(key)
 

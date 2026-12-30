@@ -221,7 +221,7 @@ fn drain(
 
 pub(crate) fn drain_stream(
     handle: i64,
-    mut writer: BufWriter<File>,
+    mut writer: impl Write,
     limit: Option<u64>,
     compute_sha256: bool,
     wait_ms: u64,

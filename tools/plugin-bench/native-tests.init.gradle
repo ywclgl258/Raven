@@ -6,11 +6,11 @@ gradle.beforeProject { target ->
             target.findProperty('raven.testInstalledBase') != 'true') return
     target.pluginManager.withPlugin('com.android.library') {
         target.androidComponents.finalizeDsl { android ->
-            def lib = target.rootProject.project(':app').layout.buildDirectory.dir('generated/rust/jniLibs')
+            def lib = target.rootProject.project(':shared:core-bridge').layout.buildDirectory.dir('native/androidCore/jniLibs')
             android.sourceSets.getByName('androidTest').jniLibs.directories.add(lib.get().asFile.absolutePath)
         }
         target.tasks.matching { it.name == 'mergeDebugAndroidTestJniLibFolders' }.configureEach {
-            dependsOn ':app:buildRustPlugins'
+            dependsOn ':shared:core-bridge:buildRavenAndroidCore'
         }
     }
 }

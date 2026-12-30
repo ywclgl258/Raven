@@ -1,5 +1,6 @@
 package com.raven.app.feature.reader
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.model.FavoriteKind
@@ -11,7 +12,13 @@ internal fun GalleryDetail.allWorkTags(): List<TagRef> = tags + characters + cat
 
 /** Canonical subscription key; some plugins expose only a readable label without a slug. */
 internal fun tagSubscriptionSlug(tag: TagRef): String =
-    tag.slug.trim().ifBlank { tag.label.trim() }
+    checkNotNull(
+        RustParsers.request(89, {
+            text("TAG_SUBSCRIPTION_SLUG")
+            text(tag.slug)
+            text(tag.label)
+        }) { text() },
+    ) { "Rust tag subscription slug (op 89) unavailable" }
 
 /** Display label honouring the user's Chinese tag-translation preference. */
 internal fun tagDisplayLabel(tag: TagRef, translateTags: Boolean, dictionary: TagDictionary): String {
@@ -23,10 +30,12 @@ internal fun tagDisplayLabel(tag: TagRef, translateTags: Boolean, dictionary: Ta
 }
 
 /** Favorites store tags/works under a coarse [FavoriteKind], not the raw [MediaKind]. */
-internal fun favoriteKindOf(kind: MediaKind): FavoriteKind = when (kind) {
-    MediaKind.PHOTO -> FavoriteKind.PHOTO
-    MediaKind.VIDEO -> FavoriteKind.VIDEO
-    MediaKind.AUDIO -> FavoriteKind.AUDIO
-    MediaKind.NOVEL -> FavoriteKind.NOVEL
-    MediaKind.COMIC, MediaKind.SERIAL_COMIC -> FavoriteKind.COMIC
-}
+internal fun favoriteKindOf(kind: MediaKind): FavoriteKind =
+    FavoriteKind.valueOf(
+        checkNotNull(
+            RustParsers.request(89, {
+                text("FAVORITE_KIND_OF")
+                text(kind.name)
+            }) { text() },
+        ) { "Rust favorite kind mapping (op 89) unavailable" },
+    )

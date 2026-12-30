@@ -1,13 +1,11 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.sitespi.SitePlugin
-
-private val galleryFallbackSorts = listOf(FeedSort.NEWEST, FeedSort.OLDEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.RATING)
-private val videoFallbackSorts = galleryFallbackSorts + FeedSort.DURATION
 
 internal fun nativeSearchSorts(plugin: SitePlugin?, scope: SearchScope): List<FeedSort> {
     if (plugin == null) return listOf(FeedSort.RELEVANCE)
@@ -23,7 +21,11 @@ internal fun nativeSearchSorts(plugin: SitePlugin?, scope: SearchScope): List<Fe
     }
 }
 
-internal fun localSearchFallbackSorts(primaryKind: MediaKind?, nativeSorts: List<FeedSort>): List<FeedSort> {
-    val candidates = if (primaryKind == MediaKind.VIDEO || primaryKind == null) videoFallbackSorts else galleryFallbackSorts
-    return candidates.filter { it !in nativeSorts }
-}
+internal fun localSearchFallbackSorts(primaryKind: MediaKind?, nativeSorts: List<FeedSort>): List<FeedSort> =
+    checkNotNull(RustParsers.request(878, {
+        text("LOCAL_FALLBACK")
+        flag(primaryKind == MediaKind.VIDEO || primaryKind == null)
+        strings(nativeSorts.map(FeedSort::name))
+    }) {
+        List(count(Int.SIZE_BYTES)) { FeedSort.valueOf(text()) }
+    }) { "Rust local search fallback sorts (op 878) unavailable" }

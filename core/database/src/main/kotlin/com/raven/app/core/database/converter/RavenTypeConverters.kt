@@ -1,6 +1,5 @@
 package com.raven.app.core.database.converter
 
-import androidx.room.TypeConverter
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -12,55 +11,45 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 /**
- * Room [TypeConverter] registry backed by `kotlinx.serialization` JSON for structured columns
+ * Stored values use `kotlinx.serialization` JSON for structured columns
  * and explicit enum names with safe fallbacks for forward schema compatibility.
  */
 class RavenTypeConverters {
 
     // ---- Structured JSON collections & DTOs ----
 
-    @TypeConverter
     fun fromStringList(value: List<String>): String =
         if (value.isEmpty()) "[]" else json.encodeToString(stringListSerializer, value)
 
-    @TypeConverter
     fun toStringList(raw: String): List<String> =
         if (raw.isBlank() || raw == "[]") emptyList()
         else runCatching { json.decodeFromString(stringListSerializer, raw) }.getOrDefault(emptyList())
 
-    @TypeConverter
     fun fromIntList(value: List<Int>): String =
         if (value.isEmpty()) "[]" else json.encodeToString(intListSerializer, value)
 
-    @TypeConverter
     fun toIntList(raw: String): List<Int> =
         if (raw.isBlank() || raw == "[]") emptyList()
         else runCatching { json.decodeFromString(intListSerializer, raw) }.getOrDefault(emptyList())
 
-    @TypeConverter
     fun fromStringMap(value: Map<String, String>): String =
         if (value.isEmpty()) "{}" else json.encodeToString(stringMapSerializer, value)
 
-    @TypeConverter
     fun toStringMap(raw: String): Map<String, String> =
         if (raw.isBlank() || raw == "{}") emptyMap()
         else runCatching { json.decodeFromString(stringMapSerializer, raw) }.getOrDefault(emptyMap())
 
-    @TypeConverter
     fun fromAdvancedSearchFilters(value: AdvancedSearchFilters): String =
         json.encodeToString(AdvancedSearchFilters.serializer(), value)
 
-    @TypeConverter
     fun toAdvancedSearchFilters(raw: String): AdvancedSearchFilters =
         if (raw.isBlank()) AdvancedSearchFilters()
         else runCatching { json.decodeFromString(AdvancedSearchFilters.serializer(), raw) }
             .getOrDefault(AdvancedSearchFilters())
 
-    @TypeConverter
     fun fromMediaItem(value: MediaItem): String =
         json.encodeToString(MediaItem.serializer(), value)
 
-    @TypeConverter
     fun toMediaItem(raw: String): MediaItem =
         runCatching { json.decodeFromString(MediaItem.serializer(), raw) }
             .getOrElse { CORRUPT_MEDIA_ITEM }

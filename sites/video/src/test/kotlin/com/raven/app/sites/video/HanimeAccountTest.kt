@@ -9,6 +9,7 @@ import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +19,27 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class HanimeAccountTest {
+    @Test
+    fun `subscription HTTP 500 is retryable and only the current account rejection expires the session`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        val plugin = HanimeSitePlugin(http, store)
+        val profile = """<a id="user-modal-trigger" href="/user/4242">me</a>"""
+        plugin.authProvider.importCookiesFromVerifiedPage(mapOf("hanime1_session" to "fixture"), plugin.descriptor.baseUrl, profile)
+        val original = plugin.authProvider.currentAuthState()
+        val url = "https://hanime1.me/user/4242/SL"
+        val request = FeedRequest(plugin.id, section = "my_subscriptions")
+        http.onGet(url, 500, profile)
+        assertTrue(suspendRunCatching { plugin.feedSource.loadFeed(request) }.exceptionOrNull() is SiteException.Network)
+        assertEquals(original, plugin.authProvider.currentAuthState())
+        http.onGet(url, body = profile)
+        assertTrue(plugin.feedSource.loadFeed(request).items.isEmpty())
+        assertTrue(http.requests.all { it.authEpoch == original.epoch && !it.allowCache })
+        http.onGet(url, 401)
+        assertTrue(suspendRunCatching { plugin.feedSource.loadFeed(request) }.exceptionOrNull() is SiteException.AuthRequired)
+        assertTrue(plugin.authProvider.currentAuthState().sessionExpired)
+    }
+
     @Test
     fun `hanime1 login verifies 404 on second login GET and persists session`() = runTest {
         val fakeHttp = FakeHttpClientAdapter()

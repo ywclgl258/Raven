@@ -15,6 +15,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.raven.app.core.database.datastore.SwitchablePreferencesDataStore
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -43,6 +44,8 @@ import org.koin.core.parameter.parametersOf
  */
 class PlayerActivity : ComponentActivity() {
 
+    private val startupWait by lazy { !(application as RavenApplication).runtimeReady }
+    internal val preferenceRouter: SwitchablePreferencesDataStore by inject()
     internal val sites: SiteBootstrap by inject()
     internal val siteRegistry: SiteRegistry by inject()
     internal val preferencesRepository: PreferencesRepository by inject()
@@ -81,6 +84,11 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (startupWait) {
+            super.onCreate(null)
+            showStartupWait((application as RavenApplication).startup)
+            return
+        }
         super.onCreate(savedInstanceState)
         window.enableRavenEdgeToEdge()
         WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.VIDEO_PLAYER)
@@ -109,6 +117,7 @@ class PlayerActivity : ComponentActivity() {
     // androidx lint 数据库将其标为 RestrictedApi，此处抑制。
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (startupWait) return super.dispatchKeyEvent(event)
         val lock = appLockCoordinator.state.value
         if (lock.lockInitialized && !lock.isLocked && canAccessPlayback() &&
             playerKeyboardHandler?.invoke(event) == true
@@ -118,6 +127,10 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (startupWait) {
+            setIntent(intent)
+            return
+        }
         if (intent.action == ACTION_SHOW_ACTIVE_PLAYBACK) return
         setIntent(intent)
         val nextArgs = intent.consumePlayerArgs() ?: return
@@ -141,6 +154,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (startupWait) return
         backgroundAudioHandedOff = false
         playbackController.setPlaybackHostVisible(true)
     }
@@ -148,7 +162,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onPause() {
         // Screen-off / power-button locks bypass onUserLeaveHint() on many Android builds;
         // initiate the foreground-service handoff while the Activity is still foreground-eligible.
-        if (!isChangingConfigurations && !isFinishing && latestAppSettings.backgroundAudioPlayback) {
+        if (!startupWait && !isChangingConfigurations && !isFinishing && latestAppSettings.backgroundAudioPlayback) {
             tryStartBackgroundAudioHandoff()
         }
         super.onPause()
@@ -169,7 +183,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        unregisterPipActionReceiver()
+        if (!startupWait) unregisterPipActionReceiver()
         if (!isChangingConfigurations && playerDelegate.isInitialized()) {
             playerViewModel.releaseLanCast()
         }
@@ -179,6 +193,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (startupWait) return
         if (backgroundAudioHandedOff) {
             backgroundAudioHandedOff = false
             playbackController.setPlaybackHostVisible(true)
@@ -195,12 +210,14 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (startupWait) return
         updatePlayerRefreshRate()
         updatePlayerWindowColorMode()
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        if (startupWait) return
         leavePlayback()
     }
 
@@ -210,6 +227,7 @@ class PlayerActivity : ComponentActivity() {
         newConfig: Configuration,
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (startupWait) return
         handlePipChange(isInPictureInPictureMode)
     }
 

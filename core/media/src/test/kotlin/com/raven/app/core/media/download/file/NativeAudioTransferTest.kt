@@ -53,7 +53,7 @@ class NativeAudioTransferTest {
         val client = RavenHttpClient(proxy = Proxy.NO_PROXY)
         val original = ByteArray(190_000) { (it % 241).toByte() }
         val replacement = ByteArray(original.size) { 42 }
-        for (mode in listOf("resume", "changed", "ignored")) {
+        for (mode in listOf("resume", "changed", "ignored", "corrupt", "tail")) {
             MockWebServer().use { origin ->
                 origin.start(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), 0)
                 val url = "http://127.0.0.1:" + origin.port + "/track?key=fixture"
@@ -86,8 +86,16 @@ class NativeAudioTransferTest {
                 val marker = File(folder, part.name + ".resume.part").readBytes().decodeToString()
                 assertFalse(marker.contains("fixture"))
                 assertFalse(marker.contains("version-one"))
+                if (mode == "corrupt") {
+                    val bytes = part.readBytes()
+                    bytes[0] = (bytes[0].toInt() xor 1).toByte()
+                    part.writeBytes(bytes)
+                }
+                if (mode == "tail") part.appendBytes(byteArrayOf(1, 2, 3))
+                val restart = mode == "changed" || mode == "corrupt"
+                val replace = restart || mode == "ignored"
                 if (mode != "ignored") {
-                    val version = if (mode == "resume") "\"version-one\"" else "\"version-two\""
+                    val version = if (mode != "changed") "\"version-one\"" else "\"version-two\""
                     origin.enqueue(
                         MockResponse()
                             .setResponseCode(206)
@@ -96,11 +104,11 @@ class NativeAudioTransferTest {
                             .setBody(Buffer().write(original, offset, original.size - offset)),
                     )
                 }
-                if (mode != "resume") origin.enqueue(MockResponse().setBody(Buffer().write(replacement)))
+                if (replace) origin.enqueue(MockResponse().setBody(Buffer().write(replacement)))
                 assertTrue(fetch())
-                assertArrayEquals(if (mode == "resume") original else replacement, target.readBytes())
+                assertArrayEquals(if (replace) replacement else original, target.readBytes())
                 assertEquals(listOf(target), folder.listFiles().orEmpty().toList())
-                assertEquals(listOf(0L, offset.toLong()) + if (mode == "changed") listOf(0L) else emptyList<Long>(), requested)
+                assertEquals(listOf(0L, offset.toLong()) + if (restart) listOf(0L) else emptyList<Long>(), requested)
             }
         }
     }

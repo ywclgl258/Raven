@@ -1,0 +1,36 @@
+{
+  "methods": {
+    "pilot": "com.raven.app.SiteCatalogUpdateAndroidTest#deviceSwitchesToTheUpdatedPackageAndRollsBack",
+    "all": "com.raven.app.SiteIsolationTest#allPackagesLoadAndPublicPageParsesOutsideHost"
+  },
+  "revision": 13,
+  "indexWorkerSha256": "223197f815d84a1a88d8724a123ec86abbdb762fb7d7ce991c3b0585c52574e6",
+  "inputSha256": {
+    "pilot": "41668dfa1a8b7f577aa07d8c48f9271b422bfa925cb3e326f9ab90968705d803",
+    "all": "67ebbca511de6c2418beeb190976e5ce175b56ab36a902bbfdd06ad32c96f6c8",
+    "index": "3f306d8295394137c76d5570589b9645d2d4b5ba296ba2785f28cfde133287db"
+  },
+  "outputSha256": {
+    "replay.csv": "aec09100331236564cc1df95befaa621838f86fa363368bc8c95bb9642d82c78",
+    "pending.csv": "149b8179ed0ae68ca219ea67f6e57134494883362c28ae20e03a4bad81091fb3"
+  },
+  "counts": {
+    "已核验": 166,
+    "受阻": 4,
+    "未覆盖": 687
+  },
+  "byMethod": {
+    "pilot": {
+      "已核验": 14
+    },
+    "all": {
+      "已核验": 152,
+      "受阻": 4
+    }
+  },
+  "engines": {
+    "kotlin-dex": 10,
+    "kotlin-dex+APK": 76,
+    "APK-host": 80
+  }
+}

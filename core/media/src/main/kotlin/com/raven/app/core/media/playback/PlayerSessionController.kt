@@ -32,7 +32,7 @@ class PlayerSessionController(
     private val appContext = context.applicationContext
     private val _state = MutableStateFlow(PlayerEngineState())
     private val sources = PlayerMediaSourceAssembler(appContext, downloadCaches, transportFactory)
-    private val recovery = PlayerStreamRecovery(_state, dispatchers, linkSpeedEstimator, ::loadGeneration, ::switchStream)
+    private val recovery = PlayerStreamRecovery(_state, dispatchers, ::loadGeneration, ::switchStream)
     internal val engine = VideoPlaybackEngine(
         appContext, _state, linkSpeedEstimator, clockMs, ::tryCompatibleStream, ::fallbackFromSubtitleMerge,
         suggestDowngrade = recovery::suggestLowerStream,
@@ -211,7 +211,7 @@ class PlayerSessionController(
 
         fun cacheKey(siteId: SiteId, mediaId: String, quality: String): String = "${siteId.value}:$mediaId:$quality"
 
-        fun isDecoderErrorCode(errorCode: Int): Boolean = isVideoDecoderError(errorCode)
+        fun isDecoderErrorCode(errorCode: Int): Boolean = playbackFailurePlan(errorCode).problem == PlaybackProblem.DECODER
 
         fun pickCompatibleFallbackStream(
             available: List<VideoStream>,

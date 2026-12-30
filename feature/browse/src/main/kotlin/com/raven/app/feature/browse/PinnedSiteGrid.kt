@@ -99,6 +99,9 @@ internal fun SiteSwitcherReorderablePinnedGrid(
                             SiteSwitcherTile(
                                 site, tiles, Modifier.fillMaxWidth(), reorderEnabled, dropTarget,
                                 if (reorderEnabled) reorderActions(sites, site, onReorder) else emptyList(),
+                                category = SiteSwitcherCategory.entries.firstOrNull {
+                                    it != SiteSwitcherCategory.ALL && it.includes(site)
+                                },
                             )
                         }
                     }

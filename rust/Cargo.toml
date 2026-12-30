@@ -15,6 +15,7 @@ members = [
     "tools/uniffi-bindgen",
 ]
 exclude = [
+    "raven-parsers",
     "plugins/sample-echo",
     "plugins/shared-kit",
     "plugins/hanime1",
@@ -67,8 +68,10 @@ edition = "2021"
 uniffi = "0.33"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "net", "io-util", "fs"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
-wasmtime = { version = "51", features = ["component-model", "pulley"] }
-wasmtime-wasi = "51"
+# Guests are binary components. The host uses the synchronous WASI p2 linker and
+# only needs Pulley for the 32-bit Android targets unsupported by Cranelift.
+wasmtime = { version = "51", default-features = false, features = ["std", "anyhow", "runtime", "cranelift", "component-model", "pulley"] }
+wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
 sha2 = "0.10"
 sha1 = "0.10"
 hmac = "0.12"

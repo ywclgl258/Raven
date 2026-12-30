@@ -1,10 +1,13 @@
 package com.raven.app.core.network
 
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
+import kotlinx.coroutines.CancellationException
 import okhttp3.CookieJar
 import okhttp3.Interceptor
 import okhttp3.Request
@@ -27,6 +30,35 @@ internal object SiteCookieEpochScope {
     }
 
     fun epochFor(accountId: SiteId): Long? = current.get()?.takeIf { it.id == accountId }?.epoch
+
+    fun capture(
+        request: Request,
+        registry: (() -> SiteRegistry)?,
+        sessions: (() -> SiteSessionStore)?,
+    ): Account? {
+        val tag = request.tag(SiteRequestTag::class.java) ?: return null
+        val site = tag.siteId ?: return null
+        val policy = tag.siteRequest
+        val capture = checkNotNull(RustParsers.request(657, {
+            text("SCOPE")
+            flag(policy?.sessionScope == RequestSessionScope.ISOLATED)
+            flag(policy?.allowCookies != false)
+            flag(policy?.kind == SiteRequestKind.PROBE)
+            flag(registry?.invoke()?.get(site)?.descriptor?.matchesRequestHost(request.url.host) == true)
+        }) { flag() }) { "Rust cookie scope unavailable" }
+        if (!capture) return null
+        val epoch = policy?.authEpoch ?: readEpoch(sessions, site.accountId) ?: return null
+        return Account(site.accountId, epoch)
+    }
+
+    fun readEpoch(sessions: (() -> SiteSessionStore)?, account: SiteId): Long? = try {
+        sessions?.invoke()?.authEpoch(account)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        RavenLog.w("SiteCookie", "Cannot read account epoch (${failure.javaClass.simpleName})")
+        null
+    }
 }
 
 /**
@@ -44,29 +76,14 @@ internal class SiteCookieEpochInterceptor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val scope = if (chain.cookieJar is SiteCookieJar) accountFor(request) else null
+        val scope = if (chain.cookieJar is SiteCookieJar) {
+            SiteCookieEpochScope.capture(request, siteRegistryProvider, sessionStoreProvider)
+        } else null
         val scopedChain = if (scope == null && chain.cookieJar is SiteCookieJar) {
             chain.withCookieJar(CookieJar.NO_COOKIES)
         } else {
             chain
         }
         return SiteCookieEpochScope.runScoped(scope) { scopedChain.proceed(request) }
-    }
-
-    private fun accountFor(request: Request): SiteCookieEpochScope.Account? {
-        val tag = request.tag(SiteRequestTag::class.java) ?: return null
-        val siteRequest = tag.siteRequest
-        if (siteRequest?.sessionScope == RequestSessionScope.ISOLATED ||
-            siteRequest?.allowCookies == false || siteRequest?.kind == SiteRequestKind.PROBE
-        ) return null
-
-        val siteId = tag.siteId ?: return null
-        val plugin = siteRegistryProvider().get(siteId) ?: return null
-        if (!plugin.descriptor.matchesRequestHost(request.url.host)) return null
-        val accountId = siteId.accountId
-        val epoch = siteRequest?.authEpoch
-            ?: runCatching { sessionStoreProvider().authEpoch(accountId) }.getOrNull()
-            ?: return null
-        return SiteCookieEpochScope.Account(accountId, epoch)
     }
 }

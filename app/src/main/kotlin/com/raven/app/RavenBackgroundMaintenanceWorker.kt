@@ -6,7 +6,9 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.ListenableWorker
+import androidx.work.Operation
+import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.raven.app.core.common.RustParsers
@@ -30,16 +32,16 @@ class RavenBackgroundMaintenanceWorker(
     override suspend fun doWork(): Result = withContext(targets.dispatchers.io) {
         val settings = runStep("Settings read") { sources.preferencesRepository.currentSettings() }
         val (plan, retry) = maintenancePolicy(settings)
-        val discovered = if (plan.runSubscriptionSync && settings != null) {
+        val (newSubscriptions, newSeries) = if (plan.runSubscriptionSync && settings != null) {
             val subscriptionSync = runStep("Subscription sync") { sources.subscriptionSyncRunner.syncAll() }
             val series = runStep("Series follow sync") { sources.seriesFollowSyncRunner.syncAll() }
             runStep("Series auto-cache") {
                 SeriesAutoCache(applicationContext, sources.subscriptions, targets.downloads, targets.storage, targets.privateLibrary)
                     .enqueueUnread(settings.seriesAutoCacheCount)
             }
-            (subscriptionSync?.newlyDiscoveredCount ?: 0) + (series?.newlyDiscoveredCount ?: 0)
+            (subscriptionSync?.newlyDiscoveredCount ?: 0) to (series?.newlyDiscoveredCount ?: 0)
         } else {
-            0
+            0 to 0
         }
 
         if (plan.runWebDavSync) {
@@ -50,23 +52,19 @@ class RavenBackgroundMaintenanceWorker(
             runStep("Offline auto-cleanup") { targets.offlineCleanup.run() }
             runStep("Temp cache trim") { pruneAppTempCaches(applicationContext) }
         }
-        if (discovered > 0 && plan.runSubscriptionSync) {
-            runStep("Update notification") { notifyAboutUpdates() }
+        runStep("Update notification") {
+            if (RavenUpdateNotifications.shouldReadSettings(newSubscriptions, newSeries)) {
+                notifyAboutUpdates()
+            }
         }
         if (retry) Result.retry() else Result.success()
     }
 
     private suspend fun notifyAboutUpdates() {
         val settings = sources.preferencesRepository.currentSettings()
-        if (!settings.updateNotificationsEnabled) return
+        val redact = RavenUpdateNotifications.visibility(settings).redact ?: return
         val unread = sources.subscriptions.observeUnreadCount(includeUnlocked = false).first()
-        if (unread > 0) {
-            RavenUpdateNotifications.post(
-                context = applicationContext,
-                unreadCount = unread,
-                redact = settings.appLockEnabled || settings.incognitoMode || settings.privacyScreenSecure,
-            )
-        }
+        RavenUpdateNotifications.post(applicationContext, unread, redact)
     }
 
     private suspend fun <T> runStep(label: String, action: suspend () -> T): T? = try {
@@ -83,23 +81,9 @@ class RavenBackgroundMaintenanceWorker(
         private const val WORK_NAME: String = "raven_periodic_maintenance"
 
         fun schedulePeriodic(context: Context) {
-            val (request, policy) = checkNotNull(RustParsers.request(727, { text("PERIODIC") }) {
-                val intervalMs = long()
-                val constraints = Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.valueOf(text()))
-                    .setRequiresBatteryNotLow(flag())
-                    .build()
-                PeriodicWorkRequestBuilder<RavenBackgroundMaintenanceWorker>(intervalMs, TimeUnit.MILLISECONDS)
-                    .setConstraints(constraints)
-                    .setBackoffCriteria(BackoffPolicy.valueOf(text()), long(), TimeUnit.MILLISECONDS)
-                    .build() to ExistingPeriodicWorkPolicy.valueOf(text())
-            }) { "Rust op 727 unavailable" }
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                WORK_NAME,
-                policy,
-                request,
-            )
+            schedulePeriodicMaintenance(context, WORK_NAME, RavenBackgroundMaintenanceWorker::class.java)
         }
+
 
         internal fun pruneAppTempCaches(
             context: Context,
@@ -129,6 +113,30 @@ class RavenBackgroundMaintenanceWorker(
         }
     }
 }
+
+internal fun schedulePeriodicMaintenance(
+    context: Context,
+    name: String,
+    worker: Class<out ListenableWorker>,
+): Operation {
+    val (request, policy) = checkNotNull(RustParsers.request(727, { text("PERIODIC") }) {
+        val intervalMs = long()
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.valueOf(text()))
+            .setRequiresBatteryNotLow(flag())
+            .build()
+        PeriodicWorkRequest.Builder(worker, intervalMs, TimeUnit.MILLISECONDS)
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.valueOf(text()), long(), TimeUnit.MILLISECONDS)
+            .build() to ExistingPeriodicWorkPolicy.valueOf(text())
+    }) { "Rust op 727 unavailable" }
+    return WorkManager.getInstance(context).enqueueUniquePeriodicWork(name, policy, request)
+}
+
+internal fun cancelPeriodicMaintenance(
+    context: Context,
+    name: String,
+): Operation = WorkManager.getInstance(context).cancelUniqueWork(name)
 
 internal data class MaintenanceExecutionPlan(
     val runSubscriptionSync: Boolean,

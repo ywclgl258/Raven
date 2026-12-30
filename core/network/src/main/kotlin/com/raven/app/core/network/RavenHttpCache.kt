@@ -48,6 +48,16 @@ class RavenHttpCache(
 
     private data class LookupHit(val entry: CachedEntry?)
 
+    internal enum class ReadAction { FRESH, STALE, MISS, NETWORK }
+
+    internal fun readAction(request: Request, entry: CachedEntry?): ReadAction =
+        checkNotNull(RustParsers.request(623, {
+            int(3)
+            flag(request.cacheControl.onlyIfCached)
+            flag(entry != null)
+            if (entry != null) writeFreshness(System.currentTimeMillis(), request, entry)
+        }) { ReadAction.valueOf(text()) }) { "Rust HTTP cache read decision unavailable" }
+
     internal data class CachedEntry(
         val code: Int,
         val protocol: String,
@@ -62,11 +72,7 @@ class RavenHttpCache(
         fun isFresh(nowMs: Long, request: Request): Boolean =
             checkNotNull(RustParsers.request(623, {
                 int(1)
-                long(nowMs)
-                long(receivedAtMs)
-                flag(request.cacheControl.noCache)
-                int(request.cacheControl.maxAgeSeconds)
-                writeHeaders(headers)
+                writeFreshness(nowMs, request, this@CachedEntry)
             }) { flag() })
 
         fun toResponse(request: Request, codeOverride: Int = code, mergedHeaders: Headers = headers): Response {
@@ -162,6 +168,14 @@ class RavenHttpCache(
         internal const val MAX_CACHE_BODY_BYTES: Long = 15L * 1024L * 1024L
         private const val LOCK_STRIPES: Int = 16
     }
+}
+
+private fun RustParsers.Packet.writeFreshness(nowMs: Long, request: Request, entry: RavenHttpCache.CachedEntry) {
+    long(nowMs)
+    long(entry.receivedAtMs)
+    flag(request.cacheControl.noCache)
+    int(request.cacheControl.maxAgeSeconds)
+    writeHeaders(entry.headers)
 }
 
 private fun RustParsers.Packet.writeHeaders(headers: Headers) {

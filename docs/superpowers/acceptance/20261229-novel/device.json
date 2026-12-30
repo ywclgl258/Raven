@@ -1,0 +1,280 @@
+{
+  "android": {
+    "24": {
+      "abi": "x86_64",
+      "standalone": {
+        "sha256": "78900c3716983bd58c4e086e40c1a7f0044c7c0e90a32918e96c9ad02d50c147",
+        "novel_pids": [
+          3401,
+          3467
+        ],
+        "bridge_tests": 8,
+        "audio_tests": 1,
+        "plugins_matched": 39
+      },
+      "normal": {
+        "api": 24,
+        "write_pid": 3372,
+        "reopen_pid": 3524,
+        "verified_before_restart": 3,
+        "worker_attempts": 1,
+        "recovery_requests": [],
+        "offline_requests": 0,
+        "events": [
+          "ready",
+          "book",
+          "volumes",
+          "volume",
+          "body",
+          "book",
+          "volumes",
+          "book",
+          "volumes",
+          "volume",
+          "body",
+          "volume",
+          "body",
+          "volume",
+          "redirect",
+          "illustration",
+          "book",
+          "volumes",
+          "volume",
+          "body"
+        ],
+        "chapters": [
+          "e9d2e826d05bb1fb5e5311ce339bd204a080a195d48777286d5768c451f6126e",
+          "6b3d0de9cd21d54ba3dd27fc894a895f5fe8a8156bcbff3e9a8152921df22628",
+          "cdb197f76439128441046a2e16d5cfed8c5c9b82f8c1ca78e16dbb218698beac"
+        ],
+        "illustration": "431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460",
+        "app": "6f4ad17df1060fa016d6e01cce3f915ae47cf893e4dd2d65731dcf10848e8d07",
+        "test": "eb3dc22622ab86452776bfd5ee6e34cc5a6ef8c5b65c6c0c4f9403661252742f"
+      },
+      "interrupted": {
+        "api": 24,
+        "write_pid": 3436,
+        "reopen_pid": 3653,
+        "verified_before_restart": 2,
+        "worker_attempts": 2,
+        "recovery_requests": [
+          "book",
+          "volumes",
+          "volume",
+          "redirect",
+          "illustration"
+        ],
+        "offline_requests": 0,
+        "events": [
+          "ready",
+          "book",
+          "volumes",
+          "volume",
+          "body",
+          "book",
+          "volumes",
+          "book",
+          "volumes",
+          "volume",
+          "body",
+          "volume",
+          "body",
+          "volume",
+          "redirect",
+          "partial",
+          "book",
+          "volumes",
+          "volume",
+          "redirect",
+          "illustration"
+        ],
+        "chapters": [
+          "e9d2e826d05bb1fb5e5311ce339bd204a080a195d48777286d5768c451f6126e",
+          "6b3d0de9cd21d54ba3dd27fc894a895f5fe8a8156bcbff3e9a8152921df22628",
+          "cdb197f76439128441046a2e16d5cfed8c5c9b82f8c1ca78e16dbb218698beac"
+        ],
+        "illustration": "431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460",
+        "app": "6f4ad17df1060fa016d6e01cce3f915ae47cf893e4dd2d65731dcf10848e8d07",
+        "test": "eb3dc22622ab86452776bfd5ee6e34cc5a6ef8c5b65c6c0c4f9403661252742f",
+        "partial_image_bytes": 34
+      }
+    },
+    "34": {
+      "abi": "x86_64",
+      "standalone": {
+        "sha256": "78900c3716983bd58c4e086e40c1a7f0044c7c0e90a32918e96c9ad02d50c147",
+        "novel_pids": [
+          3047,
+          3409
+        ],
+        "bridge_tests": 8,
+        "audio_tests": 1,
+        "plugins_matched": 39
+      },
+      "normal": {
+        "api": 34,
+        "write_pid": 3571,
+        "reopen_pid": 4214,
+        "verified_before_restart": 3,
+        "worker_attempts": 1,
+        "recovery_requests": [],
+        "offline_requests": 0,
+        "events": [
+          "ready",
+          "book",
+          "volumes",
+          "volume",
+          "body",
+          "book",
+          "volumes",
+          "book",
+          "volumes",
+          "volume",
+          "body",
+          "volume",
+          "body",
+          "volume",
+          "redirect",
+          "illustration",
+          "book",
+          "volumes",
+          "volume",
+          "body"
+        ],
+        "chapters": [
+          "e9d2e826d05bb1fb5e5311ce339bd204a080a195d48777286d5768c451f6126e",
+          "6b3d0de9cd21d54ba3dd27fc894a895f5fe8a8156bcbff3e9a8152921df22628",
+          "cdb197f76439128441046a2e16d5cfed8c5c9b82f8c1ca78e16dbb218698beac"
+        ],
+        "illustration": "431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460",
+        "app": "6f4ad17df1060fa016d6e01cce3f915ae47cf893e4dd2d65731dcf10848e8d07",
+        "test": "eb3dc22622ab86452776bfd5ee6e34cc5a6ef8c5b65c6c0c4f9403661252742f"
+      },
+      "interrupted": {
+        "api": 34,
+        "write_pid": 3167,
+        "reopen_pid": 4234,
+        "verified_before_restart": 2,
+        "worker_attempts": 2,
+        "recovery_requests": [
+          "book",
+          "volumes",
+          "volume",
+          "redirect",
+          "illustration"
+        ],
+        "offline_requests": 0,
+        "events": [
+          "ready",
+          "book",
+          "volumes",
+          "volume",
+          "body",
+          "book",
+          "volumes",
+          "book",
+          "volumes",
+          "volume",
+          "body",
+          "volume",
+          "body",
+          "volume",
+          "redirect",
+          "partial",
+          "book",
+          "volumes",
+          "volume",
+          "redirect",
+          "illustration"
+        ],
+        "chapters": [
+          "e9d2e826d05bb1fb5e5311ce339bd204a080a195d48777286d5768c451f6126e",
+          "6b3d0de9cd21d54ba3dd27fc894a895f5fe8a8156bcbff3e9a8152921df22628",
+          "cdb197f76439128441046a2e16d5cfed8c5c9b82f8c1ca78e16dbb218698beac"
+        ],
+        "illustration": "431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460",
+        "app": "6f4ad17df1060fa016d6e01cce3f915ae47cf893e4dd2d65731dcf10848e8d07",
+        "test": "eb3dc22622ab86452776bfd5ee6e34cc5a6ef8c5b65c6c0c4f9403661252742f",
+        "partial_image_bytes": 34
+      }
+    }
+  },
+  "tablet": {
+    "api": 37,
+    "abi": "arm64-v8a",
+    "install": "INSTALL_FAILED_USER_RESTRICTED",
+    "tests_executed": 0,
+    "original_apks_unchanged": true,
+    "screen": "Asleep",
+    "standalone_installed": false
+  },
+  "audio_regression": {
+    "api": 34,
+    "write_pid": 3449,
+    "reopen_pid": 4159,
+    "expired_revision": 2,
+    "fresh_revision": 3,
+    "partial_bytes": 344064,
+    "resume_offset": 7989,
+    "attempt": 2,
+    "offline_sha256": [
+      "6e49db6ecc812f32cb043fb3c02e4aea55329fa8df27724c5b4e2a76ed57c360",
+      "71d9aeaf8e698aa8598b22423dd3c0551343456629a1cf00bbbc2c39b68bf606"
+    ],
+    "playing_ms": [
+      12000,
+      24000
+    ],
+    "app": "875ab76fc478e813f009f1638543173ce305c5a353ff0c775c3b648a91019823",
+    "test": "82b15ca5e6099deb3588a0fad23187f1a581df06de0a4b09e642354c58f45df1"
+  },
+  "default": {
+    "app": {
+      "id": "com.raven.app.debug",
+      "sha256": "7b6e7d85935cfb9e0c18c53906bd10b0c1d5b17cdff619d4f076746eee666ef7",
+      "native": [
+        "lib/arm64-v8a/libraven_parsers.so"
+      ],
+      "wasm": 0
+    },
+    "test": {
+      "id": "com.raven.app.debug.test",
+      "sha256": "9b1e10ce9897beb7d2208e32e3819f1dbb710542fcd0c969913afe63b258639c",
+      "native": [],
+      "wasm": 0
+    }
+  },
+  "v2": {
+    "app": {
+      "id": "com.raven.app.debug",
+      "sha256": "9efd13a54350e7f086d59e3ae94f8499883a3e6535206c0b402bfc744e8fe7e2",
+      "native": [
+        "lib/arm64-v8a/libraven_core.so",
+        "lib/arm64-v8a/libraven_parsers.so",
+        "lib/armeabi-v7a/libraven_core.so",
+        "lib/x86_64/libraven_core.so"
+      ],
+      "wasm": 39
+    },
+    "test": {
+      "id": "com.raven.app.debug.test",
+      "sha256": "1e0b79723108693d187d2add9bbbc54acef8afb3d0f9680989331f1a0647c12a",
+      "native": [],
+      "wasm": 0
+    },
+    "tests": {
+      "shared/core-bridge": 10,
+      "shared/designsystem": 17,
+      "shared/feature-reader": 10,
+      "shared/feature-browse": 10,
+      "shared/feature-player": 5,
+      "shared/feature-library": 9,
+      "shared/feature-settings": 4,
+      "shared/ui-shell": 5,
+      "apps/windowsApp": 13,
+      "app": 13,
+      "core/media": 2
+    }
+  },
+  "cargo_workspace_passed": 145
+}

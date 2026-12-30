@@ -1,6 +1,7 @@
 package com.raven.app.core.media.playback
 
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.model.qualityCaption
 import com.raven.app.core.model.sourceId
@@ -14,159 +15,101 @@ private fun RustParsers.Packet.stream(stream: VideoStream?, same: Boolean, tried
     flag(tried)
 }
 
-/** A missing index (-1) is a completed choice. Only a missing native result needs compatibility logic. */
-internal fun nativeStreamIndex(
+private fun requestMetric(action: String, write: RustParsers.Packet.() -> Unit) =
+    RustParsers.request(705, {
+        text(action)
+        write()
+    }) { int() }
+
+internal fun streamMetric(action: String, write: RustParsers.Packet.() -> Unit): Int =
+    checkNotNull(requestMetric(action, write)) { "Rust stream metric unavailable for $action" }
+
+// Measurement can proceed without display labels. Never retry selection with a different candidate set.
+private fun labelMetric(
+    action: String,
+    quality: String,
+    caption: String,
+    write: RustParsers.Packet.(String, String) -> Unit,
+): Int {
+    val metric = requestMetric(action) { write(quality, caption) }
+    if (metric != null) return metric
+    RavenLog.w("Player", "Ignoring unreadable stream labels for $action")
+    return streamMetric(action) { write("", "") }
+}
+
+internal fun bitrateMetric(stream: VideoStream, linkKbps: Int? = null): Int =
+    labelMetric(if (linkKbps == null) "required" else "streamProfile", stream.quality, stream.qualityCaption) { quality, caption ->
+        long(stream.bandwidthBps ?: 0L)
+        text(quality)
+        text(caption)
+        linkKbps?.let(::int)
+    }
+
+/** Only the index crosses back. Keep signed URLs, subtitles and request headers on the host. */
+private fun selectStream(
     action: String,
     streams: List<VideoStream>,
     current: VideoStream? = null,
     tried: Set<String> = emptySet(),
     preference: String = "",
-): Int? = RustParsers.request(705, {
-    text(action)
-    text(preference)
-    stream(current, same = false, tried = false)
-    int(streams.size)
-    streams.forEach { stream(it, it.url == current?.url, it.url in tried) }
-}) {
-    int().also { require(it == -1 || it in streams.indices) }
+): VideoStream? {
+    val index = RustParsers.request(705, {
+        text(action)
+        text(preference)
+        stream(current, same = false, tried = false)
+        int(streams.size)
+        streams.forEach { stream(it, it.url == current?.url, it.url in tried) }
+    }) {
+        int().also { require(it == -1 || it in streams.indices) }
+    }
+    if (index == null) {
+        RavenLog.w("Player", "Stream selection unavailable for $action")
+        return null
+    }
+    return streams.getOrNull(index)
 }
 
-/**
- * Pure quality selection and bitrate estimation strategy.
- *
- * A [HEADROOM] factor (`0.7`) remains available for throughput estimates and buffer planning;
- * stream selection itself is stable and never silently lowers the preferred quality.
- */
+/** Bandwidth affects buffering. It never reduces the user's requested quality. */
 object StreamSelector {
     const val HEADROOM: Double = 0.7
     const val UNKNOWN_KBPS: Int = 2_500
     const val DEFAULT_CEILING_HEIGHT: Int = 720
 
-    private val resolutionWithPRegex = Regex("(?<!\\d)(\\d{3,4})\\s*p\\b", RegexOption.IGNORE_CASE)
-    private val plainDigitsRegex = Regex("(?<!\\d)(\\d{3,4})(?!\\d)")
-    private val fourKRegex = Regex("\\b(4k|uhd)\\b", RegexOption.IGNORE_CASE)
-    private val twoKRegex = Regex("\\b(2k|qhd)\\b", RegexOption.IGNORE_CASE)
+    fun bandwidthBudget(kbps: Int): Int = streamMetric("budget") { int(kbps) }
 
-    /** Typical delivered video bitrates (kbps) sorted ascending by vertical height. */
-    private val referenceKbps: List<Pair<Int, Int>> = listOf(
-        144 to 200,
-        240 to 450,
-        360 to 800,
-        480 to 1_200,
-        720 to 2_500,
-        1080 to 4_500,
-        1440 to 9_000,
-        2160 to 18_000,
-    )
-
-    fun bandwidthBudget(kbps: Int): Int =
-        if (kbps <= 0) 0 else (kbps * HEADROOM).toInt()
-
-    /**
-     * Playback-observed throughput supersedes one-shot startup probing; `0` means unknown.
-     */
-    fun mergeEstimates(sampledKbps: Int, seededKbps: Int): Int = when {
-        sampledKbps > 0 -> sampledKbps
-        seededKbps > 0 -> seededKbps
-        else -> 0
+    fun mergeEstimates(sampledKbps: Int, seededKbps: Int): Int = streamMetric("estimate") {
+        int(sampledKbps)
+        int(seededKbps)
     }
 
-    fun parseHeight(raw: String): Int {
-        val text = raw.trim()
-        if (text.isEmpty()) return 0
-        if (fourKRegex.containsMatchIn(text)) return 2160
-        if (twoKRegex.containsMatchIn(text)) return 1440
-        resolutionWithPRegex.find(text)?.groupValues?.get(1)?.toIntOrNull()
-            ?.takeIf { it in 144..4320 }?.let { return it }
-        plainDigitsRegex.find(text)?.groupValues?.get(1)?.toIntOrNull()
-            ?.takeIf { it in 144..4320 }?.let { return it }
-        return 0
-    }
+    fun parseHeight(raw: String): Int = labelMetric("height", raw, "") { label, _ -> text(label) }
 
-    fun extractHeight(stream: VideoStream): Int {
-        val fromQuality = parseHeight(stream.quality)
-        if (fromQuality > 0) return fromQuality
-        return parseHeight(stream.qualityCaption)
-    }
-
-    fun requiredKbps(stream: VideoStream): Int {
-        val explicitBps = stream.bandwidthBps
-        if (explicitBps != null && explicitBps > 0L) {
-            return (explicitBps / 1_000L).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+    fun extractHeight(stream: VideoStream): Int =
+        labelMetric("resolution", stream.quality, stream.qualityCaption) { quality, caption ->
+            text(quality)
+            text(caption)
         }
-        val height = extractHeight(stream)
-        if (height <= 0) return UNKNOWN_KBPS
-        return referenceKbps.lastOrNull { it.first <= height }?.second ?: referenceKbps.first().second
-    }
 
-    /**
-     * Resolves the user's preferred stream from [streams] without altering stored preferences.
-     */
-    fun preferred(streams: List<VideoStream>, preferredQuality: String): VideoStream? {
-        if (streams.isEmpty()) return null
-        nativeStreamIndex("preferred", streams, preference = preferredQuality)?.let { return streams.getOrNull(it) }
-        val normalized = preferredQuality.trim()
-        if (normalized.isNotEmpty()) {
-            streams.firstOrNull {
-                it.quality.equals(normalized, ignoreCase = true) ||
-                    it.label.equals(normalized, ignoreCase = true)
-            }?.let { return it }
-        }
-        val ceiling = parseHeight(normalized).takeIf { it > 0 } ?: DEFAULT_CEILING_HEIGHT
-        val ranked = streams.map { it to extractHeight(it) }.filter { it.second > 0 }
-        return ranked.filter { it.second <= ceiling }.maxByOrNull { it.second }?.first
-            ?: ranked.minByOrNull { it.second }?.first
-            ?: streams.first()
-    }
+    fun requiredKbps(stream: VideoStream): Int = bitrateMetric(stream)
 
-    /**
-     * Resolves the preferred quality without silently lowering it to match a transient speed sample.
-     * Buffering may pause playback, but the selected stream stays stable until the user changes it.
-     */
+    fun preferred(streams: List<VideoStream>, preferredQuality: String): VideoStream? =
+        selectStream("preferred", streams, preference = preferredQuality)
+
     fun pick(streams: List<VideoStream>, preferredQuality: String, bandwidthKbps: Int): VideoStream =
         requireNotNull(preferred(streams, preferredQuality)) { "没有可用的清晰度" }
 
-    /**
-     * Preserves the active stream across expired-URL refreshes whenever possible. If it disappeared,
-     * retain its quality tier rather than introducing a bandwidth-driven downgrade.
-     */
-    fun afterRefresh(streams: List<VideoStream>, previous: VideoStream, bandwidthKbps: Int): VideoStream {
-        nativeStreamIndex("refresh", streams, previous)?.let {
-            return requireNotNull(streams.getOrNull(it)) { "刷新后没有可用的清晰度" }
-        }
-        val candidates = previous.sourceId?.let { id ->
-            streams.filter { it.sourceId == id }.ifEmpty { streams }
-        } ?: streams
-        candidates.firstOrNull {
-            (it.quality.equals(previous.quality, ignoreCase = true) ||
-                it.label.equals(previous.label, ignoreCase = true)) &&
-                it.url == previous.url
-        }?.let { return it }
-        val key = previous.quality.ifBlank { previous.label }
-        return requireNotNull(preferred(candidates, key)) { "刷新后没有可用的清晰度" }
-    }
+    fun afterRefresh(streams: List<VideoStream>, previous: VideoStream, bandwidthKbps: Int): VideoStream =
+        requireNotNull(refreshedOrNull(streams, previous)) { "刷新后没有可用的清晰度" }
 
-    /**
-     * Returns the next lower resolution below [current], or `null` if already at the lowest / unknown tier.
-     */
-    fun lower(streams: List<VideoStream>, current: VideoStream): VideoStream? {
-        nativeStreamIndex("lower", streams, current)?.let { return streams.getOrNull(it) }
-        return lowerCandidates(streams, current).maxByOrNull { extractHeight(it) }
-    }
+    internal fun refreshedOrNull(streams: List<VideoStream>, previous: VideoStream): VideoStream? =
+        selectStream("refresh", streams, previous)
 
-    private fun lowerCandidates(streams: List<VideoStream>, current: VideoStream): List<VideoStream> {
-        val currentHeight = extractHeight(current)
-        if (currentHeight <= 0) return emptyList()
-        return streams.filter { stream ->
-            val h = extractHeight(stream)
-            h in 1 until currentHeight
-        }
-    }
+    fun lower(streams: List<VideoStream>, current: VideoStream): VideoStream? =
+        selectStream("lower", streams, current)
 
     fun recommendedLabel(bandwidthKbps: Int): String {
-        val budget = bandwidthBudget(bandwidthKbps)
-        if (budget <= 0) return "无法判定"
-        return referenceKbps.lastOrNull { it.second <= budget }?.let { "${it.first}p" } ?: "低于 144p"
+        val height = streamMetric("recommend") { int(bandwidthKbps) }
+        return if (height > 0) "${height}p" else "低于 144p"
     }
 }
 
@@ -175,50 +118,18 @@ internal fun chooseCompatibleFallbackStream(
     available: List<VideoStream>,
     current: VideoStream,
     attemptedUrls: Set<String>,
-): VideoStream? {
-    nativeStreamIndex("compatible", available, current, attemptedUrls)?.let { return available.getOrNull(it) }
-    val candidates = available.filter { it.url != current.url && it.url !in attemptedUrls }
-    if (candidates.isEmpty()) return null
-    val currentHeight = StreamSelector.extractHeight(current)
-    if (currentHeight > 0) {
-        candidates.firstOrNull { StreamSelector.extractHeight(it) == currentHeight }?.let { return it }
-        candidates.filter { StreamSelector.extractHeight(it) in 1 until currentHeight }
-            .maxByOrNull(StreamSelector::extractHeight)?.let { return it }
-    }
-    return candidates.filter { StreamSelector.extractHeight(it) in 1..1080 }
-        .maxByOrNull(StreamSelector::extractHeight) ?: candidates.firstOrNull()
-}
+): VideoStream? = selectStream("compatible", available, current, attemptedUrls)
 
-/** Returns an untried alternate stream at the exact same resolution tier; never drops quality. */
+/** Automatic retry may only switch to an untried source at the same resolution. */
 internal fun chooseSameTierFallbackStream(
     available: List<VideoStream>,
     current: VideoStream,
     attemptedUrls: Set<String>,
-): VideoStream? {
-    nativeStreamIndex("same", available, current, attemptedUrls)?.let { return available.getOrNull(it) }
-    val currentHeight = StreamSelector.extractHeight(current)
-    if (currentHeight <= 0) return null
-    return available.firstOrNull { stream ->
-        stream.url != current.url &&
-            stream.url !in attemptedUrls &&
-            StreamSelector.extractHeight(stream) == currentHeight
-    }
-}
+): VideoStream? = selectStream("same", available, current, attemptedUrls)
 
-/** Returns the highest untried stream strictly below [current] for user-confirmed downgrade. */
+/** A lower resolution requires user confirmation. */
 internal fun chooseLowerFallbackStream(
     available: List<VideoStream>,
     current: VideoStream,
     attemptedUrls: Set<String>,
-): VideoStream? {
-    nativeStreamIndex("lowerFallback", available, current, attemptedUrls)?.let { return available.getOrNull(it) }
-    val currentHeight = StreamSelector.extractHeight(current)
-    if (currentHeight <= 0) return null
-    return available
-        .filter { stream ->
-            stream.url != current.url &&
-                stream.url !in attemptedUrls &&
-                StreamSelector.extractHeight(stream) in 1 until currentHeight
-        }
-        .maxByOrNull(StreamSelector::extractHeight)
-}
+): VideoStream? = selectStream("lowerFallback", available, current, attemptedUrls)

@@ -1,6 +1,7 @@
 package com.raven.app.core.media.playback
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoStream
@@ -14,7 +15,6 @@ import kotlinx.coroutines.withContext
 internal class PlayerStreamRecovery(
     private val state: MutableStateFlow<PlayerEngineState>,
     private val dispatchers: AppDispatchers,
-    private val linkSpeedEstimator: LinkSpeedEstimator,
     private val generation: () -> Long,
     private val switchStream: (VideoStream, Boolean, String?) -> Unit,
 ) {
@@ -23,9 +23,12 @@ internal class PlayerStreamRecovery(
 
     /** Invalidates an in-flight refresh on the playback thread and returns whether the quota was used. */
     fun invalidateRefresh(): Boolean {
-        val used = pendingRefresh == null && state.value.hasRefreshedExpiredStream
+        val decision = refreshAction("INVALIDATE") {
+            flag(pendingRefresh != null)
+            flag(state.value.hasRefreshedExpiredStream)
+        }
         pendingRefresh = null
-        return used
+        return decision == RefreshAction.CONSUME
     }
 
     fun reset() = attemptedUrls.clear()
@@ -67,8 +70,8 @@ internal class PlayerStreamRecovery(
             if (generation() != requestedGeneration) return false
             val freshStreams = tryMediaOperation("Player", "Could not refresh expired video stream") { refresher() }.orEmpty()
             withContext(dispatchers.main) {
-                if (!finishRefresh(attempt) || freshStreams.isEmpty()) return@withContext false
-                val selected = StreamSelector.afterRefresh(freshStreams, attempt.previous, linkSpeedEstimator.estimateKbps())
+                if (!finishRefresh(attempt, freshStreams.isNotEmpty())) return@withContext false
+                val selected = StreamSelector.refreshedOrNull(freshStreams, attempt.previous) ?: return@withContext false
                 val withSubtitles = selected.copy(
                     subtitles = selected.subtitles.ifEmpty { attempt.previous.subtitles },
                 )
@@ -79,7 +82,7 @@ internal class PlayerStreamRecovery(
         } catch (cancelled: CancellationException) {
             ownedAttempt?.let { attempt ->
                 withContext(NonCancellable + dispatchers.main) {
-                    if (finishRefresh(attempt)) state.update { it.copy(hasRefreshedExpiredStream = false) }
+                    finishRefresh(attempt, hasResult = false, cancelled = true)
                 }
             }
             throw cancelled
@@ -87,28 +90,51 @@ internal class PlayerStreamRecovery(
     }
 
     private fun beginRefresh(requestedGeneration: Long): RefreshAttempt? {
-        if (generation() != requestedGeneration) return null
         val snapshot = state.value
-        if (snapshot.isOffline || snapshot.isLocal || snapshot.hasRefreshedExpiredStream) return null
-        val previous = snapshot.currentStream ?: return null
-        return RefreshAttempt(requestedGeneration, snapshot.siteId, snapshot.mediaId, previous).also {
+        val decision = refreshAction("BEGIN") {
+            long(generation())
+            long(requestedGeneration)
+            flag(snapshot.isOffline)
+            flag(snapshot.isLocal)
+            flag(snapshot.hasRefreshedExpiredStream)
+            flag(snapshot.currentStream != null)
+        }
+        if (decision != RefreshAction.RESERVE) return null
+        return RefreshAttempt(
+            requestedGeneration, snapshot.siteId, snapshot.mediaId, checkNotNull(snapshot.currentStream),
+        ).also {
             pendingRefresh = it
             state.update { current -> current.copy(hasRefreshedExpiredStream = true) }
         }
     }
 
-    private fun finishRefresh(attempt: RefreshAttempt): Boolean {
-        if (pendingRefresh !== attempt || generation() != attempt.generation) return false
+    private fun finishRefresh(attempt: RefreshAttempt, hasResult: Boolean, cancelled: Boolean = false): Boolean {
         val current = state.value
-        if (current.siteId != attempt.siteId || current.mediaId != attempt.mediaId) return false
-        pendingRefresh = null
-        // A manual selection made during the request supersedes this response.
-        if (current.currentStream != attempt.previous) {
-            state.update { it.copy(hasRefreshedExpiredStream = false) }
-            return false
+        val decision = refreshAction("FINISH") {
+            long(generation())
+            long(attempt.generation)
+            flag(pendingRefresh === attempt)
+            flag(current.siteId == attempt.siteId)
+            flag(current.mediaId == attempt.mediaId)
+            flag(current.currentStream == attempt.previous)
+            flag(cancelled)
+            flag(hasResult)
         }
-        return true
+        if (decision == RefreshAction.IGNORE) return false
+        pendingRefresh = null
+        if (decision == RefreshAction.RELEASE) {
+            state.update { it.copy(hasRefreshedExpiredStream = false) }
+        }
+        return decision == RefreshAction.APPLY
     }
+
+    private enum class RefreshAction { IGNORE, RESERVE, RELEASE, CONSUME, APPLY }
+
+    private fun refreshAction(event: String, write: RustParsers.Packet.() -> Unit): RefreshAction =
+        checkNotNull(RustParsers.request(730, {
+            text(event)
+            write()
+        }) { RefreshAction.valueOf(text()) }) { "Rust refresh policy unavailable for $event" }
 
     private class RefreshAttempt(
         val generation: Long,

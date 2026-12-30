@@ -55,7 +55,8 @@ class SwitchablePreferencesDataStore(
     }
 
     private var backendActivated: Boolean = false
-    private var emergencyActivated: Boolean = false
+    @Volatile private var emergencyActivated: Boolean = false
+    val isUsingEmergencyStore: Boolean get() = emergencyActivated
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override val data: Flow<Preferences> = flow {

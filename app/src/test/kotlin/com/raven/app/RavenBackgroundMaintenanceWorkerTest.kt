@@ -1,5 +1,9 @@
 package com.raven.app
 
+import android.Manifest
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
@@ -33,6 +37,8 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -43,6 +49,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -76,6 +83,108 @@ class RavenBackgroundMaintenanceWorkerTest {
     private val dispatcher = StandardTestDispatcher()
     private val calls = mutableListOf<String>()
     private val staleAge = TimeUnit.HOURS.toMillis(25)
+    private val optedIn = AppSettings(backgroundSubscriptionSync = true, updateNotificationsEnabled = true)
+    private val syncSteps = listOf("settings", "subscriptions", "series", "webdav", "prune", "cleanup")
+    private val manager by lazy { context.getSystemService(NotificationManager::class.java) }
+
+    private fun grantNotifications() {
+        shadowOf(ApplicationProvider.getApplicationContext<Application>())
+            .grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    @Test
+    fun disablingNotificationsDuringSyncSkipsUnreadQuery() = runTest(dispatcher) {
+        grantNotifications()
+        val worker = worker(
+            optedIn,
+            newSubscriptions = 2,
+            afterSync = optedIn.copy(updateNotificationsEnabled = false),
+        )
+
+        assertEquals(ListenableWorker.Result.success(), worker.doWork())
+        assertEquals(syncSteps + "settings", calls)
+        assertTrue(shadowOf(manager).allNotifications.isEmpty())
+    }
+
+    @Test
+    fun enablingNotificationsDuringSeriesSyncUsesPublicUnreadCount() = runTest(dispatcher) {
+        grantNotifications()
+        val worker = worker(
+            optedIn.copy(updateNotificationsEnabled = false),
+            newSeries = 1,
+            afterSync = optedIn,
+            unreadCount = { 7 },
+        )
+
+        assertEquals(ListenableWorker.Result.success(), worker.doWork())
+        assertEquals(syncSteps + listOf("settings", "unread"), calls)
+        val notification = shadowOf(manager).allNotifications.single()
+        assertEquals(
+            context.getString(R.string.update_notification_unread, 7),
+            notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+    }
+
+    @Test
+    fun eachPrivacySettingEnabledDuringSyncHidesUnreadCount() = runTest(dispatcher) {
+        grantNotifications()
+        for (settings in listOf(
+            optedIn.copy(appLockEnabled = true),
+            optedIn.copy(incognitoMode = true),
+            optedIn.copy(privacyScreenSecure = true),
+        )) {
+            calls.clear()
+            manager.cancelAll()
+            val worker = worker(optedIn, newSubscriptions = 1, afterSync = settings, unreadCount = { 9 })
+            assertEquals(ListenableWorker.Result.success(), worker.doWork())
+            assertEquals(syncSteps + listOf("settings", "unread"), calls)
+            val notification = shadowOf(manager).allNotifications.single()
+            assertEquals(
+                context.getString(R.string.update_notification_redacted),
+                notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+            )
+        }
+    }
+
+    @Test
+    fun newItemsWithZeroPublicUnreadOrFailedQueryStaySilent() = runTest(dispatcher) {
+        grantNotifications()
+        val empty = worker(optedIn, newSeries = 2, unreadCount = { 0 })
+        assertEquals(ListenableWorker.Result.success(), empty.doWork())
+        assertEquals(syncSteps + listOf("settings", "unread"), calls)
+        assertTrue(shadowOf(manager).allNotifications.isEmpty())
+
+        calls.clear()
+        val failed = worker(optedIn, newSubscriptions = 1, unreadCount = { throw IOException("unavailable") })
+        assertEquals(ListenableWorker.Result.success(), failed.doWork())
+        assertEquals(syncSteps + listOf("settings", "unread"), calls)
+        assertTrue(shadowOf(manager).allNotifications.isEmpty())
+    }
+
+    @Test
+    fun invalidDiscoveryDecisionStopsOnlyTheNotificationStep() = runTest(dispatcher) {
+        grantNotifications()
+        val worker = worker(optedIn, newSubscriptions = -1, newSeries = 2, unreadCount = { 5 })
+
+        assertEquals(ListenableWorker.Result.success(), worker.doWork())
+        assertEquals(syncSteps, calls)
+        assertTrue(shadowOf(manager).allNotifications.isEmpty())
+    }
+
+    @Test
+    fun unreadQueryCancellationPropagates() = runTest(dispatcher) {
+        val stopped = CancellationException("unread query cancelled")
+        val worker = worker(optedIn, newSeries = 1, unreadCount = { throw stopped })
+        try {
+            worker.doWork()
+            throw AssertionError("Expected unread query cancellation")
+        } catch (actual: CancellationException) {
+            // Coroutine stack recovery can copy the exception and retain the original as its cause.
+            assertEquals(stopped.message, actual.message)
+            assertTrue(actual === stopped || actual.cause === stopped)
+        }
+        assertEquals(syncSteps + listOf("settings", "unread"), calls)
+    }
 
     @Test
     fun incognitoModeSkipsNetworkSyncAndWebDavButRunsLocalCleanup() = runTest(dispatcher) {
@@ -98,21 +207,20 @@ class RavenBackgroundMaintenanceWorkerTest {
             webDavFailure = IOException("timeout"),
         )
 
-        val oneRun = listOf("settings", "subscriptions", "series", "webdav", "prune", "cleanup")
         assertEquals(ListenableWorker.Result.success(), offline.doWork())
-        assertEquals(oneRun, calls)
+        assertEquals(syncSteps, calls)
         assertFalse(stale.exists())
         assertTrue(fresh.isFile)
 
         val recovered = worker(settings)
         assertEquals(offline.id, recovered.id)
         assertEquals(ListenableWorker.Result.success(), recovered.doWork())
-        assertEquals(oneRun + oneRun, calls)
+        assertEquals(syncSteps + syncSteps, calls)
         assertTrue(fresh.isFile)
 
         val privateRun = worker(settings.copy(incognitoMode = true))
         assertEquals(ListenableWorker.Result.success(), privateRun.doWork())
-        assertEquals(oneRun + oneRun + listOf("settings", "prune", "cleanup"), calls)
+        assertEquals(syncSteps + syncSteps + listOf("settings", "prune", "cleanup"), calls)
     }
 
     @Test
@@ -182,16 +290,30 @@ class RavenBackgroundMaintenanceWorkerTest {
         settings: AppSettings,
         subscriptionFailure: Exception? = null,
         webDavFailure: IOException? = null,
+        newSubscriptions: Int = 0,
+        newSeries: Int = 0,
+        afterSync: AppSettings = settings,
+        unreadCount: () -> Int = { throw AssertionError("Unexpected unread query") },
     ): RavenBackgroundMaintenanceWorker {
         val dispatchers = CustomAppDispatchers(dispatcher)
         val preferences = Shadow.newInstanceOf(PreferencesRepository::class.java)
+        var current = settings
         Shadow.extract<PreferencesShadow>(preferences).read = {
             calls.add("settings")
-            settings
+            current
         }
         val subscriptions = Shadow.newInstanceOf(SubscriptionRepository::class.java)
+        Shadow.extract<SubscriptionsShadow>(subscriptions).read = { includeUnlocked ->
+            assertFalse(includeUnlocked)
+            calls.add("unread")
+            flowOf(unreadCount())
+        }
         val series = Shadow.newInstanceOf(SeriesFollowSyncRunner::class.java)
-        Shadow.extract<SeriesShadow>(series).sync = { calls.add("series") }
+        Shadow.extract<SeriesShadow>(series).sync = {
+            calls.add("series")
+            current = afterSync
+            SeriesFollowSyncSummary(newlyDiscoveredCount = newSeries)
+        }
         val runner = object : SubscriptionSyncRunner(
             subscriptions, preferences, SiteRegistry(emptyList()), dispatchers, seriesFollowRunner = series,
         ) {
@@ -206,7 +328,7 @@ class RavenBackgroundMaintenanceWorkerTest {
             ): SubscriptionSyncSummary {
                 calls.add("subscriptions")
                 subscriptionFailure?.let { throw it }
-                return SubscriptionSyncSummary()
+                return SubscriptionSyncSummary(newlyDiscoveredCount = newSubscriptions)
             }
         }
         val inbox = object : UpdateInboxDao by ReflectionHelpers.createNullProxy(UpdateInboxDao::class.java) {
@@ -262,12 +384,9 @@ class RavenBackgroundMaintenanceWorkerTest {
 
     @Implements(SeriesFollowSyncRunner::class, isInAndroidSdk = false)
     class SeriesShadow {
-        lateinit var sync: () -> Unit
+        lateinit var sync: () -> SeriesFollowSyncSummary
         @Implementation
-        suspend fun syncAll(forceRefresh: Boolean): SeriesFollowSyncSummary {
-            sync()
-            return SeriesFollowSyncSummary()
-        }
+        suspend fun syncAll(forceRefresh: Boolean): SeriesFollowSyncSummary = sync()
     }
 
     @Implements(WebDavSyncClient::class, isInAndroidSdk = false)
@@ -288,7 +407,10 @@ class RavenBackgroundMaintenanceWorkerTest {
     }
 
     @Implements(SubscriptionRepository::class, isInAndroidSdk = false)
-    class SubscriptionsShadow
+    class SubscriptionsShadow {
+        lateinit var read: (Boolean) -> Flow<Int>
+        @Implementation fun observeUnreadCount(includeUnlocked: Boolean): Flow<Int> = read(includeUnlocked)
+    }
 
     @Implements(DownloadCoordinator::class, isInAndroidSdk = false)
     class DownloadsShadow

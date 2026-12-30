@@ -1,0 +1,16 @@
+{
+  "debugSha256": "80939365d26dd4698c70dd994e8b9e419858ca0b6a0652d296d45eb2d09fe7ed",
+  "standaloneSha256": "7bb6124b69bfd2e07a6ef6e98c7becda4d3493c78c93b56107bbdd6ff208aa17",
+  "wasm": 39,
+  "rustCore": [
+    "lib/arm64-v8a/libraven_core.so",
+    "lib/armeabi-v7a/libraven_core.so",
+    "lib/x86_64/libraven_core.so"
+  ],
+  "classes": [
+    "Lcom/raven/app/RustHomeKt;",
+    "Lcom/raven/app/v2/RavenV2AndroidHostKt;",
+    "Lcom/raven/app/v2/AndroidRavenV2Runtime;",
+    "Lcom/raven/app/shared/ui/RavenV2ShellKt;"
+  ]
+}

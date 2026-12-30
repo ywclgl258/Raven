@@ -1,7 +1,6 @@
 use super::*;
 
-const LATER: &str = "watch-later";
-const DEFAULT_NAME: &str = "稍后看";
+use crate::database::schema::{DEFAULT_NAME, LATER};
 const MAX_ITEMS: usize = 50_000;
 
 pub(super) struct Parents {

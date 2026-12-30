@@ -166,7 +166,7 @@ class RavenDatabaseMigrationTest {
         val room = buildTestRavenDatabase(context, name)
         try {
             val search = room.libraryFtsDao()
-            assertEquals("watch-later", search.search(RavenDatabase.DEFAULT_WATCH_LATER_NAME).single().targetId)
+            assertEquals("watch-later", search.search(DEFAULT_WATCH_LATER_NAME).single().targetId)
             room.openHelper.writableDatabase.execSQL(
                 "INSERT INTO shelves (id, name, note, is_pinned, is_system, created_at, modified_at) " +
                     "VALUES ('s', 'Fresh shelf', '', 0, 0, 1, 1)",

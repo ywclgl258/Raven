@@ -11,6 +11,10 @@ import java.util.function.BiFunction
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
+/** ART identifies itself as Dalvik. JVM tools load the independently built parser crate. */
+internal fun ravenJniLibraryName(): String =
+    if (System.getProperty("java.vm.name") == "Dalvik") "raven_core" else "raven_parsers"
+
 /** Only the APK host opts in. An isolated worker binds a separate copy to the portable parser. */
 object RustParsers {
     private const val MAX_INDEX = 16 shl 20
@@ -57,7 +61,7 @@ object RustParsers {
     fun loadOrThrow() {
         if (ready) return
         check(workerParser == null)
-        System.loadLibrary("raven_parsers")
+        System.loadLibrary(ravenJniLibraryName())
         ready = true
     }
 
@@ -273,7 +277,7 @@ object RustParsers {
 
     fun <T> binary(operation: Int, data: ByteArray, argument: Long = 0L, read: Frame.() -> T): T? {
         if (!available || data.size !in 1..MAX_INDEX) return null
-        if (operation != 63 && operation !in 318..319 && operation != 323 &&
+        if (operation != 63 && operation != 96 && operation !in 318..319 && operation != 323 &&
             operation !in 340..341 && operation != 567 && operation != 651
         ) return null
         return decode(operation, data, argument, 0, false, read)

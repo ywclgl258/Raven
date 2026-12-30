@@ -44,8 +44,12 @@ internal fun writePlaybackWav(file: File, durationMs: Long, sampleRate: Int, qui
 }
 
 internal fun deviceShell(command: String) {
+    deviceShellOutput(command)
+}
+
+internal fun deviceShellOutput(command: String): String {
     val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-    ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { it.readBytes() }
+    return ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).bufferedReader().use { it.readText() }
 }
 
 internal fun <T> onMain(block: () -> T): T {

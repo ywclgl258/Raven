@@ -53,6 +53,14 @@ tasks.test {
 
 val rustHostLibDir = rootProject.layout.projectDirectory.dir("rust/raven-parsers/target/debug").asFile
 
+fun JavaExec.useRustHost() {
+    dependsOn(":buildRustHost")
+    systemProperty("java.library.path", rustHostLibDir.absolutePath)
+    systemProperty("raven.rustAutoLoad", "true")
+}
+
+tasks.named<JavaExec>("run") { useRustHost() }
+
 val workerCrate = rootProject.file("rust/raven-parsers/crates/site-worker")
 val workerTarget = rootProject.file("rust/raven-parsers/target/site-worker")
 val workerModule = workerTarget.resolve("wasm32-unknown-unknown/release/raven_site_worker.wasm")
@@ -108,11 +116,9 @@ tasks.register<JavaExec>("bundleSites") {
 tasks.register<JavaExec>("fuzzyCompare") {
     group = "verification"
     description = "Compare exact search against the layer-1 rewritten search across all live sites"
-    dependsOn(":buildRustHost")
+    useRustHost()
     classpath(tasks.jar, configurations.runtimeClasspath)
     mainClass.set("com.raven.app.tools.sitecanary.FuzzyCompareKt")
-    systemProperty("java.library.path", rustHostLibDir.absolutePath)
-    systemProperty("raven.rustAutoLoad", "true")
     // Slow sites otherwise count as timeouts instead of real zero-result samples.
     systemProperty("raven.canary.requestTimeoutMs", providers.gradleProperty("canaryRequestTimeoutMs").orNull ?: "25000")
 }
@@ -121,11 +127,9 @@ val baseFolder = layout.buildDirectory.dir("site-base")
 tasks.register<JavaExec>("bundleSiteBase") {
     group = "distribution"
     description = "Build the immutable API 24+ baseline DEX and trace its host ABI for R8"
-    dependsOn(":buildRustHost")
+    useRustHost()
     classpath(tasks.jar, configurations.runtimeClasspath)
     mainClass.set("com.raven.app.tools.sitecanary.BundleSiteBaseKt")
-    systemProperty("java.library.path", rustHostLibDir.absolutePath)
-    systemProperty("raven.rustAutoLoad", "true")
     inputs.files(siteCompiler)
     outputs.dir(baseFolder)
     args(baseFolder.get().asFile, siteCompiler.singleFile)

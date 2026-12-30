@@ -1,7 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use raven_model::CoreError;
 use rusqlite::{params, Connection};
+
+#[cfg(test)]
+mod tests;
 
 pub const SCHEMA_VERSION_V20: i32 = 20;
 pub const SCHEMA_VERSION_V21: i32 = 21;
@@ -348,6 +351,9 @@ pub const V20_INDEX_DDLS: &[(&str, &str)] = &[
 /// Additive v21 tables introduced on top of Room v20 without altering any existing v20 table.
 pub const V21_ADDITIVE_DDLS: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS `app_settings` (`key` TEXT PRIMARY KEY, `value_type` TEXT NOT NULL, `value_text` TEXT NOT NULL, `updated_at` INTEGER NOT NULL)",
+    // Aggregate-only sources have no per-item inbox payload and cannot be represented as tag rows.
+    "CREATE TABLE IF NOT EXISTS `raven_v2_subscription_totals` (site_id TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, unread_count INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(site_id,id))",
+    "CREATE TABLE IF NOT EXISTS `raven_v2_local_books` (media_id TEXT PRIMARY KEY NOT NULL, location TEXT NOT NULL, owns_read INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS `raven_v2_kv` (`key` TEXT PRIMARY KEY, `value` TEXT NOT NULL)",
 ];
 
@@ -430,9 +436,7 @@ impl FtsSource {
             if &bytes[i..i + 4] == b"src." {
                 let start = i + 4;
                 let mut end = start;
-                while end < bytes.len()
-                    && (bytes[end].is_ascii_lowercase() || bytes[end] == b'_')
-                {
+                while end < bytes.len() && (bytes[end].is_ascii_lowercase() || bytes[end] == b'_') {
                     end += 1;
                 }
                 if end > start {
@@ -582,22 +586,18 @@ pub fn migrate_schema(conn: &mut Connection, now_ms: i64) -> Result<(), CoreErro
             let tx = conn.transaction().map_err(|e| {
                 CoreError::Database(format!("Failed to begin v20->v21 migration tx: {e}"))
             })?;
-            // Additive only: never DROP or ALTER any existing v20 table or row.
-            create_v20_tables_and_indices(&tx)?;
-            let existing_triggers: i64 = tx
+            // Inspect before creating missing tables: source triggers survive a dropped FTS table.
+            let indexed: bool = tx
                 .query_row(
-                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'library_search_sync_%'",
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='library_search_fts')",
                     [],
                     |row| row.get(0),
                 )
-                .map_err(|e| {
-                    CoreError::Database(format!("Failed to inspect FTS4 triggers: {e}"))
-                })?;
-            if existing_triggers == 0 {
-                install_fts_triggers(&tx)?;
+                .map_err(|e| CoreError::Database(format!("Failed to inspect FTS4 table: {e}")))?;
+            create_v20_tables_and_indices(&tx)?;
+            let repaired = ensure_fts_triggers(&tx)?;
+            if !indexed || repaired {
                 rebuild_fts_index(&tx)?;
-            } else {
-                install_fts_triggers(&tx)?;
             }
             seed_watch_later(&tx, now_ms)?;
             create_v21_additive_tables(&tx)?;
@@ -623,14 +623,12 @@ pub fn migrate_schema(conn: &mut Connection, now_ms: i64) -> Result<(), CoreErro
 
 fn create_v20_tables_and_indices(conn: &Connection) -> Result<(), CoreError> {
     for (name, ddl) in V20_TABLE_DDLS {
-        conn.execute_batch(ddl).map_err(|e| {
-            CoreError::Database(format!("Failed to create table `{name}`: {e}"))
-        })?;
+        conn.execute_batch(ddl)
+            .map_err(|e| CoreError::Database(format!("Failed to create table `{name}`: {e}")))?;
     }
     for (name, ddl) in V20_INDEX_DDLS {
-        conn.execute_batch(ddl).map_err(|e| {
-            CoreError::Database(format!("Failed to create index `{name}`: {e}"))
-        })?;
+        conn.execute_batch(ddl)
+            .map_err(|e| CoreError::Database(format!("Failed to create index `{name}`: {e}")))?;
     }
     Ok(())
 }
@@ -656,10 +654,42 @@ pub fn seed_watch_later(conn: &Connection, now_ms: i64) -> Result<(), CoreError>
 }
 
 pub fn install_fts_triggers(conn: &Connection) -> Result<(), CoreError> {
-    for source in FTS_SOURCES {
-        install_source_triggers(conn, source)?;
+    ensure_fts_triggers(conn).map(|_| ())
+}
+
+/// A missing or stale trigger may have left changes unindexed before this upgrade.
+/// Compare the expected SQL for each reserved name, ignoring unrelated triggers.
+fn ensure_fts_triggers(conn: &Connection) -> Result<bool, CoreError> {
+    let inspect = |e| CoreError::Database(format!("Failed to inspect FTS4 triggers: {e}"));
+    let existing = conn
+        .prepare(
+            "SELECT name, sql FROM sqlite_master
+             WHERE type='trigger' AND name GLOB 'library_search_sync_*'",
+        )
+        .map_err(inspect)?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(inspect)?
+        .collect::<rusqlite::Result<BTreeMap<_, _>>>()
+        .map_err(inspect)?;
+    let mut changed = false;
+    for (name, sql) in FTS_SOURCES.iter().flat_map(source_triggers) {
+        if let Some(installed) = existing.get(&name) {
+            if installed == &sql {
+                continue;
+            }
+            conn.execute(&format!("DROP TRIGGER {name}"), [])
+                .map_err(|e| {
+                    CoreError::Database(format!("Failed to replace FTS4 trigger `{name}`: {e}"))
+                })?;
+        }
+        conn.execute(&sql, []).map_err(|e| {
+            CoreError::Database(format!("Failed to install FTS4 trigger `{name}`: {e}"))
+        })?;
+        changed = true;
     }
-    Ok(())
+    Ok(changed)
 }
 
 pub fn drop_fts_triggers(conn: &Connection) -> Result<(), CoreError> {
@@ -699,8 +729,12 @@ pub fn rebuild_fts_index(conn: &Connection) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn install_source_triggers(conn: &Connection, source: &FtsSource) -> Result<(), CoreError> {
-    let trigger = format!("library_search_sync_{}", source.table);
+fn source_triggers(source: &FtsSource) -> [(String, String); 3] {
+    let trigger = |operation: &str, body: String| {
+        let name = format!("library_search_sync_{}_{operation}", source.table);
+        let sql = format!("CREATE TRIGGER {name} {body}");
+        (name, sql)
+    };
     let table = format!("`{}`", source.table);
     let projection = source.projection();
     let sync_key = source.sync_key();
@@ -717,19 +751,20 @@ fn install_source_triggers(conn: &Connection, source: &FtsSource) -> Result<(), 
     );
     let insert_stmt = format!("{FTS_INSERT_PREFIX} VALUES ({insert_values});");
 
-    let sql = format!(
-        "CREATE TRIGGER IF NOT EXISTS {trigger}_insert AFTER INSERT ON {table} \
-         BEGIN {delete_new} {insert_stmt} END;\
-         CREATE TRIGGER IF NOT EXISTS {trigger}_update AFTER UPDATE ON {table} WHEN {update_cond} \
-         BEGIN {delete_old} {insert_stmt} END;\
-         CREATE TRIGGER IF NOT EXISTS {trigger}_delete AFTER DELETE ON {table} \
-         BEGIN {delete_old} END;"
-    );
-
-    conn.execute_batch(&sql).map_err(|e| {
-        CoreError::Database(format!(
-            "Failed to install FTS4 triggers for `{}`: {e}",
-            source.table
-        ))
-    })
+    [
+        trigger(
+            "insert",
+            format!("AFTER INSERT ON {table} BEGIN {delete_new} {insert_stmt} END"),
+        ),
+        trigger(
+            "update",
+            format!(
+                "AFTER UPDATE ON {table} WHEN {update_cond} BEGIN {delete_old} {insert_stmt} END"
+            ),
+        ),
+        trigger(
+            "delete",
+            format!("AFTER DELETE ON {table} BEGIN {delete_old} END"),
+        ),
+    ]
 }

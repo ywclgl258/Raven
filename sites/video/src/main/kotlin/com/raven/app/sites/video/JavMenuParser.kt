@@ -19,8 +19,8 @@ import org.jsoup.nodes.Document
 internal object JavMenuParser {
     const val HOST = "javmenu.com"
     const val BASE_URL = "https://$HOST"
-    private const val LEGACY_CDN_DOMAIN = "cdn2020.com"
-    val playerHosts = setOf("2608.xbv2608.com", "v.xbcdn12.com", "picc.sex8sex855.com", "hsm3.hwzcfz.com")
+    const val LEGACY_CDN_DOMAIN = "cdn2020.com"
+    val playerHosts = setOf("2608.xbv2608.com", "v.xbcdn12.com", "picc.sex8sex855.com", "pic7.sex8sex866.com", "hsm3.hwzcfz.com")
     val coverHosts = setOf(
         "c0.jdbstatic.com", "pp2.xbp261111.top", "666.9989641.xyz", "pic.sex8sex844.com", "fmtu.sl2025p.com",
         "pp2.xbp261216.top", "kumjnmajn.com", "98jpg1.vip", "img.omutf.com",

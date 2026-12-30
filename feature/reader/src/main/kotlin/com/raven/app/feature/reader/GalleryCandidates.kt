@@ -1,7 +1,6 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.common.RustParsers
-import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SearchScope
 
@@ -41,25 +40,6 @@ internal data class GalleryQueries(
                 require(slots.filter { it >= 0 }.distinct() == calls.indices.toList())
                 GalleryQueries(calls, slots)
             }) { "Rust gallery query planning (op 95) unavailable" }
-        }
-
-        internal fun kotlinPlan(
-            author: String, title: String, tags: List<String>, scopes: List<SearchScope>,
-        ): GalleryQueries {
-            val name = author.trim()
-            val core = LikeRecommendationEngine.extractCoreTitleQuery(title)
-            val requests = linkedMapOf<GalleryQuery, Int>()
-            fun slot(scope: SearchScope, query: String): Int {
-                if (query.isEmpty()) return -1
-                val target = if (scope in scopes) scope else SearchScope.ALL
-                return requests.getOrPut(GalleryQuery(target, query)) { requests.size }
-            }
-            val slots = buildList {
-                add(if (name.length >= 2) slot(SearchScope.AUTHOR, name) else -1)
-                add(if (core.length >= 2 && !core.equals(name, ignoreCase = true)) slot(SearchScope.ALL, core) else -1)
-                tags.forEach { add(slot(SearchScope.TAG, it)) }
-            }
-            return GalleryQueries(requests.keys.toList(), slots)
         }
     }
 }
@@ -106,23 +86,5 @@ internal class GalleryCandidates(
             }
             SimilarCandidateSnapshot(all, authors, titles, hints)
         }) { "Rust gallery candidate merge (op 94) unavailable" }
-    }
-
-    internal fun kotlinMerge(): SimilarCandidateSnapshot {
-        fun eligible(items: List<MediaItem>, limit: Int) =
-            items.take(limit).filterNot { it.compositeKey == current || it.id == expectedId }
-        val authors = eligible(author, AUTHOR_WINDOW)
-        val titles = eligible(title, 10)
-        val tagItems = tags.map { (key, items) -> key to eligible(items, 10) }
-        val hints = linkedMapOf<String, MutableSet<String>>()
-        tagItems.forEach { (key, items) ->
-            if (key != null) items.forEach { hints.getOrPut(it.compositeKey, ::linkedSetOf).add(key) }
-        }
-        return SimilarCandidateSnapshot(
-            (related + authors + titles + tagItems.flatMap { it.second }).distinctBy { it.compositeKey },
-            authors.mapTo(linkedSetOf()) { it.compositeKey },
-            titles.mapTo(linkedSetOf()) { it.compositeKey },
-            hints,
-        )
     }
 }

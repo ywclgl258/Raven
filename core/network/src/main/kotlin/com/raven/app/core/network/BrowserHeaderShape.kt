@@ -210,9 +210,10 @@ internal object BrowserHeaders {
     }
 
     internal fun plan(input: Facts): Plan {
-        if (!RustParsers.available) return kotlinPlan(input)
-        if (input.timeout != 0L || input.readTimeout != 0) return nativePlan(input) ?: kotlinPlan(input)
-        return sharedPlans[input] ?: nativePlan(input)?.also { sharedPlans.putIfAbsent(input, it) } ?: kotlinPlan(input)
+        val share = input.timeout == 0L && input.readTimeout == 0
+        if (share) sharedPlans[input]?.let { return it }
+        val plan = checkNotNull(nativePlan(input)) { "Rust browser header plan unavailable" }
+        return if (share) sharedPlans.putIfAbsent(input, plan) ?: plan else plan
     }
 
     internal fun nativePlan(input: Facts): Plan? = RustParsers.request(610, {
@@ -239,31 +240,6 @@ internal object BrowserHeaders {
         require(plan.mode in setOf("", "no-cors", "navigate", "cors"))
         require(plan.site in setOf("", "same-origin", "same-site", "cross-site"))
         plan
-    }
-
-    internal fun kotlinPlan(input: Facts): Plan = with(input) {
-        val media = kind == SiteRequestKind.MEDIA
-        val hook = known && (media || kind == SiteRequestKind.IMAGE)
-        val source = when {
-            !known -> 0
-            hook && mediaReferer -> 3
-            pageReferer -> 2
-            base -> 1
-            else -> 0
-        }
-        val override = if (kind == SiteRequestKind.PAGE && timeout > readTimeout) {
-            timeout.coerceAtMost(40_000L).toInt()
-        } else 0
-        fun shape(accept: String, dest: String, mode: String, site: String = relation) = Plan(
-            known && customAgent, source, hook, override, known, media, dest == "document", accept, dest, mode, site,
-        )
-        when {
-            media -> shape("*/*", "video", "no-cors", if (known) relation else "cross-site")
-            !known -> shape("", "", "", "")
-            kind == SiteRequestKind.API || apiHost -> shape(ACCEPT_API, "empty", "cors")
-            kind == SiteRequestKind.IMAGE || imagePath -> shape(ACCEPT_IMAGE, "image", "no-cors")
-            else -> shape(ACCEPT_DOCUMENT, "document", "navigate", "same-origin")
-        }
     }
 
     fun applyBrowserShape(

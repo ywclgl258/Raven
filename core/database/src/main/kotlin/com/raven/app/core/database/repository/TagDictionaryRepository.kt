@@ -10,7 +10,7 @@ import com.raven.app.core.database.dao.TagTranslationDao
 import com.raven.app.core.database.entity.TagTranslationEntity
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.model.TagDictionaryStats
-import com.raven.app.core.database.nativeRoom
+import com.raven.app.core.database.rustRunner
 import com.raven.app.core.database.read
 import com.raven.app.core.database.write
 import com.raven.app.core.database.writeBatch
@@ -155,7 +155,7 @@ class TagDictionaryRepository(
             clearSource(TagTranslationSource.COMMUNITY_EHTAG)
             // Keep bind parameters <= 900 per statement for API 24 SQLite compatibility (6 cols * 150 = 900).
             normalizedList.asSequence().chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
-                transactionRunner.nativeRoom?.writeBatch(
+                transactionRunner.rustRunner?.writeBatch(
                     Change.ImportTranslations,
                     chunk.map { it.arguments() },
                 ) ?: checkNotNull(tagTranslationDao).upsertAll(chunk)

@@ -20,6 +20,37 @@ class StreamSourceTest {
     private val freshA = freshB.copy(url = "newA").withSourceId("A")
 
     @Test
+    fun invalidLabelsAreUnknownForBufferingButExplicitBitrateSurvives() {
+        val invalid = VideoStream("auto", "\uD800", "manual")
+        assertEquals(0, StreamSelector.parseHeight(invalid.label))
+        assertEquals(0, StreamSelector.extractHeight(invalid))
+        assertEquals(StreamSelector.UNKNOWN_KBPS, StreamSelector.requiredKbps(invalid))
+        assertEquals(BufferPlanner.STANDARD_720P_PLAN, BufferPlanner.planFor(invalid))
+        val explicit = invalid.copy(bandwidthBps = 4_200_000L)
+        assertEquals(4200, StreamSelector.requiredKbps(explicit))
+        assertEquals(BufferPlanner.HIGH_BITRATE_PLAN, BufferPlanner.planFor(explicit))
+        assertEquals(0, StreamSelector.parseHeight("1".repeat(2 * 1024 * 1024 + 1)))
+    }
+
+    @Test
+    fun unicodeQualityPreferenceMatchesTheSameLabelAcrossReloads() {
+        val low = VideoStream("480p", "small", "low")
+        val preferred = VideoStream("1080p", "Élevé", "preferred")
+        assertEquals(preferred, StreamSelector.preferred(listOf(low, preferred), " élevé "))
+        val old = preferred.copy(quality = "", label = "ÉLEVÉ", url = "old")
+        assertEquals(preferred, StreamSelector.afterRefresh(listOf(low, preferred), old, 1))
+    }
+
+    @Test
+    fun malformedMetadataNeverSilentlyPicksAnUnrelatedStream() {
+        val invalid = VideoStream("720p", "\uD800", "broken")
+        assertNull(StreamSelector.preferred(listOf(invalid, freshA), "1080p"))
+        assertThrows(IllegalArgumentException::class.java) {
+            StreamSelector.pick(listOf(invalid), "720p", 10)
+        }
+    }
+
+    @Test
     fun refreshKeepsSourceAcrossReorderingAndCaptionChanges() {
         for (list in listOf(listOf(freshA, freshB), listOf(freshB, freshA))) {
             assertEquals(freshB, StreamSelector.afterRefresh(list, b, 0))

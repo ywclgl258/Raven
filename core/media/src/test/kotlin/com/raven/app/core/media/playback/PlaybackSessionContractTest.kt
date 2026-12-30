@@ -33,7 +33,6 @@ class PlaybackSessionContractTest {
         val recovery = PlayerStreamRecovery(
             state,
             CustomAppDispatchers(main),
-            LinkSpeedEstimator(context = null, routeEpochProvider = { 0L }, clockMs = { 0L }),
             generation = { generation },
             switchStream = { stream, _, _ -> switched += stream },
         )

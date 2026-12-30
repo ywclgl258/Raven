@@ -6,6 +6,7 @@ import com.raven.app.core.sitespi.RequestSessionScope
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
+import okhttp3.Request
 import okhttp3.Response
 
 /**
@@ -122,27 +123,13 @@ class MediaRedirectCache(
     internal fun interceptApplication(chain: Interceptor.Chain): Response {
         val original = chain.request()
         val policy = original.tag(SiteRequestTag::class.java)?.siteRequest
-        if ((original.method != "GET" && original.method != "HEAD") ||
-            policy?.followRedirects == false || policy?.sessionScope == RequestSessionScope.ISOLATED ||
-            !eligible(original.url)
-        ) {
-            return chain.proceed(original)
-        }
+        val lookup = lookupFor(original) ?: return chain.proceed(original)
         val key = original.url.toString()
-        val accountId = resolveAccount(original.url)
-        val epoch = accountId?.let { currentEpoch(it) }
+        val accountId = lookup.accountId
+        val epoch = lookup.epoch
         val tag = RedirectOriginTag(key, accountId, epoch)
-        val hit = getActive(key, accountId, epoch, countLookup = true)
-        if (hit != null) {
-            val crossHost = !hit.targetUrl.host.equals(original.url.host, ignoreCase = true)
-            val directBuilder = original.newBuilder()
-                .tag(RedirectOriginTag::class.java, tag)
-                .url(hit.targetUrl)
-            if (crossHost) {
-                original.headers.names().filter { CrossHostCredentialGuardInterceptor.isCredentialHeader(it) }
-                    .forEach(directBuilder::removeHeader)
-            }
-            val directRequest = directBuilder.build()
+        val directRequest = lookup.directRequest(original, tag)
+        if (directRequest != null) {
             val directResponse = chain.proceed(directRequest)
             if (directResponse.isSuccessful) return directResponse
             val action = redirectDecision(
@@ -151,11 +138,9 @@ class MediaRedirectCache(
                 cancelled = chain.call().isCanceled(),
             )
             if (!action.invalidate) return directResponse
-            removeIfMatching(key, hit)
+            rejectAndInvalidate(original.url, lookup, directResponse.code, log = action.refresh)
             if (!action.refresh) return directResponse
-            val rejectedCode = directResponse.code
             directResponse.close()
-            rateLimitLog?.record(original.url.host, "CDN HTTP $rejectedCode，重新解析媒体地址")
         }
         val originRequest = original.newBuilder()
             .tag(RedirectOriginTag::class.java, tag)
@@ -171,17 +156,36 @@ class MediaRedirectCache(
     }
 
     internal data class LookupResult(
-        val targetUrl: HttpUrl?,
         val accountId: SiteId?,
         val epoch: Long?,
         internal val entry: ResolvedEntry?,
-    )
+    ) {
+        fun directRequest(original: Request, tag: RedirectOriginTag? = null): Request? {
+            val target = entry?.targetUrl ?: return null
+            val builder = original.newBuilder().url(target)
+            if (tag != null) builder.tag(RedirectOriginTag::class.java, tag)
+            if (!target.host.equals(original.url.host, ignoreCase = true)) {
+                original.headers.names().filter { CrossHostCredentialGuardInterceptor.isCredentialHeader(it) }
+                    .forEach(builder::removeHeader)
+            }
+            return builder.build()
+        }
+    }
 
-    internal fun lookupWithStats(originUrl: HttpUrl): LookupResult {
+    internal fun lookupFor(request: Request): LookupResult? {
+        val policy = request.tag(SiteRequestTag::class.java)?.siteRequest
+        val lookup = checkNotNull(RustParsers.request(656, {
+            text("MEDIA")
+            text(request.method)
+            flag(policy?.followRedirects != false)
+            flag(policy?.sessionScope == RequestSessionScope.ISOLATED)
+        }) { flag() }) { "Rust media redirect lookup unavailable" }
+        val originUrl = request.url
+        if (!lookup || !eligible(originUrl)) return null
         val accountId = resolveAccount(originUrl)
         val epoch = accountId?.let { currentEpoch(it) }
         val active = getActive(originUrl.toString(), accountId, epoch, countLookup = true)
-        return LookupResult(active?.targetUrl, accountId, epoch, active)
+        return LookupResult(accountId, epoch, active)
     }
 
     internal fun rejectAndInvalidate(originUrl: HttpUrl, lookup: LookupResult, rejectedCode: Int, log: Boolean) {

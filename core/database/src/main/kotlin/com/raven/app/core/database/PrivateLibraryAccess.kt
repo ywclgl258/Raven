@@ -92,12 +92,20 @@ class PrivateLibraryAccess(
         }
     }
 
+    private suspend fun hasPendingRestore(): Boolean =
+        transactionRunner.read(Select.PendingRestore, native = { restoreId(it) }) {
+            restoreJournal?.get()?.restoreId
+        } != null
+
+    /** A concurrent restore must enter the repository's existing serialized recovery path. */
+    suspend fun requiresStartupRecovery(): Boolean {
+        val before = session.value
+        return before.restoring || hasPendingRestore() || before.restoreEpoch != session.value.restoreEpoch
+    }
+
     /** Call inside the caller's Room transaction when using the policy with other library rows. */
     internal suspend fun readPersistedPolicy(hiddenSites: Set<SiteId>? = null): PrivateLibraryVisibility {
-        val pending = transactionRunner.read(Select.PendingRestore, native = { restoreId(it) }) {
-            restoreJournal?.get()?.restoreId
-        }
-        if (pending != null) return RESTORING
+        if (hasPendingRestore()) return RESTORING
         val sites = hiddenSites ?: settings.readPersistedSettings().hiddenSiteIds
         val rows = transactionRunner.read(Select.HiddenLibrary, native = { hidden(it) }) { checkNotNull(dao).readHiddenLibrary() }
         return libraryVisibility(sites, rows)

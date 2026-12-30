@@ -1,8 +1,5 @@
 package com.raven.app.core.database
 
-import androidx.sqlite.db.SimpleSQLiteQuery
-import androidx.sqlite.db.SupportSQLiteProgram
-import androidx.sqlite.db.SupportSQLiteQuery
 import com.raven.app.core.database.dao.DownloadCatalogRow
 import com.raven.app.core.database.dao.DownloadOrganizationRow
 import com.raven.app.core.database.dao.PrivateLibraryIdentity
@@ -38,41 +35,29 @@ import com.raven.app.core.database.entity.TagTranslationEntity
 import com.raven.app.core.database.entity.TimeBookmarkEntity
 import com.raven.app.core.database.entity.UpdateInboxEntity
 import com.raven.app.core.database.entity.WatchProgressEntity
+import com.raven.app.core.database.model.SmartShelfEntry
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 
-/** Carries raw SQL and bind arguments directly to [RustNativeQueries] without losing types. */
+/** SQL supplied by Rust with positional parameters in their original Kotlin types. */
 internal class RustSqlQuery(
-    override val sql: String,
+    val sql: String,
     val args: Array<out Any?>,
-) : SupportSQLiteQuery {
-    override val argCount: Int get() = args.size
+)
 
-    override fun bindTo(statement: SupportSQLiteProgram) {
-        SimpleSQLiteQuery(sql, args).bindTo(statement)
-    }
-}
-
-/**
- * Executes every [NativeQueries] SELECT directly against the Rust-owned [NativeSqliteConnection]
- * and drives reactive [Flow] queries from [RustConnectionTransactionRunner]'s invalidation bus.
- */
+/** Maps Rust SQLite results and subscribes to tables changed by committed transactions. */
 internal class RustNativeQueries(
     private val runner: RustConnectionTransactionRunner,
-) : NativeQueries {
-
-    private suspend fun rows(query: SupportSQLiteQuery): List<List<Any?>> {
-        val rustQuery = query as? RustSqlQuery
-            ?: error("RustNativeQueries requires RustSqlQuery, got ${query::class.simpleName}")
-        val params = normalizeSqlArgs(rustQuery.args)
-        return runner.readLocked { connection -> connection.query(rustQuery.sql, params) }
+) {
+    private suspend fun rows(query: RustSqlQuery): List<List<Any?>> {
+        val params = normalizeSqlArgs(query.args)
+        return runner.readLocked { connection -> connection.query(query.sql, params) }
     }
 
     // The union of two valid backups can exceed one JNI frame. Hold one read
     // lock and decode each page directly into entities, including during replay.
-    private suspend fun <T> snapshotRows(query: SupportSQLiteQuery, map: (List<Any?>) -> T): List<T> {
-        require(query is RustSqlQuery)
+    private suspend fun <T> snapshotRows(query: RustSqlQuery, map: (List<Any?>) -> T): List<T> {
         val params = normalizeSqlArgs(query.args)
         return runner.readLockedSuspend { connection ->
             buildList {
@@ -86,368 +71,384 @@ internal class RustNativeQueries(
         }
     }
 
-    private fun <T> observe(vararg tables: String, map: (List<List<Any?>>) -> T, query: SupportSQLiteQuery): Flow<T> =
+    private fun <T> observe(vararg tables: String, map: (List<List<Any?>>) -> T, query: RustSqlQuery): Flow<T> =
         runner.observeTables(tables.toSet()) { map(rows(query)) }
 
-    override suspend fun watch(query: SupportSQLiteQuery): WatchProgressEntity? =
+    // All continuation pages share the runner lock. A cancelled collector cannot
+    // publish a partial catalog or leave a native cursor behind.
+    suspend fun smartCatalog(policy: PrivateLibraryVisibility?): List<SmartShelfEntry> {
+        if (policy?.restoring == true) return emptyList()
+        return runner.readLockedSuspend { connection ->
+            buildList {
+                do {
+                    currentCoroutineContext().ensureActive()
+                    val (more, batch) = connection.catalogPage(size, policy)
+                    check(!more || batch.isNotEmpty()) { "Empty smart catalog continuation page" }
+                    addAll(batch)
+                } while (more)
+            }
+        }
+    }
+
+    suspend fun watch(query: RustSqlQuery): WatchProgressEntity? =
         rows(query).firstOrNull()?.toWatchProgress()
 
-    override fun observeWatch(query: SupportSQLiteQuery): Flow<WatchProgressEntity?> =
+    fun observeWatch(query: RustSqlQuery): Flow<WatchProgressEntity?> =
         observe("watch_progress", map = { it.firstOrNull()?.toWatchProgress() }, query = query)
 
-    override fun watches(query: SupportSQLiteQuery): Flow<List<WatchProgressEntity>> =
+    fun watches(query: RustSqlQuery): Flow<List<WatchProgressEntity>> =
         observe("watch_progress", map = { r -> r.map { it.toWatchProgress() } }, query = query)
 
-    override fun visibleWatches(query: SupportSQLiteQuery): Flow<List<WatchProgressEntity>> =
+    fun visibleWatches(query: RustSqlQuery): Flow<List<WatchProgressEntity>> =
         observe(
             "watch_progress", "reading_progress", "shelves", "shelf_items",
             map = { r -> r.map { it.toWatchProgress() } },
             query = query,
         )
 
-    override suspend fun reading(query: SupportSQLiteQuery): ReadingProgressEntity? =
+    suspend fun reading(query: RustSqlQuery): ReadingProgressEntity? =
         rows(query).firstOrNull()?.toReadingProgress()
 
-    override fun observeReading(query: SupportSQLiteQuery): Flow<ReadingProgressEntity?> =
+    fun observeReading(query: RustSqlQuery): Flow<ReadingProgressEntity?> =
         observe("reading_progress", map = { it.firstOrNull()?.toReadingProgress() }, query = query)
 
-    override fun readings(query: SupportSQLiteQuery): Flow<List<ReadingProgressEntity>> =
+    fun readings(query: RustSqlQuery): Flow<List<ReadingProgressEntity>> =
         observe("reading_progress", map = { r -> r.map { it.toReadingProgress() } }, query = query)
 
-    override fun visibleReadings(query: SupportSQLiteQuery): Flow<List<ReadingProgressEntity>> =
+    fun visibleReadings(query: RustSqlQuery): Flow<List<ReadingProgressEntity>> =
         observe(
             "reading_progress", "shelves", "shelf_items",
             map = { r -> r.map { it.toReadingProgress() } },
             query = query,
         )
 
-    override fun favorites(query: SupportSQLiteQuery): Flow<List<FavoriteEntity>> =
+    fun favorites(query: RustSqlQuery): Flow<List<FavoriteEntity>> =
         observe("favorites", map = { r -> r.map { it.toFavorite() } }, query = query)
 
-    override fun isFavorite(query: SupportSQLiteQuery): Flow<Boolean> =
+    fun isFavorite(query: RustSqlQuery): Flow<Boolean> =
         observe("favorites", map = { r -> r.firstOrNull()?.firstOrNull()?.asBool() == true }, query = query)
 
-    override suspend fun exists(query: SupportSQLiteQuery): Boolean =
+    suspend fun exists(query: RustSqlQuery): Boolean =
         rows(query).firstOrNull()?.firstOrNull()?.asBool() == true
 
-    override fun likes(query: SupportSQLiteQuery): Flow<List<MediaLikeEntity>> =
+    fun likes(query: RustSqlQuery): Flow<List<MediaLikeEntity>> =
         observe("media_likes", map = { r -> r.map { it.toMediaLike() } }, query = query)
 
-    override fun isLiked(query: SupportSQLiteQuery): Flow<Boolean> =
+    fun isLiked(query: RustSqlQuery): Flow<Boolean> =
         observe("media_likes", map = { r -> r.firstOrNull()?.firstOrNull()?.asBool() == true }, query = query)
 
-    override suspend fun allLikes(query: SupportSQLiteQuery): List<MediaLikeEntity> =
+    suspend fun allLikes(query: RustSqlQuery): List<MediaLikeEntity> =
         rows(query).map { it.toMediaLike() }
 
-    override fun positions(query: SupportSQLiteQuery): Flow<List<BrowsePositionEntity>> =
+    fun positions(query: RustSqlQuery): Flow<List<BrowsePositionEntity>> =
         observe("browse_positions", map = { r -> r.map { it.toBrowsePosition() } }, query = query)
 
-    override fun observePosition(query: SupportSQLiteQuery): Flow<BrowsePositionEntity?> =
+    fun observePosition(query: RustSqlQuery): Flow<BrowsePositionEntity?> =
         observe("browse_positions", map = { it.firstOrNull()?.toBrowsePosition() }, query = query)
 
-    override suspend fun position(query: SupportSQLiteQuery): BrowsePositionEntity? =
+    suspend fun position(query: RustSqlQuery): BrowsePositionEntity? =
         rows(query).firstOrNull()?.toBrowsePosition()
 
-    override fun searches(query: SupportSQLiteQuery): Flow<List<SearchHistoryEntity>> =
+    fun searches(query: RustSqlQuery): Flow<List<SearchHistoryEntity>> =
         observe("search_history", map = { r -> r.map { it.toSearchHistory() } }, query = query)
 
-    override fun observeDownloads(query: SupportSQLiteQuery): Flow<List<DownloadItemEntity>> =
+    fun observeDownloads(query: RustSqlQuery): Flow<List<DownloadItemEntity>> =
         observe("download_items", map = { r -> r.map { it.toDownloadItem() } }, query = query)
 
-    override fun observeDownload(query: SupportSQLiteQuery): Flow<DownloadItemEntity?> =
+    fun observeDownload(query: RustSqlQuery): Flow<DownloadItemEntity?> =
         observe("download_items", map = { it.firstOrNull()?.toDownloadItem() }, query = query)
 
-    override fun completedCount(query: SupportSQLiteQuery): Flow<Int> =
+    fun completedCount(query: RustSqlQuery): Flow<Int> =
         observe("download_items", map = { r -> (r.firstOrNull()?.firstOrNull() as? Number)?.toInt() ?: 0 }, query = query)
 
-    override suspend fun download(query: SupportSQLiteQuery): DownloadItemEntity? =
+    suspend fun download(query: RustSqlQuery): DownloadItemEntity? =
         rows(query).firstOrNull()?.toDownloadItem()
 
-    override suspend fun downloads(query: SupportSQLiteQuery): List<DownloadItemEntity> =
+    suspend fun downloads(query: RustSqlQuery): List<DownloadItemEntity> =
         rows(query).map { it.toDownloadItem() }
 
-    override suspend fun galleryQueue(query: SupportSQLiteQuery): List<GalleryQueueRow> =
+    suspend fun galleryQueue(query: RustSqlQuery): List<GalleryQueueRow> =
         rows(query).map { it.toGalleryQueueRow() }
 
-    override suspend fun galleryPriorityOrder(query: SupportSQLiteQuery): List<GalleryPriorityRow> =
+    suspend fun galleryPriorityOrder(query: RustSqlQuery): List<GalleryPriorityRow> =
         rows(query).map { it.toGalleryPriorityRow() }
 
-    override suspend fun organization(query: SupportSQLiteQuery): DownloadOrganizationRow =
+    suspend fun organization(query: RustSqlQuery): DownloadOrganizationRow =
         rows(query).first().toDownloadOrganizationRow()
 
-    override fun observeTags(query: SupportSQLiteQuery): Flow<List<MediaTagCacheEntity>> =
+    fun observeTags(query: RustSqlQuery): Flow<List<MediaTagCacheEntity>> =
         observe("media_tag_cache", map = { r -> r.map { it.toMediaTagCache() } }, query = query)
 
-    override suspend fun tags(query: SupportSQLiteQuery): List<MediaTagCacheEntity> =
+    suspend fun tags(query: RustSqlQuery): List<MediaTagCacheEntity> =
         rows(query).map { it.toMediaTagCache() }
 
-    override suspend fun tag(query: SupportSQLiteQuery): MediaTagCacheEntity? =
+    suspend fun tag(query: RustSqlQuery): MediaTagCacheEntity? =
         rows(query).firstOrNull()?.toMediaTagCache()
 
-    override suspend fun eventKeys(query: SupportSQLiteQuery): List<String> =
+    suspend fun eventKeys(query: RustSqlQuery): List<String> =
         rows(query).map { it[0] as String }
 
-    override suspend fun eventCount(query: SupportSQLiteQuery): Int =
+    suspend fun eventCount(query: RustSqlQuery): Int =
         (rows(query).firstOrNull()?.firstOrNull() as? Number)?.toInt() ?: 0
 
-    override fun shelves(query: SupportSQLiteQuery): Flow<List<ShelfEntity>> =
+    fun shelves(query: RustSqlQuery): Flow<List<ShelfEntity>> =
         observe("shelves", map = { r -> r.map { it.toShelf() } }, query = query)
 
-    override fun observeShelf(query: SupportSQLiteQuery): Flow<ShelfEntity?> =
+    fun observeShelf(query: RustSqlQuery): Flow<ShelfEntity?> =
         observe("shelves", map = { it.firstOrNull()?.toShelf() }, query = query)
 
-    override suspend fun shelf(query: SupportSQLiteQuery): ShelfEntity? =
+    suspend fun shelf(query: RustSqlQuery): ShelfEntity? =
         rows(query).firstOrNull()?.toShelf()
 
-    override fun observeItems(query: SupportSQLiteQuery): Flow<List<ShelfItemEntity>> =
+    fun observeItems(query: RustSqlQuery): Flow<List<ShelfItemEntity>> =
         observe("shelf_items", map = { r -> r.map { it.toShelfItem() } }, query = query)
 
-    override suspend fun shelfItems(query: SupportSQLiteQuery): List<ShelfItemEntity> =
+    suspend fun shelfItems(query: RustSqlQuery): List<ShelfItemEntity> =
         rows(query).map { it.toShelfItem() }
 
-    override fun containingShelves(query: SupportSQLiteQuery): Flow<List<String>> =
+    fun containingShelves(query: RustSqlQuery): Flow<List<String>> =
         observe("shelf_items", map = { r -> r.map { it[0] as String } }, query = query)
 
-    override fun smartShelves(query: SupportSQLiteQuery): Flow<List<SmartShelfEntity>> =
+    fun smartShelves(query: RustSqlQuery): Flow<List<SmartShelfEntity>> =
         observe("smart_shelves", map = { r -> r.map { it.toSmartShelf() } }, query = query)
 
-    override fun observeSmartShelf(query: SupportSQLiteQuery): Flow<SmartShelfEntity?> =
+    fun observeSmartShelf(query: RustSqlQuery): Flow<SmartShelfEntity?> =
         observe("smart_shelves", map = { it.firstOrNull()?.toSmartShelf() }, query = query)
 
-    override fun catalogDownloads(query: SupportSQLiteQuery): Flow<List<DownloadCatalogRow>> =
+    fun catalogDownloads(query: RustSqlQuery): Flow<List<DownloadCatalogRow>> =
         observe("download_items", map = { r -> r.map { it.toDownloadCatalogRow() } }, query = query)
 
-    override fun pages(query: SupportSQLiteQuery): Flow<List<PageBookmarkEntity>> =
+    fun pages(query: RustSqlQuery): Flow<List<PageBookmarkEntity>> =
         observe("page_bookmarks", map = { r -> r.map { it.toPageBookmark() } }, query = query)
 
-    override suspend fun page(query: SupportSQLiteQuery): PageBookmarkEntity? =
+    suspend fun page(query: RustSqlQuery): PageBookmarkEntity? =
         rows(query).firstOrNull()?.toPageBookmark()
 
-    override fun times(query: SupportSQLiteQuery): Flow<List<TimeBookmarkEntity>> =
+    fun times(query: RustSqlQuery): Flow<List<TimeBookmarkEntity>> =
         observe("time_bookmarks", map = { r -> r.map { it.toTimeBookmark() } }, query = query)
 
-    override suspend fun time(query: SupportSQLiteQuery): TimeBookmarkEntity? =
+    suspend fun time(query: RustSqlQuery): TimeBookmarkEntity? =
         rows(query).firstOrNull()?.toTimeBookmark()
 
-    override fun images(query: SupportSQLiteQuery): Flow<List<ImageFavoriteEntity>> =
+    fun images(query: RustSqlQuery): Flow<List<ImageFavoriteEntity>> =
         observe("image_favorites", map = { r -> r.map { it.toImageFavorite() } }, query = query)
 
-    override suspend fun image(query: SupportSQLiteQuery): ImageFavoriteEntity? =
+    suspend fun image(query: RustSqlQuery): ImageFavoriteEntity? =
         rows(query).firstOrNull()?.toImageFavorite()
 
-    override suspend fun imageCount(query: SupportSQLiteQuery): Int =
+    suspend fun imageCount(query: RustSqlQuery): Int =
         (rows(query).firstOrNull()?.firstOrNull() as? Number)?.toInt() ?: 0
 
-    override fun imageExists(query: SupportSQLiteQuery): Flow<Boolean> =
+    fun imageExists(query: RustSqlQuery): Flow<Boolean> =
         observe("image_favorites", map = { r -> r.firstOrNull()?.firstOrNull()?.asBool() == true }, query = query)
 
-    override fun inbox(query: SupportSQLiteQuery): Flow<List<UpdateInboxEntity>> =
+    fun inbox(query: RustSqlQuery): Flow<List<UpdateInboxEntity>> =
         observe("update_inbox", map = { r -> r.map { it.toUpdateInbox() } }, query = query)
 
-    override fun unread(query: SupportSQLiteQuery): Flow<Int> =
+    fun unread(query: RustSqlQuery): Flow<Int> =
         observe("update_inbox", map = { r -> (r.firstOrNull()?.firstOrNull() as? Number)?.toInt() ?: 0 }, query = query)
 
-    override fun visibleUnread(query: SupportSQLiteQuery): Flow<Int> =
+    fun visibleUnread(query: RustSqlQuery): Flow<Int> =
         observe(
             "update_inbox", "reading_progress", "shelves", "shelf_items",
             map = { r -> (r.firstOrNull()?.firstOrNull() as? Number)?.toInt() ?: 0 },
             query = query,
         )
 
-    override suspend fun entryKeys(query: SupportSQLiteQuery): List<String> =
+    suspend fun entryKeys(query: RustSqlQuery): List<String> =
         rows(query).map { it[0] as String }
 
-    override fun subscriptions(query: SupportSQLiteQuery): Flow<List<TagSubscriptionEntity>> =
+    fun subscriptions(query: RustSqlQuery): Flow<List<TagSubscriptionEntity>> =
         observe("tag_subscriptions", map = { r -> r.map { it.toTagSubscription() } }, query = query)
 
-    override fun subscribed(query: SupportSQLiteQuery): Flow<Boolean> =
+    fun subscribed(query: RustSqlQuery): Flow<Boolean> =
         observe("tag_subscriptions", map = { r -> r.firstOrNull()?.firstOrNull()?.asBool() == true }, query = query)
 
-    override suspend fun siteSubscriptions(query: SupportSQLiteQuery): List<TagSubscriptionEntity> =
+    suspend fun siteSubscriptions(query: RustSqlQuery): List<TagSubscriptionEntity> =
         rows(query).map { it.toTagSubscription() }
 
-    override suspend fun subscription(query: SupportSQLiteQuery): TagSubscriptionEntity? =
+    suspend fun subscription(query: RustSqlQuery): TagSubscriptionEntity? =
         rows(query).firstOrNull()?.toTagSubscription()
 
-    override suspend fun maxOrder(query: SupportSQLiteQuery): Int? =
+    suspend fun maxOrder(query: RustSqlQuery): Int? =
         (rows(query).firstOrNull()?.firstOrNull() as? Number)?.toInt()
 
-    override fun savedSearches(query: SupportSQLiteQuery): Flow<List<SavedSearchEntity>> =
+    fun savedSearches(query: RustSqlQuery): Flow<List<SavedSearchEntity>> =
         observe("saved_searches", map = { r -> r.map { it.toSavedSearch() } }, query = query)
 
-    override fun observeSearch(query: SupportSQLiteQuery): Flow<SavedSearchEntity?> =
+    fun observeSearch(query: RustSqlQuery): Flow<SavedSearchEntity?> =
         observe("saved_searches", map = { it.firstOrNull()?.toSavedSearch() }, query = query)
 
-    override suspend fun savedSearch(query: SupportSQLiteQuery): SavedSearchEntity? =
+    suspend fun savedSearch(query: RustSqlQuery): SavedSearchEntity? =
         rows(query).firstOrNull()?.toSavedSearch()
 
-    override fun series(query: SupportSQLiteQuery): Flow<List<SeriesFollowEntity>> =
+    fun series(query: RustSqlQuery): Flow<List<SeriesFollowEntity>> =
         observe("series_follows", map = { r -> r.map { it.toSeriesFollow() } }, query = query)
 
-    override suspend fun follow(query: SupportSQLiteQuery): SeriesFollowEntity? =
+    suspend fun follow(query: RustSqlQuery): SeriesFollowEntity? =
         rows(query).firstOrNull()?.toSeriesFollow()
 
-    override suspend fun loadWatchProgress(query: SupportSQLiteQuery): List<WatchProgressEntity> =
+    suspend fun loadWatchProgress(query: RustSqlQuery): List<WatchProgressEntity> =
         snapshotRows(query) { it.toWatchProgress() }
 
-    override suspend fun loadReadingProgress(query: SupportSQLiteQuery): List<ReadingProgressEntity> =
+    suspend fun loadReadingProgress(query: RustSqlQuery): List<ReadingProgressEntity> =
         snapshotRows(query) { it.toReadingProgress() }
 
-    override suspend fun loadFavorite(query: SupportSQLiteQuery): List<FavoriteEntity> =
+    suspend fun loadFavorite(query: RustSqlQuery): List<FavoriteEntity> =
         snapshotRows(query) { it.toFavorite() }
 
-    override suspend fun favoriteIdentities(query: SupportSQLiteQuery): List<FavoriteIdentity> =
+    suspend fun favoriteIdentities(query: RustSqlQuery): List<FavoriteIdentity> =
         rows(query).map { it.toFavoriteIdentity() }
 
-    override suspend fun progressIdentities(query: SupportSQLiteQuery): List<ProgressIdentity> =
+    suspend fun progressIdentities(query: RustSqlQuery): List<ProgressIdentity> =
         rows(query).map { it.toProgressIdentity() }
 
-    override suspend fun imageIdentities(query: SupportSQLiteQuery): List<ImageIdentity> =
+    suspend fun imageIdentities(query: RustSqlQuery): List<ImageIdentity> =
         rows(query).map { it.toImageIdentity() }
 
-    override suspend fun loadShelf(query: SupportSQLiteQuery): List<ShelfEntity> =
+    suspend fun loadShelf(query: RustSqlQuery): List<ShelfEntity> =
         snapshotRows(query) { it.toShelf() }
 
-    override suspend fun loadShelfItem(query: SupportSQLiteQuery): List<ShelfItemEntity> =
+    suspend fun loadShelfItem(query: RustSqlQuery): List<ShelfItemEntity> =
         snapshotRows(query) { it.toShelfItem() }
 
-    override suspend fun loadSmartShelf(query: SupportSQLiteQuery): List<SmartShelfEntity> =
+    suspend fun loadSmartShelf(query: RustSqlQuery): List<SmartShelfEntity> =
         snapshotRows(query) { it.toSmartShelf() }
 
-    override suspend fun loadPageBookmark(query: SupportSQLiteQuery): List<PageBookmarkEntity> =
+    suspend fun loadPageBookmark(query: RustSqlQuery): List<PageBookmarkEntity> =
         snapshotRows(query) { it.toPageBookmark() }
 
-    override suspend fun loadTimeBookmark(query: SupportSQLiteQuery): List<TimeBookmarkEntity> =
+    suspend fun loadTimeBookmark(query: RustSqlQuery): List<TimeBookmarkEntity> =
         snapshotRows(query) { it.toTimeBookmark() }
 
-    override suspend fun loadImageFavorite(query: SupportSQLiteQuery): List<ImageFavoriteEntity> =
+    suspend fun loadImageFavorite(query: RustSqlQuery): List<ImageFavoriteEntity> =
         snapshotRows(query) { it.toImageFavorite() }
 
-    override suspend fun loadTagSubscription(query: SupportSQLiteQuery): List<TagSubscriptionEntity> =
+    suspend fun loadTagSubscription(query: RustSqlQuery): List<TagSubscriptionEntity> =
         snapshotRows(query) { it.toTagSubscription() }
 
-    override suspend fun loadSeriesFollow(query: SupportSQLiteQuery): List<SeriesFollowEntity> =
+    suspend fun loadSeriesFollow(query: RustSqlQuery): List<SeriesFollowEntity> =
         snapshotRows(query) { it.toSeriesFollow() }
 
-    override suspend fun loadSavedSearch(query: SupportSQLiteQuery): List<SavedSearchEntity> =
+    suspend fun loadSavedSearch(query: RustSqlQuery): List<SavedSearchEntity> =
         snapshotRows(query) { it.toSavedSearch() }
 
-    override suspend fun loadUpdateInbox(query: SupportSQLiteQuery): List<UpdateInboxEntity> =
+    suspend fun loadUpdateInbox(query: RustSqlQuery): List<UpdateInboxEntity> =
         snapshotRows(query) { it.toUpdateInbox() }
 
-    override suspend fun loadBlockedTerm(query: SupportSQLiteQuery): List<BlockedTermEntity> =
+    suspend fun loadBlockedTerm(query: RustSqlQuery): List<BlockedTermEntity> =
         snapshotRows(query) { it.toBlockedTerm() }
 
-    override suspend fun loadSearchHistory(query: SupportSQLiteQuery): List<SearchHistoryEntity> =
+    suspend fun loadSearchHistory(query: RustSqlQuery): List<SearchHistoryEntity> =
         snapshotRows(query) { it.toSearchHistory() }
 
-    override suspend fun loadPlaybackPreferences(query: SupportSQLiteQuery): List<PlaybackPreferencesEntity> =
+    suspend fun loadPlaybackPreferences(query: RustSqlQuery): List<PlaybackPreferencesEntity> =
         snapshotRows(query) { it.toPlaybackPreferences() }
 
-    override suspend fun loadReaderPreferences(query: SupportSQLiteQuery): List<ReaderPreferencesEntity> =
+    suspend fun loadReaderPreferences(query: RustSqlQuery): List<ReaderPreferencesEntity> =
         snapshotRows(query) { it.toReaderPreferences() }
 
-    override suspend fun loadTagTranslation(query: SupportSQLiteQuery): List<TagTranslationEntity> =
+    suspend fun loadTagTranslation(query: RustSqlQuery): List<TagTranslationEntity> =
         snapshotRows(query) { it.toTagTranslation() }
 
-    override suspend fun loadNovelAnnotation(query: SupportSQLiteQuery): List<NovelAnnotationEntity> =
+    suspend fun loadNovelAnnotation(query: RustSqlQuery): List<NovelAnnotationEntity> =
         snapshotRows(query) { it.toNovelAnnotation() }
 
-    override suspend fun loadReadingSession(query: SupportSQLiteQuery): List<ReadingSessionEntity> =
+    suspend fun loadReadingSession(query: RustSqlQuery): List<ReadingSessionEntity> =
         snapshotRows(query) { it.toReadingSession() }
 
-    override fun playback(query: SupportSQLiteQuery): Flow<PlaybackPreferencesEntity?> =
+    fun playback(query: RustSqlQuery): Flow<PlaybackPreferencesEntity?> =
         observe("playback_preferences", map = { it.firstOrNull()?.toPlaybackPreferences() }, query = query)
 
-    override fun observeReader(query: SupportSQLiteQuery): Flow<ReaderPreferencesEntity?> =
+    fun observeReader(query: RustSqlQuery): Flow<ReaderPreferencesEntity?> =
         observe("reader_preferences", map = { it.firstOrNull()?.toReaderPreferences() }, query = query)
 
-    override suspend fun reader(query: SupportSQLiteQuery): ReaderPreferencesEntity? =
+    suspend fun reader(query: RustSqlQuery): ReaderPreferencesEntity? =
         rows(query).firstOrNull()?.toReaderPreferences()
 
-    override fun annotations(query: SupportSQLiteQuery): Flow<List<NovelAnnotationEntity>> =
+    fun annotations(query: RustSqlQuery): Flow<List<NovelAnnotationEntity>> =
         observe("novel_annotations", map = { r -> r.map { it.toNovelAnnotation() } }, query = query)
 
-    override suspend fun journal(query: SupportSQLiteQuery): BackupRestoreJournalEntity? =
+    suspend fun journal(query: RustSqlQuery): BackupRestoreJournalEntity? =
         rows(query).firstOrNull()?.toBackupRestoreJournal()
 
-    override suspend fun novel(query: SupportSQLiteQuery): NovelPreferencesEntity? =
+    suspend fun novel(query: RustSqlQuery): NovelPreferencesEntity? =
         rows(query).firstOrNull()?.toNovelPreferences()
 
-    override suspend fun novels(query: SupportSQLiteQuery): List<NovelPreferencesEntity> =
+    suspend fun novels(query: RustSqlQuery): List<NovelPreferencesEntity> =
         rows(query).map { it.toNovelPreferences() }
 
-    override fun observeNovel(query: SupportSQLiteQuery): Flow<NovelPreferencesEntity?> =
+    fun observeNovel(query: RustSqlQuery): Flow<NovelPreferencesEntity?> =
         observe("novel_preferences", map = { it.firstOrNull()?.toNovelPreferences() }, query = query)
 
-    override fun folders(query: SupportSQLiteQuery): Flow<List<FavoriteFolderEntity>> =
+    fun folders(query: RustSqlQuery): Flow<List<FavoriteFolderEntity>> =
         observe("favorite_folders", map = { r -> r.map { it.toFavoriteFolder() } }, query = query)
 
-    override fun memberships(query: SupportSQLiteQuery): Flow<List<FavoriteFolderItemEntity>> =
+    fun memberships(query: RustSqlQuery): Flow<List<FavoriteFolderItemEntity>> =
         observe("favorite_folder_items", map = { r -> r.map { it.toFavoriteFolderItem() } }, query = query)
 
-    override suspend fun loadMemberships(query: SupportSQLiteQuery): List<FavoriteFolderItemEntity> =
+    suspend fun loadMemberships(query: RustSqlQuery): List<FavoriteFolderItemEntity> =
         snapshotRows(query) { it.toFavoriteFolderItem() }
 
-    override suspend fun nextFolderPosition(query: SupportSQLiteQuery): Int =
+    suspend fun nextFolderPosition(query: RustSqlQuery): Int =
         (rows(query).firstOrNull()?.firstOrNull() as? Number)?.toInt() ?: 0
 
-    override fun tagOverrides(query: SupportSQLiteQuery): Flow<List<MediaTagOverrideEntity>> =
+    fun tagOverrides(query: RustSqlQuery): Flow<List<MediaTagOverrideEntity>> =
         observe("media_tag_overrides", map = { r -> r.map { it.toMediaTagOverride() } }, query = query)
 
-    override suspend fun tagOverride(query: SupportSQLiteQuery): MediaTagOverrideEntity? =
+    suspend fun tagOverride(query: RustSqlQuery): MediaTagOverrideEntity? =
         rows(query).firstOrNull()?.toMediaTagOverride()
 
-    override fun authorOverrides(query: SupportSQLiteQuery): Flow<List<MediaAuthorOverrideEntity>> =
+    fun authorOverrides(query: RustSqlQuery): Flow<List<MediaAuthorOverrideEntity>> =
         observe("media_author_overrides", map = { r -> r.map { it.toMediaAuthorOverride() } }, query = query)
 
-    override suspend fun authorOverride(query: SupportSQLiteQuery): MediaAuthorOverrideEntity? =
+    suspend fun authorOverride(query: RustSqlQuery): MediaAuthorOverrideEntity? =
         rows(query).firstOrNull()?.toMediaAuthorOverride()
 
-    override fun observeRule(query: SupportSQLiteQuery): Flow<SeriesSkipRuleEntity?> =
+    fun observeRule(query: RustSqlQuery): Flow<SeriesSkipRuleEntity?> =
         observe("series_skip_rules", map = { it.firstOrNull()?.toSeriesSkipRule() }, query = query)
 
-    override suspend fun rule(query: SupportSQLiteQuery): SeriesSkipRuleEntity? =
+    suspend fun rule(query: RustSqlQuery): SeriesSkipRuleEntity? =
         rows(query).firstOrNull()?.toSeriesSkipRule()
 
-    override fun rules(query: SupportSQLiteQuery): Flow<List<SeriesSkipRuleEntity>> =
+    fun rules(query: RustSqlQuery): Flow<List<SeriesSkipRuleEntity>> =
         observe("series_skip_rules", map = { r -> r.map { it.toSeriesSkipRule() } }, query = query)
 
-    override fun translationCount(query: SupportSQLiteQuery): Flow<Int> =
+    fun translationCount(query: RustSqlQuery): Flow<Int> =
         observe("tag_translations", map = { r -> (r.firstOrNull()?.firstOrNull() as? Number)?.toInt() ?: 0 }, query = query)
 
-    override fun translations(query: SupportSQLiteQuery): Flow<List<TagTranslationEntity>> =
+    fun translations(query: RustSqlQuery): Flow<List<TagTranslationEntity>> =
         runner.observeTables(setOf("tag_translations")) { loadTagTranslation(query) }
 
-    override fun observeLocal(query: SupportSQLiteQuery): Flow<LocalMediaMetadataEntity?> =
+    fun observeLocal(query: RustSqlQuery): Flow<LocalMediaMetadataEntity?> =
         observe("local_media_metadata", map = { it.firstOrNull()?.toLocalMediaMetadata() }, query = query)
 
-    override suspend fun local(query: SupportSQLiteQuery): LocalMediaMetadataEntity? =
+    suspend fun local(query: RustSqlQuery): LocalMediaMetadataEntity? =
         rows(query).firstOrNull()?.toLocalMediaMetadata()
 
-    override suspend fun locals(query: SupportSQLiteQuery): List<LocalMediaMetadataEntity> =
+    suspend fun locals(query: RustSqlQuery): List<LocalMediaMetadataEntity> =
         rows(query).map { it.toLocalMediaMetadata() }
 
-    override suspend fun localBookShelves(query: SupportSQLiteQuery): List<String> =
+    suspend fun localBookShelves(query: RustSqlQuery): List<String> =
         rows(query).map { it[0] as String }
 
-    override fun pendingRestore(query: SupportSQLiteQuery): Flow<String?> =
+    fun pendingRestore(query: RustSqlQuery): Flow<String?> =
         observe("backup_restore_journal", map = { it.firstOrNull()?.firstOrNull() as String? }, query = query)
 
-    override suspend fun restoreId(query: SupportSQLiteQuery): String? =
+    suspend fun restoreId(query: RustSqlQuery): String? =
         rows(query).firstOrNull()?.firstOrNull() as String?
 
-    override fun observeHidden(query: SupportSQLiteQuery): Flow<List<PrivateLibraryIdentity>> =
+    fun observeHidden(query: RustSqlQuery): Flow<List<PrivateLibraryIdentity>> =
         observe(
             "shelves", "shelf_items", "reading_progress",
             map = { r -> r.map { it.toPrivateLibraryIdentity() } },
             query = query,
         )
 
-    override suspend fun hidden(query: SupportSQLiteQuery): List<PrivateLibraryIdentity> =
+    suspend fun hidden(query: RustSqlQuery): List<PrivateLibraryIdentity> =
         rows(query).map { it.toPrivateLibraryIdentity() }
 
-    override fun summaryItems(query: SupportSQLiteQuery): Flow<List<ShelfSummaryItem>> =
+    fun summaryItems(query: RustSqlQuery): Flow<List<ShelfSummaryItem>> =
         observe("shelf_items", map = { r -> r.map { it.toShelfSummaryItem() } }, query = query)
 
     private fun Any.asBool(): Boolean = (this as Number).toLong() != 0L

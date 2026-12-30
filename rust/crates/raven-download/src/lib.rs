@@ -18,7 +18,7 @@ pub use queue::{
     inspect_gallery_dir, read_manifest, write_manifest, DownloadCoordinator, DownloadMediaKind,
     DownloadNetworkPolicy, DownloadStatus, DownloadTaskSpec, DownloadTaskState,
     FileDownloadReport, FileUnitRequest, GalleryAuditReport, GalleryDownloadReport,
-    GalleryPageRequest, OfflineFileManifest, OfflineFileUnit, MAX_OFFLINE_FILE_MANIFEST_BYTES,
+    GalleryPageRequest, ChapterLoader, ResolvedFileSource, OfflineFileManifest, OfflineFileUnit, MAX_OFFLINE_FILE_MANIFEST_BYTES,
     OFFLINE_FILE_MANIFEST_NAME,
 };
 pub use storage::{

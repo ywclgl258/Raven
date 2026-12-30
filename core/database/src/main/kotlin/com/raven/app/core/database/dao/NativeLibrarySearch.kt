@@ -1,28 +1,14 @@
 package com.raven.app.core.database.dao
 
-import androidx.sqlite.db.SimpleSQLiteQuery
 import com.raven.app.core.common.RustParsers
+import com.raven.app.core.database.RustSqlQuery
 
-/** Only the selected positions and bind parameters cross the bridge. Keep the
- * Room projections on the transaction thread throughout both search passes. */
+/** Both search passes use the same read transaction. */
 private data class Page(
     val pass: Int,
     val excluded: Int,
     val ceiling: Long,
-    val query: SimpleSQLiteQuery?,
-)
-
-internal suspend fun RoomLibraryFtsDao.nativeSearch(
-    query: String,
-    limit: Int,
-    hiddenSites: List<String>,
-    revealPrivate: Boolean,
-): List<LibrarySearchRow>? = nativeLibrarySearch(
-    query = query,
-    limit = limit,
-    hiddenSites = hiddenSites,
-    revealPrivate = revealPrivate,
-    searchCandidates = ::searchCandidates,
+    val query: RustSqlQuery?,
 )
 
 internal suspend fun nativeLibrarySearch(
@@ -30,7 +16,7 @@ internal suspend fun nativeLibrarySearch(
     limit: Int,
     hiddenSites: List<String>,
     revealPrivate: Boolean,
-    searchCandidates: suspend (SimpleSQLiteQuery) -> List<LibrarySearchCandidate>,
+    searchCandidates: suspend (RustSqlQuery) -> List<LibrarySearchCandidate>,
 ): List<LibrarySearchRow>? {
     val fragment = query.trim().take(256)
     if (fragment.isEmpty() || limit <= 0) return emptyList()
@@ -91,7 +77,7 @@ internal suspend fun nativeLibrarySearch(
                 addAll(hidden)
                 add(size)
             }
-            Page(pass, excluded, ceiling, SimpleSQLiteQuery(sql, args.toTypedArray()))
+            Page(pass, excluded, ceiling, RustSqlQuery(sql, args.toTypedArray()))
         }
         page = checkNotNull(nextPage) { "Rust op 512 unavailable" }
         val next = page.query

@@ -6,6 +6,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +17,32 @@ import org.junit.Test
 class FourKhdCapabilityFixturesTest {
     private val origin = "https://www.4khd.com"
     private val post = "$origin/content/04/sample-set.html"
+
+    @Test
+    fun `failed cold home retries into a usable album even when the popular channel stays down`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = FourKhdSitePlugin(http)
+        http.stubHtml("$origin/", "unavailable", code = 500)
+        assertTrue(suspendRunCatching { plugin.feedSource.loadHome() }.exceptionOrNull() is SiteException.Network)
+        http.stubHtml("$origin/", listHtml("Retry"))
+        http.stubHtml("$origin/pages/popular", "", code = 500)
+        http.stubHtml(post, detailPage(1, 1))
+        val home = plugin.feedSource.loadHome()
+        val card = requireNotNull(home.primaryFeedPage).items.single()
+        assertEquals("Retry", card.title)
+        assertEquals(post, card.url)
+        assertEquals("https://i0.wp.com/pic.4khd.com/fixture/cover.webp", card.coverUrl)
+        assertTrue(plugin.descriptor.matchesMediaHost("i0.wp.com"))
+        assertFalse(plugin.descriptor.matchesMediaHost("i0.wp.com.invalid"))
+        val page = plugin.gallerySource.loadGalleryDetail(card.url).pages.first()
+        val expected = "https://i0.wp.com/pic.4khd.com/set/1a.webp"
+        assertEquals(expected, plugin.gallerySource.resolvePageImage(page.pageUrl).imageUrl)
+        assertEquals(expected, plugin.gallerySource.resolvePageImage(page.pageUrl).imageUrl)
+        assertEquals(1, http.recordedRequests.count { it.url == post })
+        assertTrue(http.recordedRequests.none { request ->
+            request.headers.keys.any { it.equals("Cookie", true) || it.equals("Authorization", true) }
+        })
+    }
 
     @Test
     fun `fourkhd maps http errors challenge and redirects to typed errors`() = runTest {

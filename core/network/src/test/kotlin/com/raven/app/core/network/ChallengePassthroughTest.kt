@@ -7,6 +7,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.ChallengeSession
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
@@ -120,6 +121,71 @@ class ChallengePassthroughTest {
     }
 
     @Test
+    fun foreignClearanceCannotRideAlongWithAnAccountCookie() = withBothGuards { server, origin, send ->
+        val foreign = origin.newBuilder().host(mirrorHost).build()
+        store.saveChallengeSession(siteId, ChallengeSession("verified", "WebViewUA", issuingOrigin = foreign.toString()))
+        val explicit = taggedRequest(origin, SiteRequestKind.PAGE).newBuilder()
+            .header("Cookie", "account=active; CF_Clearance=obsolete; theme=dark")
+            .build()
+        server.enqueue(MockResponse().setBody("ok"))
+        send(explicit)
+        assertEquals("account=active; theme=dark", server.recorded().getHeader("Cookie"))
+    }
+
+    @Test
+    fun staleAccountCannotAcquireTheNewSessionsClearance() = withBothGuards { server, origin, send ->
+        store.saveChallengeSession(siteId, ChallengeSession("current", "WebViewUA", issuingOrigin = origin.toString()))
+        val stale = SiteHttpRequest(origin.toString(), siteId, authEpoch = store.authEpoch(siteId) + 1)
+        val request = taggedRequest(origin, SiteRequestKind.PAGE, stale).newBuilder()
+            .header("Authorization", "stale")
+            .header("Cookie", "account=stale")
+            .build()
+        server.enqueue(MockResponse().setBody("ok"))
+        send(request)
+        val sent = server.recorded()
+        assertNull(sent.getHeader("Authorization"))
+        assertNull(sent.getHeader("Cookie"))
+    }
+
+    @Test
+    fun validClearanceReplacesEveryLegacyValueButLeavesIsolatedCandidatesAlone() =
+        withBothGuards { server, origin, send ->
+            store.saveChallengeSession(siteId, ChallengeSession("current", "WebViewUA", issuingOrigin = origin.toString()))
+            val caller = "account=active; cf_clearance=candidate"
+            for (scope in RequestSessionScope.entries) {
+                val policy = SiteHttpRequest(origin.toString(), siteId, sessionScope = scope)
+                val request = taggedRequest(origin, SiteRequestKind.PAGE, policy).newBuilder()
+                    .header("Cookie", caller)
+                    .build()
+                server.enqueue(MockResponse().setBody("ok"))
+                send(request)
+                val sent = server.recorded()
+                val isolated = scope == RequestSessionScope.ISOLATED
+                assertEquals(if (isolated) caller else "account=active; cf_clearance=current", sent.getHeader("Cookie"))
+            }
+        }
+
+    private fun withBothGuards(block: (MockWebServer, HttpUrl, (Request) -> Unit) -> Unit) =
+        withServer { server, tls ->
+            val origin = server.url("/").newBuilder().host(host).build()
+            val native = tls(pool.pageClient)
+            val trust = requireNotNull(native.trustManager)
+            val ssl = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+            val legacy = OkHttpClient.Builder()
+                .dns(Dns { listOf(InetAddress.getLoopbackAddress()) })
+                .proxy(java.net.Proxy.NO_PROXY)
+                .sslSocketFactory(ssl.socketFactory, trust)
+                .addNetworkInterceptor(CrossHostCredentialGuardInterceptor({ registry }, { store }))
+                .build()
+            try {
+                block(server, origin) { legacy.newCall(it).execute().close() }
+                block(server, origin) { native.open(it).execute().close() }
+            } finally {
+                legacy.connectionPool.evictAll()
+            }
+        }
+
+    @Test
     fun `isolated request keeps caller supplied clearance cookie on official host`() = withServer { server, tls ->
         val origin = server.url("/").newBuilder().host(host).build()
         val isolatedReq = SiteHttpRequest(
@@ -128,7 +194,7 @@ class ChallengePassthroughTest {
             kind = SiteRequestKind.PAGE,
             allowCookies = false,
             allowRetry = false,
-            sessionScope = com.raven.app.core.sitespi.RequestSessionScope.ISOLATED,
+            sessionScope = RequestSessionScope.ISOLATED,
         )
         server.enqueue(MockResponse().setBody("ok"))
         val request = taggedRequest(origin, SiteRequestKind.PAGE, isolatedReq).newBuilder()

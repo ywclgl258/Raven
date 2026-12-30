@@ -1,13 +1,23 @@
 package com.raven.app.feature.settings.auth
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.sitespi.AuthMode
-import java.util.Locale
 
 /** The installed base declares alternative PHP/Laravel session names as optional cookies. */
 internal fun sessionAlternatives(required: Set<String>, optional: Set<String>): Set<String> =
-    if (required.singleOrNull()?.endsWith("_session") == true) optional.intersect(setOf("PHPSESSID", "laravel_session"))
-    else emptySet()
+    checkNotNull(
+        RustParsers.request(783, {
+            text("SESSION_ALTERNATIVES")
+            strings(required)
+            strings(optional)
+        }) {
+            val n = count(Int.SIZE_BYTES)
+            LinkedHashSet<String>(n).apply {
+                repeat(n) { add(text()) }
+            }
+        },
+    ) { "Rust auth session alternatives (op 783) unavailable" }
 
 /**
  * Pure-Kotlin, zero-site-branching security policy & transition evaluator for [AuthMode.WebViewCookie]
@@ -60,14 +70,17 @@ class SiteAuthPolicy(
     /** Checks whether a URL is on a configured HTTPS login or target origin. */
     fun isAllowedUrl(url: String): Boolean = authHttpsUrl(url)?.host in documentHosts
 
-    fun allowsMainFrameRequest(phase: SiteAuthPhase, method: String, url: String): Boolean {
-        if (onMainFrameNavigation(phase, url) != SiteAuthNavigation.ALLOW) return false
-        return when (method.uppercase(Locale.ROOT)) {
-            "GET", "HEAD" -> true
-            "POST" -> phase == SiteAuthPhase.FORUM && authHttpsUrl(url)?.host in loginHosts
-            else -> false
-        }
-    }
+    fun allowsMainFrameRequest(phase: SiteAuthPhase, method: String, url: String): Boolean =
+        checkNotNull(
+            RustParsers.request(783, {
+                text("ALLOWS_MAIN_FRAME_REQUEST")
+                text(phase.name)
+                text(method)
+                flag(isTargetUrl(url))
+                flag(acceptsPage(phase, url))
+                flag(authHttpsUrl(url)?.host in loginHosts)
+            }) { flag() },
+        ) { "Rust auth main-frame request policy (op 783) unavailable" }
 
     internal fun allowsResource(phase: SiteAuthPhase, method: String, url: String): Boolean {
         val hosts = when (phase) {
@@ -84,10 +97,16 @@ class SiteAuthPolicy(
      * session cookie on `/login`, so auto-advancing must wait until navigation leaves the login path.
      */
     fun shouldAutoAdvanceFromForum(currentUrl: String, cookies: Map<String, String>): Boolean {
-        if (!hasRequiredIdentity(cookies)) return false
-        if (!sameHostLogin || loginPath.isEmpty()) return true
         val currentPath = authHttpsUrl(currentUrl)?.encodedPath?.trimEnd('/').orEmpty()
-        return currentPath != loginPath
+        return checkNotNull(
+            RustParsers.request(783, {
+                text("SHOULD_AUTO_ADVANCE")
+                flag(hasRequiredIdentity(cookies))
+                flag(sameHostLogin)
+                text(loginPath)
+                text(currentPath)
+            }) { flag() },
+        ) { "Rust auth auto-advance policy (op 783) unavailable" }
     }
 
     /**
@@ -109,20 +128,22 @@ class SiteAuthPolicy(
      * [SiteAuthPhase.LOADING_TARGET], any off-target or non-official redirect transitions cleanly to
      * [SiteAuthNavigation.FAIL_TARGET].
      */
-    fun onMainFrameNavigation(phase: SiteAuthPhase, url: String): SiteAuthNavigation {
-        return when (phase) {
-            SiteAuthPhase.LOADING_TARGET -> {
-                if (isTargetUrl(url)) SiteAuthNavigation.ALLOW else SiteAuthNavigation.FAIL_TARGET
-            }
-            SiteAuthPhase.FORUM -> if (acceptsPage(phase, url)) SiteAuthNavigation.ALLOW else SiteAuthNavigation.BLOCK
-            SiteAuthPhase.TARGET_READY -> if (isTargetUrl(url)) SiteAuthNavigation.ALLOW else SiteAuthNavigation.BLOCK
-            SiteAuthPhase.RESETTING,
-            SiteAuthPhase.COPYING_IDENTITY,
-            SiteAuthPhase.TARGET_FAILED,
-            SiteAuthPhase.VERIFYING,
-            -> SiteAuthNavigation.BLOCK
-        }
-    }
+    fun onMainFrameNavigation(phase: SiteAuthPhase, url: String): SiteAuthNavigation =
+        checkNotNull(
+            RustParsers.request(783, {
+                text("MAIN_FRAME_NAV")
+                text(phase.name)
+                flag(isTargetUrl(url))
+                flag(acceptsPage(phase, url))
+            }) {
+                when (int()) {
+                    0 -> SiteAuthNavigation.ALLOW
+                    1 -> SiteAuthNavigation.BLOCK
+                    2 -> SiteAuthNavigation.FAIL_TARGET
+                    else -> error("Invalid Rust auth navigation code")
+                }
+            },
+        ) { "Rust auth main-frame navigation policy (op 783) unavailable" }
 
     /**
      * Decides whether a main-frame network or HTTP error belongs to the active FSM phase.
@@ -131,11 +152,15 @@ class SiteAuthPolicy(
         phase: SiteAuthPhase,
         url: String,
         targetVisitStarted: Boolean,
-    ): Boolean = when (phase) {
-        SiteAuthPhase.LOADING_TARGET -> acceptsPage(phase, url) || targetVisitStarted || !isAllowedUrl(url)
-        SiteAuthPhase.FORUM -> acceptsPage(phase, url)
-        else -> false
-    }
+    ): Boolean = checkNotNull(
+        RustParsers.request(783, {
+            text("HANDLES_MAIN_FRAME_ERROR")
+            text(phase.name)
+            flag(acceptsPage(phase, url))
+            flag(targetVisitStarted)
+            flag(isAllowedUrl(url))
+        }) { flag() },
+    ) { "Rust auth main-frame error policy (op 783) unavailable" }
 
     /**
      * Decides whether a cancelled TLS/SSL error belongs to the active main-frame navigation.
@@ -145,19 +170,18 @@ class SiteAuthPolicy(
         errorUrl: String,
         currentUrl: String?,
         targetVisitStarted: Boolean,
-    ): Boolean = when (phase) {
-        SiteAuthPhase.LOADING_TARGET -> {
-            acceptsPage(phase, errorUrl) || (targetVisitStarted && errorUrl == currentUrl)
-        }
-        SiteAuthPhase.FORUM -> {
-            acceptsPage(phase, errorUrl) && (
-                errorUrl == currentUrl ||
-                    currentUrl.isNullOrBlank() ||
-                    errorUrl == loginUrl
-                )
-        }
-        else -> false
-    }
+    ): Boolean = checkNotNull(
+        RustParsers.request(783, {
+            text("HANDLES_SSL_ERROR")
+            text(phase.name)
+            flag(acceptsPage(phase, errorUrl))
+            flag(targetVisitStarted)
+            text(errorUrl)
+            flag(currentUrl != null)
+            text(currentUrl.orEmpty())
+            text(loginUrl)
+        }) { flag() },
+    ) { "Rust auth SSL error policy (op 783) unavailable" }
 
     /**
      * Parses raw `Cookie` headers or multi-line `key=value` text, retaining ONLY keys declared in
@@ -180,70 +204,56 @@ class SiteAuthPolicy(
         validateRequiredCookies(cookies, requiredCookies, optionalCookies)
 
     companion object {
-        private val PASS_HASH_REGEX = Regex("^[A-Za-z0-9_-]{16,128}$")
-
         fun parseAndFilterCookies(
             rawInputs: List<String?>,
             allowedNames: Set<String>,
         ): Map<String, String> {
-            val result = LinkedHashMap<String, String>()
-            for (raw in rawInputs) {
-                if (raw.isNullOrBlank()) continue
-                val stripped = raw.trim().removePrefix("Cookie:").removePrefix("cookie:").trim()
-                val tokens = stripped.split(';', '\n', '\r')
-                for (token in tokens) {
-                    val trimmed = token.trim()
-                    if (trimmed.isEmpty()) continue
-                    val eqIdx = trimmed.indexOf('=')
-                    if (eqIdx <= 0) continue
-                    val name = trimmed.substring(0, eqIdx).trim()
-                    val value = trimmed.substring(eqIdx + 1).trim()
-                    if (name in allowedNames && isSafeCookieValue(value)) {
-                        result[name] = value
+            val nonNullInputs = rawInputs.filterNotNull()
+            if (nonNullInputs.isEmpty() || allowedNames.isEmpty()) return emptyMap()
+            return checkNotNull(
+                RustParsers.request(783, {
+                    text("PARSE_FILTER_COOKIES")
+                    strings(nonNullInputs)
+                    strings(allowedNames)
+                }) {
+                    val entryCount = count(Int.SIZE_BYTES * 2)
+                    LinkedHashMap<String, String>(entryCount).apply {
+                        repeat(entryCount) {
+                            val name = text()
+                            val value = text()
+                            put(name, value)
+                        }
                     }
-                }
-            }
-            return result
+                },
+            ) { "Rust auth cookie parser (op 783) unavailable" }
         }
 
         fun validateRequiredCookies(
             cookies: Map<String, String>,
             requiredNames: Set<String>,
             optionalNames: Set<String> = emptySet(),
-        ): List<String> {
-            val alternatives = sessionAlternatives(requiredNames, optionalNames)
-            if (alternatives.isNotEmpty()) {
-                val names = requiredNames + alternatives
-                return if (names.any { !cookies[it].isNullOrBlank() }) emptyList()
-                else listOf("请至少提供一种会话 Cookie：${names.joinToString("、")}")
-            }
-            val issues = mutableListOf<String>()
-            for (name in requiredNames) {
-                val value = cookies[name]?.trim().orEmpty()
-                if (value.isEmpty()) {
-                    issues += "缺少必需 Cookie：$name"
-                    continue
+        ): List<String> = checkNotNull(
+            RustParsers.request(783, {
+                text("VALIDATE_REQUIRED_COOKIES")
+                int(cookies.size)
+                cookies.forEach { (name, value) ->
+                    text(name)
+                    text(value)
                 }
-                when (name) {
-                    "ipb_member_id" -> {
-                        val parsed = value.toLongOrNull()
-                        if (parsed == null || parsed <= 0L) {
-                            issues += "ipb_member_id 必须为正整数"
-                        }
-                    }
-                    "ipb_pass_hash" -> {
-                        if (!PASS_HASH_REGEX.matches(value)) {
-                            issues += "ipb_pass_hash 格式无效（需为 16–128 位字母/数字/下划线/连字符）"
-                        }
-                    }
-                }
-            }
-            return issues
-        }
+                strings(requiredNames)
+                strings(optionalNames)
+            }) {
+                val n = count(Int.SIZE_BYTES)
+                List(n) { text() }
+            },
+        ) { "Rust auth cookie validator (op 783) unavailable" }
 
         internal fun isSafeCookieValue(value: String): Boolean =
-            value.isNotEmpty() &&
-                value.length <= 4096 &&
-                value.all { it in '!'..'~' && it != ';' }
+            checkNotNull(
+                RustParsers.request(783, {
+                    text("IS_SAFE_COOKIE_VALUE")
+                    text(value)
+                }) { flag() },
+            ) { "Rust auth cookie safety check (op 783) unavailable" }
     }
 }

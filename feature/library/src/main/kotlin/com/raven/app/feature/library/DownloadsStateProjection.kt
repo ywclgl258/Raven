@@ -51,8 +51,9 @@ internal fun DownloadsSources.toUiState(
                 tag.slug.contains(tagQuery) || tag.namespace.contains(tagQuery))
     }.take(24)
 
-    val projection = nativeProjection(groups, activeGroup, tagIndex, activeTagKeys, tagMatchAll)
-        ?: kotlinProjection(groups, activeGroup, tagIndex, activeTagKeys, tagMatchAll)
+    val projection = checkNotNull(nativeProjection(groups, activeGroup, tagIndex, activeTagKeys, tagMatchAll)) {
+        "Rust download projection (op 707) unavailable"
+    }
     val filtered = if (queryTerms.isEmpty()) projection.candidates else projection.candidates.filter { item ->
         val siteLabel = siteRegistry.displayNameFor(item.siteId)
         val itemTags = tagIndex.tagsByItemId[item.id].orEmpty()

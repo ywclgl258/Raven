@@ -148,6 +148,18 @@ fn signed_manifest_and_wasm_verification_fail_closed() {
     assert_eq!(verified.plugins.len(), 1);
     verify_plugin_wasm_bytes(&entry, fake_wasm).expect("valid wasm bytes");
 
+    let mut duplicate = manifest.clone();
+    duplicate.plugins.push(entry.clone());
+    let duplicate_json = serde_json::to_string(&duplicate).unwrap();
+    let duplicate_env = SignedPluginManifest {
+        signature_hex: hex::encode(signing_key.sign(duplicate_json.as_bytes()).to_bytes()),
+        payload_json: duplicate_json,
+    };
+    assert!(matches!(
+        verify_signed_manifest(&duplicate_env, &verifying_key),
+        Err(ManifestError::DuplicateId(_))
+    ));
+
     // Tampered manifest rejected
     let mut bad_env = envelope.clone();
     bad_env.payload_json = payload_json.replace("Sample", "Evil");
@@ -211,11 +223,7 @@ impl PluginHttpTransport for MockHttp {
 #[test]
 fn sample_echo_wit_v1_end_to_end_cache_and_sandbox() {
     let wasm_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../plugins/sample-echo/target/wasm32-wasip2/release/sample_echo.wasm");
-    if !wasm_path.is_file() {
-        eprintln!("Skipping wasm component test (not built yet): {}", wasm_path.display());
-        return;
-    }
+        .join("../../../shared/core-bridge/build/generated/wasm/sample_echo.wasm");
     let bytes = std::fs::read(&wasm_path).expect("read sample_echo.wasm");
     assert!(
         bytes.len() < TARGET_PLUGIN_WASM_BYTES,

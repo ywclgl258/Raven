@@ -1,0 +1,38 @@
+[
+  {
+    "api": 24,
+    "write_pid": 3416,
+    "reopen_pid": 3634,
+    "expired_revision": 2,
+    "fresh_revision": 3,
+    "partial_bytes": 384022,
+    "resume_offset": 8192,
+    "attempt": 2,
+    "offline_sha256": [
+      "6e49db6ecc812f32cb043fb3c02e4aea55329fa8df27724c5b4e2a76ed57c360",
+      "71d9aeaf8e698aa8598b22423dd3c0551343456629a1cf00bbbc2c39b68bf606"
+    ],
+    "playing_ms": [
+      12000,
+      24000
+    ]
+  },
+  {
+    "api": 34,
+    "write_pid": 3464,
+    "reopen_pid": 4222,
+    "expired_revision": 2,
+    "fresh_revision": 3,
+    "partial_bytes": 384022,
+    "resume_offset": 8192,
+    "attempt": 2,
+    "offline_sha256": [
+      "6e49db6ecc812f32cb043fb3c02e4aea55329fa8df27724c5b4e2a76ed57c360",
+      "71d9aeaf8e698aa8598b22423dd3c0551343456629a1cf00bbbc2c39b68bf606"
+    ],
+    "playing_ms": [
+      12000,
+      24000
+    ]
+  }
+]

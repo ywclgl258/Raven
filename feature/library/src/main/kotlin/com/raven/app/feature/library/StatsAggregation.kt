@@ -1,5 +1,6 @@
 package com.raven.app.feature.library
 
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.dao.ReadingSessionDailyRow
 import com.raven.app.core.model.DownloadItem
@@ -11,8 +12,6 @@ import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
-import java.util.Calendar
-import java.util.TimeZone
 
 internal const val DAY_MILLIS: Long = 24L * 60L * 60L * 1000L
 
@@ -61,51 +60,43 @@ internal fun buildMediaKindShares(
     downloads: List<DownloadItem>,
     siteRegistry: SiteRegistry,
 ): List<StatsMediaKindShare> {
-    val kindByWork = LinkedHashMap<String, MediaKind>()
-    watches.forEach { watch ->
-        kindByWork["${watch.siteId.value}:${watch.mediaId}"] =
-            siteRegistry.resolveWatchMediaKind(watch.siteId, watch.quality)
+    val favoritePairs = favorites.mapNotNull { fav ->
+        fav.kind.toStatsMediaKind()?.let { kind -> "${fav.siteId.value}:${fav.targetId}" to kind.name }
     }
-    workReadings.forEach { reading ->
-        kindByWork["${reading.siteId.value}:${reading.seriesId ?: reading.mediaId}"] = reading.kind
-    }
-    favorites.forEach { fav ->
-        val kind = fav.kind.toStatsMediaKind() ?: return@forEach
-        kindByWork.putIfAbsent("${fav.siteId.value}:${fav.targetId}", kind)
-    }
-    downloads.forEach { dl ->
-        kindByWork.putIfAbsent("${dl.siteId.value}:${dl.mediaId}", dl.kind.toStatsMediaKind())
-    }
-    val kindCounts = linkedMapOf(
-        MediaKind.VIDEO to 0,
-        MediaKind.COMIC to 0,
-        MediaKind.PHOTO to 0,
-        MediaKind.AUDIO to 0,
-        MediaKind.NOVEL to 0,
-    )
-    kindByWork.values.forEach { kind ->
-        val bucket = kind.takeIf { it in kindCounts } ?: MediaKind.COMIC
-        kindCounts[bucket] = (kindCounts[bucket] ?: 0) + 1
-    }
-    val total = kindCounts.values.sum()
-    if (total == 0) return emptyList()
-    return kindCounts.entries
-        .filter { it.value > 0 }
-        .map { (kind, count) ->
-            StatsMediaKindShare(kind = kind, label = kind.statsLabel(), count = count, fraction = count.toFloat() / total)
-        }
+    return checkNotNull(
+        RustParsers.request(733, {
+            text("STATS_MEDIA_KIND_SHARES")
+            int(watches.size)
+            watches.forEach { watch ->
+                text("${watch.siteId.value}:${watch.mediaId}")
+                text(siteRegistry.resolveWatchMediaKind(watch.siteId, watch.quality).name)
+            }
+            int(workReadings.size)
+            workReadings.forEach { reading ->
+                text("${reading.siteId.value}:${reading.seriesId ?: reading.mediaId}")
+                text(reading.kind.name)
+            }
+            int(favoritePairs.size)
+            favoritePairs.forEach { (key, kindName) ->
+                text(key)
+                text(kindName)
+            }
+            int(downloads.size)
+            downloads.forEach { dl ->
+                text("${dl.siteId.value}:${dl.mediaId}")
+                text(dl.kind.toStatsMediaKind().name)
+            }
+        }) {
+            val n = count(Int.SIZE_BYTES * 3)
+            List(n) {
+                val kind = MediaKind.valueOf(text())
+                val count = int()
+                val fraction = Float.fromBits(int())
+                StatsMediaKindShare(kind = kind, label = kind.statsLabel(), count = count, fraction = fraction)
+            }
+        },
+    ) { "Rust stats media kind shares (op 733) unavailable" }
 }
-
-private data class ReadingDayTotals(val durationMs: Long, val pagesRead: Int)
-
-/** Sums per-work daily rows into one duration/pages total per UTC day index. */
-private fun readingTotalsByDay(rows: List<ReadingSessionDailyRow>): Map<Long, ReadingDayTotals> =
-    rows.groupBy { Math.floorDiv(it.dayStartMs, DAY_MILLIS) }.mapValues { (_, dayRows) ->
-        ReadingDayTotals(
-            durationMs = dayRows.sumOf { it.durationMs },
-            pagesRead = dayRows.sumOf { it.pagesRead },
-        )
-    }
 
 internal fun buildDailyActivityBuckets(
     timestamps: List<Long>,
@@ -115,29 +106,40 @@ internal fun buildDailyActivityBuckets(
     dailyCounts: Map<Long, Int> = emptyMap(),
 ): List<StatsDailyActivityPoint> {
     if (bucketDays <= 0) return emptyList()
-    val todayDayIndex = Math.floorDiv(nowMs, DAY_MILLIS)
-    val startDayIndex = todayDayIndex - (bucketDays - 1)
-    val counts = IntArray(bucketDays)
-    for (timestamp in timestamps) {
-        if (timestamp <= 0L) continue
-        val offset = (Math.floorDiv(timestamp, DAY_MILLIS) - startDayIndex).toInt()
-        if (offset in 0 until bucketDays) counts[offset] += 1
-    }
-    val readingByDay = readingTotalsByDay(readingRows)
-    val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
-    return List(bucketDays) { index ->
-        val dayIndex = startDayIndex + index
-        val dayStartMs = dayIndex * DAY_MILLIS
-        calendar.timeInMillis = dayStartMs
-        val month = calendar.get(Calendar.MONTH) + 1
-        val day = calendar.get(Calendar.DAY_OF_MONTH)
-        StatsDailyActivityPoint(
-            dayStartEpochMs = dayStartMs,
-            label = "$month/$day",
-            count = dailyCounts[dayStartMs] ?: counts[index],
-            readingDurationMs = readingByDay[dayIndex]?.durationMs ?: 0L,
-        )
-    }
+    return checkNotNull(
+        RustParsers.request(733, {
+            text("STATS_DAILY_ACTIVITY")
+            long(nowMs)
+            int(bucketDays)
+            int(timestamps.size)
+            timestamps.forEach(::long)
+            int(readingRows.size)
+            readingRows.forEach { row ->
+                long(row.dayStartMs)
+                long(row.durationMs)
+                int(row.pagesRead)
+            }
+            int(dailyCounts.size)
+            dailyCounts.forEach { (dayStartMs, count) ->
+                long(dayStartMs)
+                int(count)
+            }
+        }) {
+            val n = count(Long.SIZE_BYTES * 2 + Int.SIZE_BYTES * 2)
+            List(n) {
+                val dayStartEpochMs = long()
+                val label = text()
+                val count = int()
+                val readingDurationMs = long()
+                StatsDailyActivityPoint(
+                    dayStartEpochMs = dayStartEpochMs,
+                    label = label,
+                    count = count,
+                    readingDurationMs = readingDurationMs,
+                )
+            }
+        },
+    ) { "Rust stats daily activity (op 733) unavailable" }
 }
 
 /** Builds aligned reading trend points (duration + pages per day) for the reading line chart. */
@@ -147,40 +149,60 @@ internal fun buildReadingDailyPoints(
     bucketDays: Int,
 ): List<StatsReadingDailyPoint> {
     if (bucketDays <= 0) return emptyList()
-    val todayDayIndex = Math.floorDiv(nowMs, DAY_MILLIS)
-    val startDayIndex = todayDayIndex - (bucketDays - 1)
-    val byDay = readingTotalsByDay(rows)
-    val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
-    return List(bucketDays) { index ->
-        val dayIndex = startDayIndex + index
-        val dayStartMs = dayIndex * DAY_MILLIS
-        calendar.timeInMillis = dayStartMs
-        val month = calendar.get(Calendar.MONTH) + 1
-        val day = calendar.get(Calendar.DAY_OF_MONTH)
-        val totals = byDay[dayIndex]
-        StatsReadingDailyPoint(
-            dayStartEpochMs = dayStartMs,
-            label = "$month/$day",
-            durationMs = totals?.durationMs ?: 0L,
-            pagesRead = totals?.pagesRead ?: 0,
-        )
-    }
+    return checkNotNull(
+        RustParsers.request(733, {
+            text("STATS_READING_DAILY")
+            long(nowMs)
+            int(bucketDays)
+            int(rows.size)
+            rows.forEach { row ->
+                long(row.dayStartMs)
+                long(row.durationMs)
+                int(row.pagesRead)
+            }
+        }) {
+            val n = count(Long.SIZE_BYTES * 2 + Int.SIZE_BYTES * 2)
+            List(n) {
+                val dayStartEpochMs = long()
+                val label = text()
+                val durationMs = long()
+                val pagesRead = int()
+                StatsReadingDailyPoint(
+                    dayStartEpochMs = dayStartEpochMs,
+                    label = label,
+                    durationMs = durationMs,
+                    pagesRead = pagesRead,
+                )
+            }
+        },
+    ) { "Rust stats reading daily (op 733) unavailable" }
 }
 
 /** Splits reading duration into comic and novel shares for the reading donut chart. */
 internal fun buildReadingKindShares(entries: List<ReadingBookEntry>): List<StatsReadingKindShare> {
-    val totals = ReadingTimeKind.entries.associateWith { kind ->
-        entries.filter { it.kind == kind }.sumOf { it.stat.totalDurationMs.coerceAtLeast(0L) }
-    }
-    val total = totals.values.sum()
-    if (total <= 0L) return emptyList()
-    return ReadingTimeKind.entries.mapNotNull { kind ->
-        val duration = totals.getValue(kind)
-        if (duration <= 0L) null else StatsReadingKindShare(
-            kind = kind,
-            label = kind.label,
-            durationMs = duration,
-            fraction = duration.toFloat() / total.toFloat(),
-        )
-    }
+    if (entries.isEmpty()) return emptyList()
+    return checkNotNull(
+        RustParsers.request(733, {
+            text("STATS_READING_KIND_SHARES")
+            strings(ReadingTimeKind.entries.map { it.name })
+            int(entries.size)
+            entries.forEach { entry ->
+                text(entry.kind.name)
+                long(entry.stat.totalDurationMs)
+            }
+        }) {
+            val n = count(Long.SIZE_BYTES + Int.SIZE_BYTES * 2)
+            List(n) {
+                val kind = ReadingTimeKind.valueOf(text())
+                val durationMs = long()
+                val fraction = Float.fromBits(int())
+                StatsReadingKindShare(
+                    kind = kind,
+                    label = kind.label,
+                    durationMs = durationMs,
+                    fraction = fraction,
+                )
+            }
+        },
+    ) { "Rust stats reading kind shares (op 733) unavailable" }
 }

@@ -3,6 +3,7 @@
 package com.raven.app.core.media.download
 
 import androidx.media3.exoplayer.scheduler.Requirements
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.network.NetworkMonitor
@@ -46,7 +47,7 @@ class DownloadPolicyController(
 ) {
     private val started = AtomicBoolean(false)
     private var collectorJob: Job? = null
-    private val initialPolicy = CompletableDeferred<DownloadNetworkPolicy>()
+    private val initialPolicy = CompletableDeferred<Unit>()
 
     private val _policy = MutableStateFlow(networkMonitor.connectivity.value.let { network ->
         DownloadNetworkPolicy(isAllowed = false, isConnected = network.isConnected, isMetered = network.isMetered)
@@ -54,10 +55,16 @@ class DownloadPolicyController(
     val policy: StateFlow<DownloadNetworkPolicy> = _policy.asStateFlow()
 
     val isNetworkAllowed: Boolean
-        get() {
-            val network = networkMonitor.connectivity.value
-            return initialPolicy.isCompleted && network.isConnected && (!_policy.value.unmeteredOnly || !network.isMetered)
-        }
+        get() = initialPolicy.isCompleted && currentPolicy().isAllowed
+
+    // A network change can reach a running transfer before the combined flow observes it.
+    // Reuse the last Rust decision on the hot path and re-evaluate only changed facts.
+    private fun currentPolicy(): DownloadNetworkPolicy {
+        val policy = _policy.value
+        val network = networkMonitor.connectivity.value
+        if (policy.isConnected == network.isConnected && policy.isMetered == network.isMetered) return policy
+        return evaluate(network.isConnected, network.isMetered, policy.unmeteredOnly)
+    }
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
@@ -75,7 +82,7 @@ class DownloadPolicyController(
                 .distinctUntilChanged()
                 .collect { nextPolicy ->
                     _policy.value = nextPolicy
-                    initialPolicy.complete(nextPolicy)
+                    initialPolicy.complete(Unit)
                     try {
                         applyVideoRequirements(nextPolicy.toMedia3Requirements())
                     } catch (failure: Exception) {
@@ -98,8 +105,11 @@ class DownloadPolicyController(
         collectorJob = null
     }
 
-    /** Suspends until the first real settings/network emission, never the conservative default. */
-    suspend fun awaitInitialPolicy(): DownloadNetworkPolicy = initialPolicy.await()
+    /** Disk recovery can outlast the first network. Resume against the current policy. */
+    suspend fun awaitInitialPolicy(): DownloadNetworkPolicy {
+        initialPolicy.await()
+        return currentPolicy()
+    }
 
     suspend fun setUnmeteredOnly(enabled: Boolean) {
         settingsDataStore.downloads.setDownloadUnmeteredOnly(enabled)
@@ -111,7 +121,12 @@ class DownloadPolicyController(
             isMetered: Boolean,
             unmeteredOnly: Boolean,
         ): DownloadNetworkPolicy = DownloadNetworkPolicy(
-            isAllowed = isConnected && (!unmeteredOnly || !isMetered),
+            isAllowed = checkNotNull(RustParsers.request(727, {
+                text("DOWNLOAD_NETWORK")
+                flag(isConnected)
+                flag(isMetered)
+                flag(unmeteredOnly)
+            }) { flag() }) { "Rust download network policy (op 727) unavailable" },
             unmeteredOnly = unmeteredOnly,
             isMetered = isMetered,
             isConnected = isConnected,

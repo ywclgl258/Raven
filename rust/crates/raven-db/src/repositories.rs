@@ -2,6 +2,7 @@ use raven_model::CoreError;
 use rusqlite::{params, params_from_iter, types::Value, Connection};
 use serde::{Deserialize, Serialize};
 
+use crate::collections::Visibility;
 use crate::events::DbTable;
 use crate::schema;
 use crate::RavenDb;
@@ -11,9 +12,6 @@ pub const MAX_READING_HISTORY_PER_SITE: usize = 500;
 pub const MAX_SEARCH_HISTORY_PER_SITE: usize = 30;
 pub const MAX_FEED_EVENTS: usize = 20_000;
 pub const MAX_IMAGE_FAVORITES: usize = 20_000;
-
-const SHORT_CLIP_MAX_DURATION_MS: i64 = 40_000;
-const LONG_VIDEO_END_GRACE_MS: i64 = 20_000;
 
 // ---------------------------------------------------------------------------
 // Row models matching exact v20 schema columns
@@ -397,19 +395,8 @@ pub struct LibrarySearchHit {
 pub(crate) fn resolve_watch_progress(mut row: WatchProgressRow) -> WatchProgressRow {
     row.position_ms = row.position_ms.max(0);
     row.duration_ms = row.duration_ms.max(0);
-    let is_audio = row
-        .quality
-        .as_deref()
-        .and_then(|q| q.strip_prefix("track:"))
-        .map(|idx| !idx.is_empty() && idx.bytes().all(|b| b.is_ascii_digit()))
-        .unwrap_or(false);
-    if !row.completed && !is_audio && row.duration_ms > 0 && row.position_ms > 0 {
-        row.completed = if row.duration_ms <= SHORT_CLIP_MAX_DURATION_MS {
-            row.position_ms >= row.duration_ms
-        } else {
-            row.position_ms >= row.duration_ms - LONG_VIDEO_END_GRACE_MS
-        };
-    }
+    let is_audio = raven_library::is_audio_track(row.quality.as_deref());
+    row.completed = raven_library::watch_done(row.position_ms, row.duration_ms, row.completed, is_audio);
     row
 }
 
@@ -420,9 +407,7 @@ pub(crate) fn resolve_reading_progress(mut row: ReadingProgressRow) -> ReadingPr
     } else {
         row.current_page.max(1)
     };
-    if !row.completed && row.total_pages > 0 && row.current_page >= row.total_pages {
-        row.completed = true;
-    }
+    row.completed = raven_library::reading_done(row.current_page, row.total_pages, row.completed);
     row
 }
 
@@ -589,98 +574,15 @@ impl RavenDb {
         row: &ReadingProgressRow,
         bypass_incognito: bool,
     ) -> Result<bool, CoreError> {
-        if self.should_block_write(&row.site_id, bypass_incognito)? {
-            return Ok(false);
-        }
-        let resolved = resolve_reading_progress(row.clone());
         {
             let mut conn = self.lock_conn()?;
-            let tx = conn
-                .transaction()
-                .map_err(|e| CoreError::Database(format!("Failed to begin reading tx: {e}")))?;
-            tx.execute(
-                "INSERT INTO reading_progress
-                 (site_id, media_id, url, title, cover_url, kind, current_page, total_pages, scroll_offset_px, updated_at, completed, series_id, series_title, series_url)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-                 ON CONFLICT(site_id, media_id) DO UPDATE SET
-                   url = excluded.url,
-                   title = excluded.title,
-                   cover_url = excluded.cover_url,
-                   kind = excluded.kind,
-                   current_page = excluded.current_page,
-                   total_pages = excluded.total_pages,
-                   scroll_offset_px = excluded.scroll_offset_px,
-                   updated_at = excluded.updated_at,
-                   completed = excluded.completed,
-                   series_id = excluded.series_id,
-                   series_title = excluded.series_title,
-                   series_url = excluded.series_url",
-                params![
-                    resolved.site_id,
-                    resolved.media_id,
-                    resolved.url,
-                    resolved.title,
-                    resolved.cover_url,
-                    resolved.kind,
-                    resolved.current_page,
-                    resolved.total_pages,
-                    resolved.scroll_offset_px,
-                    resolved.updated_at,
-                    resolved.completed,
-                    resolved.series_id,
-                    resolved.series_title,
-                    resolved.series_url,
-                ],
-            )
-            .map_err(|e| CoreError::Database(format!("Failed to upsert reading_progress: {e}")))?;
-            prune_reading_progress_conn(&tx, &resolved.site_id, MAX_READING_HISTORY_PER_SITE)?;
-            tx.commit()
-                .map_err(|e| CoreError::Database(format!("Failed to commit reading tx: {e}")))?;
+            if self.should_block_write(&row.site_id, bypass_incognito)? {
+                return Ok(false);
+            }
+            write_reading_progress(&mut conn, &resolve_reading_progress(row.clone()))?;
         }
         self.emit_invalidation(vec![DbTable::ReadingProgress, DbTable::LibrarySearchFts]);
         Ok(true)
-    }
-
-    pub fn list_reading_progress(
-        &self,
-        site_id: Option<&str>,
-        limit: usize,
-    ) -> Result<Vec<ReadingProgressRow>, CoreError> {
-        let privacy = self.lock_privacy()?.clone();
-        let conn = self.lock_conn()?;
-        let rows = match site_id {
-            Some(site) => {
-                if !privacy.allows_site(site) {
-                    return Ok(Vec::new());
-                }
-                let mut stmt = conn
-                    .prepare(
-                        "SELECT site_id, media_id, url, title, cover_url, kind, current_page, total_pages, scroll_offset_px, updated_at, completed, series_id, series_title, series_url
-                         FROM reading_progress WHERE site_id = ?1 ORDER BY updated_at DESC, media_id ASC LIMIT ?2",
-                    )
-                    .map_err(|e| CoreError::Database(format!("Failed to prepare reading query: {e}")))?;
-                let mapped = stmt
-                    .query_map(params![site, limit as i64], read_reading_progress_row)
-                    .map_err(|e| CoreError::Database(format!("Failed to query reading_progress: {e}")))?;
-                collect_rows(mapped, "reading_progress")?
-            }
-            None => {
-                let mut stmt = conn
-                    .prepare(
-                        "SELECT site_id, media_id, url, title, cover_url, kind, current_page, total_pages, scroll_offset_px, updated_at, completed, series_id, series_title, series_url
-                         FROM reading_progress ORDER BY updated_at DESC, media_id ASC",
-                    )
-                    .map_err(|e| CoreError::Database(format!("Failed to prepare reading query: {e}")))?;
-                let mapped = stmt
-                    .query_map([], read_reading_progress_row)
-                    .map_err(|e| CoreError::Database(format!("Failed to query reading_progress: {e}")))?;
-                let mut filtered =
-                    privacy.filter_sites(collect_rows(mapped, "reading_progress")?, |r| &r.site_id);
-                filtered.truncate(limit);
-                filtered
-            }
-        };
-        Ok(rows)
     }
 
     pub fn delete_reading_progress(&self, site_id: &str, media_id: &str) -> Result<usize, CoreError> {
@@ -703,27 +605,10 @@ impl RavenDb {
     pub fn upsert_favorite(&self, row: &FavoriteRow) -> Result<(), CoreError> {
         {
             let conn = self.lock_conn()?;
-            conn.execute(
-                "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-                 ON CONFLICT(site_id, kind, target_id) DO UPDATE SET
-                   title = excluded.title,
-                   url = excluded.url,
-                   cover_url = excluded.cover_url,
-                   added_at = excluded.added_at,
-                   extra = excluded.extra",
-                params![
-                    row.site_id,
-                    row.kind,
-                    row.target_id,
-                    row.title,
-                    row.url,
-                    row.cover_url,
-                    row.added_at,
-                    row.extra,
-                ],
-            )
-            .map_err(|e| CoreError::Database(format!("Failed to upsert favorite: {e}")))?;
+            if !self.allows_work(&conn, &row.site_id, &row.target_id)? {
+                return Err(CoreError::Database("收藏不可用".into()));
+            }
+            write_favorite(&conn, row)?;
         }
         self.emit_invalidation(vec![DbTable::Favorites, DbTable::LibrarySearchFts]);
         Ok(())
@@ -734,45 +619,9 @@ impl RavenDb {
         site_id: Option<&str>,
         kind: Option<&str>,
     ) -> Result<Vec<FavoriteRow>, CoreError> {
-        let privacy = self.lock_privacy()?.clone();
-        if let Some(site) = site_id {
-            if !privacy.allows_site(site) {
-                return Ok(Vec::new());
-            }
-        }
         let conn = self.lock_conn()?;
-        let mut sql = String::from(
-            "SELECT site_id, kind, target_id, title, url, cover_url, added_at, extra FROM favorites WHERE 1=1",
-        );
-        let mut bind: Vec<Value> = Vec::new();
-        if let Some(site) = site_id {
-            bind.push(Value::Text(site.to_string()));
-            sql.push_str(&format!(" AND site_id = ?{}", bind.len()));
-        }
-        if let Some(k) = kind {
-            bind.push(Value::Text(k.to_string()));
-            sql.push_str(&format!(" AND kind = ?{}", bind.len()));
-        }
-        sql.push_str(" ORDER BY added_at DESC, target_id ASC");
-
-        let mut stmt = conn
-            .prepare(&sql)
-            .map_err(|e| CoreError::Database(format!("Failed to prepare favorites query: {e}")))?;
-        let mapped = stmt
-            .query_map(params_from_iter(bind), |row| {
-                Ok(FavoriteRow {
-                    site_id: row.get(0)?,
-                    kind: row.get(1)?,
-                    target_id: row.get(2)?,
-                    title: row.get(3)?,
-                    url: row.get(4)?,
-                    cover_url: row.get(5)?,
-                    added_at: row.get(6)?,
-                    extra: row.get(7)?,
-                })
-            })
-            .map_err(|e| CoreError::Database(format!("Failed to query favorites: {e}")))?;
-        Ok(privacy.filter_sites(collect_rows(mapped, "favorites")?, |r| &r.site_id))
+        let visibility = Visibility::load(&conn, self.lock_privacy()?.clone())?;
+        visible_favorites(&conn, &visibility, site_id, kind)
     }
 
     pub fn delete_favorite(
@@ -781,22 +630,51 @@ impl RavenDb {
         kind: &str,
         target_id: &str,
     ) -> Result<usize, CoreError> {
-        let changed = {
-            let conn = self.lock_conn()?;
-            conn.execute(
+        self.delete_favorite_and_link(site_id, kind, target_id).map(|(count, _)| count)
+    }
+
+    pub fn delete_favorite_and_link(
+        &self,
+        site_id: &str,
+        kind: &str,
+        target_id: &str,
+    ) -> Result<(usize, Option<String>), CoreError> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction().map_err(crate::collections::database)?;
+        if !self.allows_work(&tx, site_id, target_id)? {
+            return Ok((0, None));
+        }
+        let changed = tx
+            .execute(
                 "DELETE FROM favorites WHERE site_id = ?1 AND kind = ?2 AND target_id = ?3",
                 params![site_id, kind, target_id],
             )
-            .map_err(|e| CoreError::Database(format!("Failed to delete favorite: {e}")))?
-        };
-        if changed > 0 {
-            self.emit_invalidation(vec![
-                DbTable::Favorites,
-                DbTable::FavoriteFolderItems,
-                DbTable::LibrarySearchFts,
-            ]);
+            .map_err(crate::collections::database)?;
+        if changed == 0 {
+            return Ok((0, None));
         }
-        Ok(changed)
+        let detached = tx
+            .execute(
+                "DELETE FROM shelf_items WHERE site_id=?1 AND kind=?2 AND media_id=?3",
+                params![site_id, kind, target_id],
+            )
+            .map_err(crate::collections::database)?;
+        let release = if site_id == "local" && kind == "COMIC" {
+            crate::library::unlink_book(&tx, target_id)?
+        } else {
+            None
+        };
+        tx.commit().map_err(crate::collections::database)?;
+        let mut tables = vec![
+            DbTable::Favorites,
+            DbTable::FavoriteFolderItems,
+            DbTable::LibrarySearchFts,
+        ];
+        if detached > 0 {
+            tables.push(DbTable::ShelfItems);
+        }
+        self.emit_invalidation(tables);
+        Ok((changed, release))
     }
 
     pub fn upsert_favorite_folder(&self, row: &FavoriteFolderRow) -> Result<(), CoreError> {
@@ -1038,25 +916,33 @@ impl RavenDb {
     }
 
     pub fn delete_shelf(&self, id: &str) -> Result<(), CoreError> {
-        {
+        if !self.delete_library_shelf(id)? {
             let conn = self.lock_conn()?;
             ensure_shelf_mutable(&conn, id, "delete")?;
-            let changed = conn
-                .execute(
-                    "DELETE FROM shelves WHERE id = ?1 AND is_system = 0",
-                    params![id],
-                )
-                .map_err(|e| CoreError::Database(format!("Failed to delete shelf: {e}")))?;
-            if changed == 0 {
-                return Err(CoreError::Database(format!("Shelf `{id}` not found")));
-            }
+            return Err(CoreError::Database(format!("Shelf `{id}` not found")));
         }
-        self.emit_invalidation(vec![
-            DbTable::Shelves,
-            DbTable::ShelfItems,
-            DbTable::LibrarySearchFts,
-        ]);
         Ok(())
+    }
+
+    pub fn delete_library_shelf(&self, id: &str) -> Result<bool, CoreError> {
+        let conn = self.lock_conn()?;
+        if id == schema::WATCH_LATER_ID || !self.lock_privacy()?.allows_shelf(id) {
+            return Ok(false);
+        }
+        let changed = conn
+            .execute(
+                "DELETE FROM shelves WHERE id = ?1 AND is_system = 0 AND is_hidden = 0",
+                [id],
+            )
+            .map_err(crate::collections::database)?;
+        if changed > 0 {
+            self.emit_invalidation(vec![
+                DbTable::Shelves,
+                DbTable::ShelfItems,
+                DbTable::LibrarySearchFts,
+            ]);
+        }
+        Ok(changed > 0)
     }
 
     pub fn list_shelves(&self) -> Result<Vec<ShelfRow>, CoreError> {
@@ -1122,22 +1008,10 @@ impl RavenDb {
     }
 
     pub fn list_shelf_items(&self, shelf_id: &str) -> Result<Vec<ShelfItemRow>, CoreError> {
-        let privacy = self.lock_privacy()?.clone();
-        if !privacy.allows_shelf(shelf_id) {
-            return Ok(Vec::new());
-        }
         let conn = self.lock_conn()?;
-        if !privacy.is_restoring() {
-            let hidden: Option<bool> = conn
-                .query_row(
-                    "SELECT is_hidden FROM shelves WHERE id = ?1",
-                    params![shelf_id],
-                    |row| row.get(0),
-                )
-                .ok();
-            if hidden == Some(true) {
-                return Ok(Vec::new());
-            }
+        let visibility = Visibility::load(&conn, self.lock_privacy()?.clone())?;
+        if !visibility.privacy.allows_shelf(shelf_id) {
+            return Ok(Vec::new());
         }
         let mut stmt = conn
             .prepare(
@@ -1148,7 +1022,9 @@ impl RavenDb {
         let mapped = stmt
             .query_map(params![shelf_id], read_shelf_item_row)
             .map_err(|e| CoreError::Database(format!("Failed to query shelf_items: {e}")))?;
-        Ok(privacy.filter_sites(collect_rows(mapped, "shelf_items")?, |r| &r.site_id))
+        Ok(collect_rows(mapped, "shelf_items")?.into_iter()
+            .filter(|row| visibility.allows(&row.site_id, &row.media_id))
+            .collect())
     }
 
     pub fn delete_shelf_item(
@@ -1515,8 +1391,8 @@ impl RavenDb {
             None => return Ok(Vec::new()),
         };
         let bounded = limit.min(200);
-        let privacy = self.lock_privacy()?.clone();
         let conn = self.lock_conn()?;
+        let visibility = Visibility::load(&conn, self.lock_privacy()?.clone())?;
 
         let mut results = Vec::with_capacity(bounded);
         let mut seen_rowids = std::collections::HashSet::new();
@@ -1534,7 +1410,7 @@ impl RavenDb {
                 .query_map(params![match_query], read_fts_hit_row)
                 .map_err(|e| CoreError::Database(format!("Failed to execute FTS prefix search: {e}")))?;
             for hit in collect_rows(mapped, "library_search_fts")? {
-                if is_fts_hit_visible(&conn, &privacy, &hit)? {
+                if visibility.allows_hit(&conn, &hit)? {
                     seen_rowids.insert(hit.row_id);
                     results.push(hit);
                     if results.len() >= bounded {
@@ -1560,7 +1436,7 @@ impl RavenDb {
                 if seen_rowids.contains(&hit.row_id) {
                     continue;
                 }
-                if is_fts_hit_visible(&conn, &privacy, &hit)? {
+                if visibility.allows_hit(&conn, &hit)? {
                     seen_rowids.insert(hit.row_id);
                     results.push(hit);
                     if results.len() >= bounded {
@@ -1812,9 +1688,25 @@ impl RavenDb {
     // ---- Download items ----
 
     pub fn upsert_download_item(&self, row: &DownloadItemRow) -> Result<(), CoreError> {
+        self.write_download_item(row, false).map(|_| ())
+    }
+
+    /// Enqueue cannot take ownership from a paused, completed or running task.
+    pub fn insert_file_download(&self, row: &DownloadItemRow) -> Result<bool, CoreError> {
+        self.write_download_item(row, true)
+    }
+
+    fn write_download_item(
+        &self,
+        row: &DownloadItemRow,
+        new_only: bool,
+    ) -> Result<bool, CoreError> {
         {
             let conn = self.lock_conn()?;
-            conn.execute(
+            if new_only && !self.allows_work(&conn, &row.site_id, &row.media_id)? {
+                return Ok(false);
+            }
+            let changed = conn.execute(
                 "INSERT INTO download_items
                  (id, site_id, media_id, url, title, cover_url, kind, status, quality, group_name,
                   progress_fraction, completed_units, total_units, downloaded_bytes, total_bytes,
@@ -1844,7 +1736,8 @@ impl RavenDb {
                    updated_at = excluded.updated_at,
                    pinned_keep = excluded.pinned_keep,
                    is_site_download = excluded.is_site_download,
-                   tags_json = excluded.tags_json",
+                   tags_json = excluded.tags_json
+                 WHERE ?28=0",
                 params![
                     row.id,
                     row.site_id,
@@ -1873,53 +1766,143 @@ impl RavenDb {
                     row.pinned_keep,
                     row.is_site_download,
                     row.tags_json,
+                    new_only,
                 ],
             )
             .map_err(|e| CoreError::Database(format!("Failed to upsert download_item: {e}")))?;
+            if changed == 0 {
+                return Ok(false);
+            }
         }
         self.emit_invalidation(vec![DbTable::DownloadItems, DbTable::LibrarySearchFts]);
-        Ok(())
+        Ok(true)
+    }
+
+    /// An invisible row must never be mistaken for a new untracked download.
+    pub fn file_download(&self, id: &str) -> Result<Option<DownloadItemRow>, CoreError> {
+        use rusqlite::OptionalExtension;
+        let conn = self.lock_conn()?;
+        let row = conn
+            .query_row(
+                &format!("{DOWNLOAD_SELECT} WHERE id=?1"),
+                [id],
+                read_download_item_row,
+            )
+            .optional()
+            .map_err(|e| CoreError::Database(format!("Read download: {e}")))?;
+        if let Some(item) = &row {
+            if !self.allows_work(&conn, &item.site_id, &item.media_id)? {
+                return Err(CoreError::Database("下载记录不可用".into()));
+            }
+        }
+        Ok(row)
+    }
+
+    /// Apply a control without projecting an old in-memory snapshot over current progress.
+    pub fn control_file_download(&self, row: &DownloadItemRow) -> Result<bool, CoreError> {
+        let conn = self.lock_conn()?;
+        if !self.allows_work(&conn, &row.site_id, &row.media_id)? {
+            return Ok(false);
+        }
+        let changed = conn
+            .execute(
+                "UPDATE download_items SET status=?1, updated_at=?2, error_category=NULL,
+             error_message=NULL, retry_at_epoch_ms=CASE WHEN ?1='PAUSED' THEN retry_at_epoch_ms END
+             WHERE id=?3 AND created_at=?4 AND site_id=?5 AND media_id=?6 AND kind=?7
+             AND storage_location=?8 AND kind IN ('AUDIO','NOVEL') AND ?1 IN ('QUEUED','PAUSED')
+             AND status NOT IN ('CANCELLED','COMPLETED')",
+                params![
+                    row.status,
+                    row.updated_at,
+                    row.id,
+                    row.created_at,
+                    row.site_id,
+                    row.media_id,
+                    row.kind,
+                    row.storage_location
+                ],
+            )
+            .map_err(|e| CoreError::Database(format!("Control download: {e}")))?;
+        drop(conn);
+        if changed > 0 {
+            self.emit_invalidation(vec![DbTable::DownloadItems, DbTable::LibrarySearchFts]);
+        }
+        Ok(changed != 0)
+    }
+
+    /// Workers update only owned columns. A pause, replacement or deletion wins over stale progress.
+    pub fn commit_file_download(&self, row: &DownloadItemRow) -> Result<bool, CoreError> {
+        let conn = self.lock_conn()?;
+        if !self.allows_work(&conn, &row.site_id, &row.media_id)? {
+            return Ok(false);
+        }
+        let changed = conn
+            .execute(
+                "UPDATE download_items SET status=?1, progress_fraction=?2, completed_units=?3,
+             total_units=?4, downloaded_bytes=?5, local_path=?6, updated_at=?7,
+             error_category=?8, error_message=?9, retry_at_epoch_ms=?10
+             WHERE id=?11 AND created_at=?12 AND site_id=?13 AND media_id=?14
+             AND kind=?15 AND storage_location=?16 AND kind IN ('AUDIO','NOVEL')
+             AND (status IN ('QUEUED','DOWNLOADING') OR
+                  (status='RETRY_WAIT' AND retry_at_epoch_ms <= ?7))",
+                params![
+                    row.status,
+                    row.progress_fraction,
+                    row.completed_units,
+                    row.total_units,
+                    row.downloaded_bytes,
+                    row.local_path,
+                    row.updated_at,
+                    row.error_category,
+                    row.error_message,
+                    row.retry_at_epoch_ms,
+                    row.id,
+                    row.created_at,
+                    row.site_id,
+                    row.media_id,
+                    row.kind,
+                    row.storage_location
+                ],
+            )
+            .map_err(|e| CoreError::Database(format!("Commit download: {e}")))?;
+        drop(conn);
+        if changed > 0 {
+            self.emit_invalidation(vec![DbTable::DownloadItems, DbTable::LibrarySearchFts]);
+        }
+        Ok(changed != 0)
+    }
+
+    /// Restrict scheduling reads to live private file tasks, using an indexed lookup
+    /// for a single OS wakeup. A hidden or deleted job has no work for that wakeup.
+    pub fn pending_file_items(&self, id: Option<&str>) -> Result<Vec<DownloadItemRow>, CoreError> {
+        let conn = self.lock_conn()?;
+        let visibility = Visibility::load(&conn, self.lock_privacy()?.clone())?;
+        let by_id = if id.is_some() { " AND id=?1" } else { "" };
+        let mut stmt = conn
+            .prepare(&format!(
+                "{DOWNLOAD_SELECT} WHERE storage_location='PRIVATE' AND kind IN ('AUDIO','NOVEL')
+             AND status IN ('QUEUED','DOWNLOADING','RETRY_WAIT'){by_id}
+             ORDER BY priority DESC, created_at ASC, id ASC"
+            ))
+            .map_err(|e| CoreError::Database(format!("Prepare pending files: {e}")))?;
+        let rows = collect_rows(
+            stmt.query_map(params_from_iter(id), read_download_item_row)
+                .map_err(|e| CoreError::Database(format!("Query pending files: {e}")))?,
+            "download_items",
+        )?;
+        Ok(rows
+            .into_iter()
+            .filter(|r| visibility.allows(&r.site_id, &r.media_id))
+            .collect())
     }
 
     pub fn list_download_items(
         &self,
         status: Option<&str>,
     ) -> Result<Vec<DownloadItemRow>, CoreError> {
-        let privacy = self.lock_privacy()?.clone();
         let conn = self.lock_conn()?;
-        let rows = match status {
-            Some(st) => {
-                let mut stmt = conn
-                    .prepare(
-                        "SELECT id, site_id, media_id, url, title, cover_url, kind, status, quality, group_name,
-                                progress_fraction, completed_units, total_units, downloaded_bytes, total_bytes,
-                                selected_pages, error_category, error_message, retry_at_epoch_ms, priority,
-                                storage_location, local_path, created_at, updated_at, pinned_keep, is_site_download, tags_json
-                         FROM download_items WHERE status = ?1 ORDER BY priority DESC, updated_at DESC",
-                    )
-                    .map_err(|e| CoreError::Database(format!("Failed to prepare download_items query: {e}")))?;
-                let mapped = stmt
-                    .query_map(params![st], read_download_item_row)
-                    .map_err(|e| CoreError::Database(format!("Failed to query download_items: {e}")))?;
-                collect_rows(mapped, "download_items")?
-            }
-            None => {
-                let mut stmt = conn
-                    .prepare(
-                        "SELECT id, site_id, media_id, url, title, cover_url, kind, status, quality, group_name,
-                                progress_fraction, completed_units, total_units, downloaded_bytes, total_bytes,
-                                selected_pages, error_category, error_message, retry_at_epoch_ms, priority,
-                                storage_location, local_path, created_at, updated_at, pinned_keep, is_site_download, tags_json
-                         FROM download_items ORDER BY status ASC, priority DESC, updated_at DESC",
-                    )
-                    .map_err(|e| CoreError::Database(format!("Failed to prepare download_items query: {e}")))?;
-                let mapped = stmt
-                    .query_map([], read_download_item_row)
-                    .map_err(|e| CoreError::Database(format!("Failed to query download_items: {e}")))?;
-                collect_rows(mapped, "download_items")?
-            }
-        };
-        Ok(privacy.filter_sites(rows, |r| &r.site_id))
+        let visibility = Visibility::load(&conn, self.lock_privacy()?.clone())?;
+        visible_downloads(&conn, &visibility, status)
     }
 
     pub fn update_download_status(
@@ -1994,65 +1977,6 @@ fn ensure_shelf_mutable(conn: &Connection, id: &str, action: &str) -> Result<(),
     Ok(())
 }
 
-fn is_fts_hit_visible(
-    conn: &Connection,
-    privacy: &crate::privacy::PrivateLibraryAccess,
-    hit: &LibrarySearchHit,
-) -> Result<bool, CoreError> {
-    if privacy.is_restoring() {
-        return Ok(true);
-    }
-    if !hit.site_id.is_empty() && !privacy.allows_site(&hit.site_id) {
-        return Ok(false);
-    }
-    if hit.source == "shelves" {
-        if !privacy.allows_shelf(&hit.target_id) {
-            return Ok(false);
-        }
-        let is_hidden: Option<bool> = conn
-            .query_row(
-                "SELECT is_hidden FROM shelves WHERE id = ?1",
-                params![hit.target_id],
-                |row| row.get(0),
-            )
-            .ok();
-        if is_hidden == Some(true) {
-            return Ok(false);
-        }
-    }
-    if hit.source == "smart_shelves" && !privacy.hidden_sites().is_empty() {
-        let site_filter: Option<Option<String>> = conn
-            .query_row(
-                "SELECT site_id_filter FROM smart_shelves WHERE id = ?1",
-                params![hit.target_id],
-                |row| row.get(0),
-            )
-            .ok();
-        if let Some(Some(sf)) = site_filter {
-            if !privacy.allows_site(&sf) {
-                return Ok(false);
-            }
-        }
-    }
-    if !hit.site_id.is_empty() && !hit.media_id.is_empty() {
-        let in_hidden_shelf: bool = conn
-            .query_row(
-                "SELECT EXISTS(
-                   SELECT 1 FROM shelf_items si
-                   JOIN shelves s ON s.id = si.shelf_id
-                   WHERE s.is_hidden = 1 AND si.site_id = ?1 AND si.media_id = ?2
-                 )",
-                params![hit.site_id, hit.media_id],
-                |row| row.get(0),
-            )
-            .map_err(|e| CoreError::Database(format!("Failed to check hidden shelf membership: {e}")))?;
-        if in_hidden_shelf {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
 fn prune_watch_progress_conn(conn: &Connection, site_id: &str, limit: usize) -> Result<usize, CoreError> {
     conn.execute(
         "DELETE FROM watch_progress
@@ -2068,6 +1992,92 @@ fn prune_watch_progress_conn(conn: &Connection, site_id: &str, limit: usize) -> 
     .map_err(|e| CoreError::Database(format!("Failed to prune watch_progress: {e}")))
 }
 
+pub(crate) fn read_favorite(row: &rusqlite::Row<'_>) -> rusqlite::Result<FavoriteRow> {
+    Ok(FavoriteRow {
+        site_id: row.get(0)?,
+        kind: row.get(1)?,
+        target_id: row.get(2)?,
+        title: row.get(3)?,
+        url: row.get(4)?,
+        cover_url: row.get(5)?,
+        added_at: row.get(6)?,
+        extra: row.get(7)?,
+    })
+}
+
+pub(crate) fn write_favorite(conn: &Connection, row: &FavoriteRow) -> Result<(), CoreError> {
+    conn.execute(
+        "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(site_id, kind, target_id) DO UPDATE SET
+           title = excluded.title,
+           url = excluded.url,
+           cover_url = excluded.cover_url,
+           added_at = excluded.added_at,
+           extra = excluded.extra",
+        params![
+            row.site_id,
+            row.kind,
+            row.target_id,
+            row.title,
+            row.url,
+            row.cover_url,
+            row.added_at,
+            row.extra,
+        ],
+    )
+    .map_err(|e| CoreError::Database(format!("Failed to upsert favorite: {e}")))?;
+    Ok(())
+}
+
+pub(crate) fn write_reading_progress(
+    conn: &mut Connection,
+    resolved: &ReadingProgressRow,
+) -> Result<(), CoreError> {
+    let tx = conn
+        .transaction()
+        .map_err(|e| CoreError::Database(format!("Failed to begin reading tx: {e}")))?;
+    tx.execute(
+        "INSERT INTO reading_progress
+         (site_id, media_id, url, title, cover_url, kind, current_page, total_pages, scroll_offset_px, updated_at, completed, series_id, series_title, series_url)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+         ON CONFLICT(site_id, media_id) DO UPDATE SET
+           url = excluded.url,
+           title = excluded.title,
+           cover_url = excluded.cover_url,
+           kind = excluded.kind,
+           current_page = excluded.current_page,
+           total_pages = excluded.total_pages,
+           scroll_offset_px = excluded.scroll_offset_px,
+           updated_at = excluded.updated_at,
+           completed = excluded.completed,
+           series_id = excluded.series_id,
+           series_title = excluded.series_title,
+           series_url = excluded.series_url",
+        params![
+            resolved.site_id,
+            resolved.media_id,
+            resolved.url,
+            resolved.title,
+            resolved.cover_url,
+            resolved.kind,
+            resolved.current_page,
+            resolved.total_pages,
+            resolved.scroll_offset_px,
+            resolved.updated_at,
+            resolved.completed,
+            resolved.series_id,
+            resolved.series_title,
+            resolved.series_url,
+        ],
+    )
+    .map_err(|e| CoreError::Database(format!("Failed to upsert reading_progress: {e}")))?;
+    prune_reading_progress_conn(&tx, &resolved.site_id, MAX_READING_HISTORY_PER_SITE)?;
+    tx.commit()
+        .map_err(|e| CoreError::Database(format!("Failed to commit reading tx: {e}")))?;
+    Ok(())
+}
+
 fn prune_reading_progress_conn(
     conn: &Connection,
     site_id: &str,
@@ -2076,8 +2086,8 @@ fn prune_reading_progress_conn(
     conn.execute(
         "DELETE FROM reading_progress
          WHERE site_id = ?1
-           AND COALESCE(series_id, media_id) NOT IN (
-             SELECT COALESCE(series_id, media_id) AS work_id
+           AND raven_work_id(series_id,media_id,kind) NOT IN (
+             SELECT raven_work_id(series_id,media_id,kind) AS work_id
              FROM reading_progress
              WHERE site_id = ?1
              GROUP BY work_id
@@ -2334,4 +2344,67 @@ fn read_download_item_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DownloadI
         is_site_download: row.get(25)?,
         tags_json: row.get(26)?,
     })
+}
+
+pub(crate) fn visible_favorites(
+    conn: &Connection,
+    visibility: &Visibility,
+    site_id: Option<&str>,
+    kind: Option<&str>,
+) -> Result<Vec<FavoriteRow>, CoreError> {
+    let mut sql = String::from(
+            "SELECT site_id, kind, target_id, title, url, cover_url, added_at, extra FROM favorites WHERE 1=1",
+        );
+    let mut bind: Vec<Value> = Vec::new();
+    if let Some(site) = site_id {
+        bind.push(Value::Text(site.to_string()));
+        sql.push_str(&format!(" AND site_id = ?{}", bind.len()));
+    }
+    if let Some(k) = kind {
+        bind.push(Value::Text(k.to_string()));
+        sql.push_str(&format!(" AND kind = ?{}", bind.len()));
+    }
+    sql.push_str(" ORDER BY added_at DESC, target_id ASC, site_id ASC, kind ASC");
+
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|e| CoreError::Database(format!("Failed to prepare favorites query: {e}")))?;
+    let mapped = stmt
+        .query_map(params_from_iter(bind), read_favorite)
+        .map_err(|e| CoreError::Database(format!("Failed to query favorites: {e}")))?;
+    let rows = collect_rows(mapped, "favorites")?;
+    Ok(rows
+        .into_iter()
+        .filter(|r| visibility.allows(&r.site_id, &r.target_id))
+        .collect())
+}
+
+const DOWNLOAD_SELECT: &str = "SELECT id, site_id, media_id, url, title, cover_url, kind, status, quality, group_name,
+                                progress_fraction, completed_units, total_units, downloaded_bytes, total_bytes,
+                                selected_pages, error_category, error_message, retry_at_epoch_ms, priority,
+                                storage_location, local_path, created_at, updated_at, pinned_keep, is_site_download, tags_json
+                         FROM download_items";
+
+pub(crate) fn visible_downloads(
+    conn: &Connection,
+    visibility: &Visibility,
+    status: Option<&str>,
+) -> Result<Vec<DownloadItemRow>, CoreError> {
+    let suffix = if status.is_some() {
+        " WHERE status = ?1 ORDER BY priority DESC, updated_at DESC"
+    } else {
+        " ORDER BY status ASC, priority DESC, updated_at DESC"
+    };
+    let mut stmt = conn
+        .prepare(&format!("{DOWNLOAD_SELECT}{suffix}"))
+        .map_err(|e| CoreError::Database(format!("Failed to prepare download_items: {e}")))?;
+    let rows = collect_rows(
+        stmt.query_map(params_from_iter(status), read_download_item_row)
+            .map_err(|e| CoreError::Database(format!("Failed to query download_items: {e}")))?,
+        "download_items",
+    )?;
+    Ok(rows
+        .into_iter()
+        .filter(|r| visibility.allows(&r.site_id, &r.media_id))
+        .collect())
 }

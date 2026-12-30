@@ -12,6 +12,8 @@ pub mod dom;
 pub mod facade;
 pub mod gallery;
 pub mod hitomi;
+#[cfg(not(target_arch = "wasm32"))]
+mod home;
 pub mod http_body;
 pub mod lan_http;
 pub mod lansync;
@@ -56,7 +58,7 @@ pub fn run_operation(
         10..=12 | 18..=19 | 26..=29 | 90..=93 => search::run(kind, data),
         13..=15 | 47..=49 => sites::run(kind, data),
         16..=17 => browse::run(kind, data),
-        20..=21 => library::run(kind, data),
+        20..=21 | 96 => library::run(kind, data),
         22..=25 | 94..=95 => recommend::run(kind, data),
         40..=43 => network::run(kind, data),
         50..=52 => database::run(kind, data),
@@ -94,6 +96,16 @@ pub fn run_operation(
             result
         }
         860..=866 | 870..=873 => orchestration::run(kind, data),
+        #[cfg(not(target_arch = "wasm32"))]
+        874 => sites::public_route::run(data),
+        #[cfg(not(target_arch = "wasm32"))]
+        875 => sites::public_call::run(data),
+        #[cfg(not(target_arch = "wasm32"))]
+        876 => sites::startup(data),
+        #[cfg(not(target_arch = "wasm32"))]
+        877 => home::run(data),
+        #[cfg(not(target_arch = "wasm32"))]
+        878 => search::sort_policy(data),
         #[cfg(feature = "device-metrics")]
         900 => Some(device_metrics::snapshot()),
         _ => site_ops::run(kind, data, argument, limit, ascending),

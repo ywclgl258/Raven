@@ -55,26 +55,22 @@ object BufferPlanner {
         afterRebufferMs = 1_000,
     )
 
-    private const val HIGH_BITRATE_THRESHOLD_KBPS = 4_200
-    private const val STANDARD_BITRATE_THRESHOLD_KBPS = 2_000
+    fun targetBufferBytesForMemoryClass(memoryClassMb: Int): Int =
+        streamMetric("memory") { int(memoryClassMb) }
 
-    fun targetBufferBytesForMemoryClass(memoryClassMb: Int): Int = when {
-        memoryClassMb <= 192 -> 32 * 1024 * 1024
-        memoryClassMb <= 384 -> 48 * 1024 * 1024
-        else -> 64 * 1024 * 1024
+    fun plan(streamKbps: Int, linkKbps: Int = 0): BufferPlan = profile(streamMetric("profile") {
+        int(streamKbps)
+        int(linkKbps)
+    })
+
+    fun planFor(stream: VideoStream, linkKbps: Int = 0): BufferPlan = profile(bitrateMetric(stream, linkKbps))
+
+    private fun profile(code: Int): BufferPlan = when (code) {
+        0 -> LOW_NET_PLAN
+        1 -> STANDARD_720P_PLAN
+        2 -> HIGH_BITRATE_PLAN
+        else -> error("Unknown buffer profile $code")
     }
-
-    fun plan(streamKbps: Int, linkKbps: Int = 0): BufferPlan {
-        val strained = linkKbps > 0 && StreamSelector.bandwidthBudget(linkKbps) < streamKbps
-        return when {
-            streamKbps >= HIGH_BITRATE_THRESHOLD_KBPS -> HIGH_BITRATE_PLAN
-            streamKbps >= STANDARD_BITRATE_THRESHOLD_KBPS -> if (strained) LOW_NET_PLAN else STANDARD_720P_PLAN
-            else -> LOW_NET_PLAN
-        }
-    }
-
-    fun planFor(stream: VideoStream, linkKbps: Int = 0): BufferPlan =
-        plan(StreamSelector.requiredKbps(stream), linkKbps)
 
     /**
      * One buffer envelope that covers 480p through 4K. Switching resolution no longer needs a new

@@ -38,6 +38,7 @@ internal class BrowseFixture(
     private val failLaterHomePage: Boolean = false,
     siteId: SiteId = SITE_ID,
     displayName: String = "Browse position fixture",
+    private val recommendationsOnly: Boolean = false,
     private val homeFailure: () -> Throwable? = { null },
     private val onSearch: (FeedRequest) -> Unit = {},
     private val beforeDetail: suspend () -> Unit = {},
@@ -62,6 +63,7 @@ internal class BrowseFixture(
 
     override suspend fun loadHome(language: ComicLanguage): HomeFeed {
         homeFailure()?.let { throw it }
+        if (recommendationsOnly) return HomeFeed(id, heroItems = page("Home", 1).items)
         return HomeFeed(id, primaryFeedPage = page("Home", 1))
     }
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
@@ -106,8 +108,10 @@ internal class BrowseFixture(
 
 internal fun withBrowseFixture(
     failLaterHomePage: Boolean = false,
-    fixture: BrowseFixture = BrowseFixture(failLaterHomePage),
+    fixture: SitePlugin = BrowseFixture(failLaterHomePage),
     additionalSites: List<BrowseFixture> = emptyList(),
+    seedResumeBanner: Boolean = true,
+    beforeLaunch: () -> Unit = {},
     test: (ActivityScenario<MainActivity>) -> Unit,
 ) {
     val koin = GlobalContext.get()
@@ -133,9 +137,12 @@ internal fun withBrowseFixture(
             preferences.tutorials.markTutorialsSeen(FeatureTutorialIds.ALL)
             preferences.tutorials.consumeSiteSwitchTutorial()
             // Keep the independent resume banner present throughout the home round trips.
-            val key = HomeViewModel.homePositionKey(fixture.id, ComicLanguage.ALL)
-            positions.save(BrowsePosition(key, fixture.id, "Home-2-19", 2, "", 0L))
+            if (seedResumeBanner) {
+                val key = HomeViewModel.homePositionKey(fixture.id, ComicLanguage.ALL)
+                positions.save(BrowsePosition(key, fixture.id, "Home-2-19", 2, "", 0L))
+            }
         }
+        beforeLaunch()
         ActivityScenario.launch(MainActivity::class.java).use(test)
     } finally {
         koin.loadModules(listOf(module { single { original } }))

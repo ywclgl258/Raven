@@ -29,7 +29,7 @@ class RustCoreStartupVerifierTest {
             )
         }
         assertEquals(FailureReason.MISSING_OR_UNLOADABLE_LIBRARY, failure.reason)
-        assertTrue(failure.message.orEmpty().contains("libraven_parsers"))
+        assertTrue(failure.message.orEmpty().contains(System.mapLibraryName("raven_parsers")))
     }
 
     @Test

@@ -25,11 +25,15 @@ pub(crate) mod file_slots;
 mod gallery_download;
 mod image_probe;
 pub mod image_structure;
+mod library_rules;
 pub mod lifecycle;
 mod local_catalog;
+mod novel_rules;
 pub(crate) mod page_schedule;
 #[cfg(test)]
 mod page_schedule_tests;
+mod playback_recovery;
+mod player_rules;
 mod range;
 mod service;
 mod stall;
@@ -81,6 +85,12 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         725 => lifecycle::notification(&mut r)?,
         726 => dlsite::detail(&mut r)?,
         727 => service::schedule(&mut r)?,
+        728 => playback_recovery::run(&mut r)?,
+        729 => file_download::restore(&mut r)?,
+        730 => stream::refresh(&mut r)?,
+        731 => player_rules::run(&mut r)?,
+        732 => novel_rules::run(&mut r)?,
+        733 => library_rules::run(&mut r)?,
         740 => return duplicate_scanner::run(Reader(data)),
         741 => return cbz::run(Reader(data)),
         742 => return cast_protocol::run(Reader(data)),

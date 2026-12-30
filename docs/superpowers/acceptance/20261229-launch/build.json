@@ -1,0 +1,16 @@
+{
+  "applicationSha256": "5b4466069edebb9a04251658d45791b131a8fae938b2d78eba309b8ce82679f7",
+  "standaloneSha256": "17644bbc9696b23952268620d7718e8fb35e510a1324db5e493a7148f1c6005f",
+  "sharedCoreNames": [
+    "lib/arm64-v8a/libraven_core.so",
+    "lib/armeabi-v7a/libraven_core.so",
+    "lib/x86_64/libraven_core.so"
+  ],
+  "ffi": [
+    "preview_shared_text",
+    "open_shared_text",
+    "open_latest_work",
+    "toggle_global_incognito"
+  ],
+  "plugins": 39
+}

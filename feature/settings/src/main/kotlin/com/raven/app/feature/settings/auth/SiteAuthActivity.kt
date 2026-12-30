@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
+import com.raven.app.core.database.isRuntimeReady
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
@@ -29,7 +30,8 @@ import com.raven.app.feature.settings.RavenPrivacyGate
  * 6. The auth profile is purged before a fresh flow and when the flow ends.
  */
 class SiteAuthActivity : ComponentActivity() {
-    private val session by lazy(LazyThreadSafetyMode.NONE) { SiteAuthSession(this) }
+    private val sessionDelegate = lazy(LazyThreadSafetyMode.NONE) { SiteAuthSession(this) }
+    private val session by sessionDelegate
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // A challenge is a short, user-solved check: present it as a compact floating window so it
@@ -39,7 +41,7 @@ class SiteAuthActivity : ComponentActivity() {
         // Hard security invariant: enforce FLAG_SECURE BEFORE any content view is attached.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
-        if (!session.initialize(intent)) {
+        if (!isRuntimeReady || !session.initialize(intent)) {
             setResult(RESULT_CANCELED)
             finish()
             return
@@ -78,7 +80,7 @@ class SiteAuthActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        session.close()
+        if (sessionDelegate.isInitialized()) session.close()
         super.onDestroy()
     }
 

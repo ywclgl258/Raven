@@ -584,9 +584,7 @@ fn normalize_progress(rows: &mut [Row], kept: &[usize], watch: bool) -> Option<(
             data.extend(integer(&row[5])?.to_be_bytes());
             data.extend(integer(&row[6])?.to_be_bytes());
             put_int(&mut data, integer(&row[8])? as i32);
-            let audio = string(&row[9])
-                .and_then(|s| s.strip_prefix("track:"))
-                .is_some_and(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()));
+            let audio = raven_library::is_audio_track(string(&row[9]));
             put_int(&mut data, i32::from(audio));
         } else {
             for field in [6, 7, 10] {

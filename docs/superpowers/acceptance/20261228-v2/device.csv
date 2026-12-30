@@ -1,0 +1,16 @@
+api,abi,test,status,suite_seconds
+24,x86_64,bundledPluginsMatchLiveSiteIdsKindsAndDigests,PASS,43.835
+24,x86_64,androidKeyStoreVaultInteropAndNineSiteSessionAadIsolation,PASS,43.835
+24,x86_64,upgradesDbAndIdempotentlyImportsLegacyDataStoreWithFts4,PASS,43.835
+24,x86_64,libraryRoundTripMatchesDesktop,PASS,43.835
+24,x86_64,verifiesPinV2Rvnbk02DualRootStorageMigrationAndLoopbackProxy,PASS,43.835
+25,x86_64,bundledPluginsMatchLiveSiteIdsKindsAndDigests,PASS,43.057
+25,x86_64,androidKeyStoreVaultInteropAndNineSiteSessionAadIsolation,PASS,43.057
+25,x86_64,upgradesDbAndIdempotentlyImportsLegacyDataStoreWithFts4,PASS,43.057
+25,x86_64,libraryRoundTripMatchesDesktop,PASS,43.057
+25,x86_64,verifiesPinV2Rvnbk02DualRootStorageMigrationAndLoopbackProxy,PASS,43.057
+34,x86_64,bundledPluginsMatchLiveSiteIdsKindsAndDigests,PASS,45.561
+34,x86_64,androidKeyStoreVaultInteropAndNineSiteSessionAadIsolation,PASS,45.561
+34,x86_64,upgradesDbAndIdempotentlyImportsLegacyDataStoreWithFts4,PASS,45.561
+34,x86_64,libraryRoundTripMatchesDesktop,PASS,45.561
+34,x86_64,verifiesPinV2Rvnbk02DualRootStorageMigrationAndLoopbackProxy,PASS,45.561

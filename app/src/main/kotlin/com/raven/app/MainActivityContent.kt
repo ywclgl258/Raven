@@ -34,17 +34,19 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun MainActivity.MainContent() {
-    val loadedSettings by preferencesRepository.settings.collectAsStateWithLifecycle(
+    val loadedSettings by settingsDataStore.settings.collectAsStateWithLifecycle(
         initialValue = null,
     )
     val appSettings = loadedSettings ?: AppSettings()
-    val unreadCountFlow = remember(subscriptionRepository) { subscriptionRepository.observeUnreadCount() }
-    val unreadCount by unreadCountFlow.collectAsStateWithLifecycle(initialValue = 0)
     val lockState by appLockCoordinator.state.collectAsStateWithLifecycle()
     val safeCoverMode = lockState.safeCoverMode || lockState.isDecoySession
-    val hostSnackbarState = rememberHostSnackbar(hostNotices)
     val privateSession by privateLibrary.session.collectAsState()
-    SecureHostWindow(loadedSettings?.privacyScreenSecure, privateSession.unlocked)
+    SecureHostWindow(
+        loadedSettings?.privacyScreenSecure,
+        privateSession.unlocked,
+        lockState,
+        trustedSettings = !preferenceRouter.isUsingEmergencyStore,
+    )
     RavenHostTheme(appSettings, safeCoverMode) {
         RavenPrivacyGate(
             coordinator = appLockCoordinator,
@@ -52,6 +54,9 @@ internal fun MainActivity.MainContent() {
                 { biometrics.triggerBiometricUnlock() }
             } else null,
         ) {
+            val unreadCountFlow = remember(subscriptionRepository) { subscriptionRepository.observeUnreadCount() }
+            val unreadCount by unreadCountFlow.collectAsStateWithLifecycle(initialValue = 0)
+            val hostSnackbarState = rememberHostSnackbar(hostNotices)
             val startup by sites.state.collectAsStateWithLifecycle()
             if (!lockState.isDecoySession && startup.pending) {
                 SiteSetup(startup, onRetry = { sites.retry() }, onOffline = { sites.offline() })
@@ -68,7 +73,8 @@ internal fun MainActivity.MainContent() {
 @Composable
 private fun MainActivity.HandlePrivateLaunchRequests(lockState: AppLockSessionState) {
     LaunchedEffect(Unit) { systemActions.resumePendingInstall() }
-    LaunchedEffect(requests.pendingLauncherShortcut) {
+    LaunchedEffect(requests.pendingLauncherShortcut, lockState.allowsOwnerAccess) {
+        if (!lockState.allowsOwnerAccess) return@LaunchedEffect
         val shortcut = requests.pendingLauncherShortcut ?: return@LaunchedEffect
         openLauncherShortcut(shortcut)
         requests.pendingLauncherShortcut = null

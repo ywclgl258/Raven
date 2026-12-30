@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::Arc;
 
 use raven_plugin_host::{
@@ -399,26 +398,8 @@ impl PluginHttpTransport for RoutingMockHttp {
 }
 
 fn ensure_and_load(host: &WasmPluginHost, dir: &str, expected_id: &str) -> usize {
-    let rust_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let target_dir = rust_root.join("target/wasm-wp42");
-    let wasm_path = target_dir.join(format!("wasm32-wasip2/release/{dir}.wasm"));
-    if !wasm_path.exists() {
-        let manifest = rust_root.join(format!("plugins/{dir}/Cargo.toml"));
-        let status = Command::new("cargo")
-            .args([
-                "build",
-                "--manifest-path",
-                &manifest.to_string_lossy(),
-                "--target",
-                "wasm32-wasip2",
-                "--release",
-                "--target-dir",
-                &target_dir.to_string_lossy(),
-            ])
-            .status()
-            .expect("spawn cargo build");
-        assert!(status.success(), "cargo build failed for {dir}");
-    }
+    let wasm_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../../shared/core-bridge/build/generated/wasm-plugins/v2-plugins/{expected_id}.wasm"));
     let bytes = std::fs::read(&wasm_path)
         .unwrap_or_else(|e| panic!("missing built wasm {}: {e}", wasm_path.display()));
     assert!(

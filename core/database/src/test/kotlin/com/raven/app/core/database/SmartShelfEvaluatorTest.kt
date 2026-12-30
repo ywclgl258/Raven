@@ -1,6 +1,8 @@
 package com.raven.app.core.database
 
 import com.raven.app.core.database.domain.SmartShelfEvaluator
+import com.raven.app.core.database.domain.readingHistoryByWork
+import com.raven.app.core.database.domain.rustCatalog
 import com.raven.app.core.database.model.SmartShelfEntry
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
@@ -224,5 +226,87 @@ class SmartShelfEvaluatorTest {
         assertEquals(catalog.size, SmartShelfEvaluator.countMatches(unrestricted, catalog, now))
         assertEquals(SmartShelfEvaluator.MAX_RESULTS, SmartShelfEvaluator.evaluate(unrestricted, catalog, now).size)
         assertEquals(0, SmartShelfEvaluator.countMatches(unrestricted.copy(filterSpec = SmartShelfFilterSpec()), catalog, now))
+    }
+
+    @Test
+    fun nativeCatalogPreservesEveryFieldAndSourceTie() {
+        val sites = listOf(SiteId.LOCAL, SiteId.ASMR100, SiteId.NHENTAI, SiteId.MANGACOPY)
+        val shelves = List(184) { i ->
+            ShelfItem(
+                "s", sites[i % sites.size], "同名-\uD83C\uDF19-${i / 4}", "shelf-$i",
+                MediaKind.COMIC, if (i % 2 == 0) " " else "shelf $i", "image-$i", addedAt = i % 4L,
+            )
+        }
+        val favorites = shelves.mapIndexed { i, s ->
+            FavoriteItem(
+                siteId = s.siteId, targetId = s.mediaId, kind = if (i % 3 == 0) FavoriteKind.TAG else FavoriteKind.COMIC,
+                title = "fav-$i", url = "link-$i", addedAt = i % 3L,
+            )
+        }
+        val watches = shelves.mapIndexed { i, s ->
+            WatchProgress(
+                s.siteId, s.mediaId, "", "w$i", if (i % 2 == 0) "" else "watch-$i",
+                positionMs = listOf(-1L, 0L, 1L, 40_000L, 85_000L, Long.MAX_VALUE)[i % 6],
+                durationMs = listOf(-1L, 0L, 40_000L, 60_000L, Long.MAX_VALUE)[i % 5],
+                updatedAt = i % 9L, completed = i % 7 == 0, quality = if (i % 3 == 0) "track:2" else null,
+            )
+        }
+        val chapters = shelves.filterIndexed { i, _ -> i % 3 == 0 }.flatMapIndexed { i, s ->
+            val first = ReadingProgress(
+                s.siteId, s.mediaId + ":1", "a", "第一章", "cover", MediaKind.SERIAL_COMIC, 1, 2,
+                updatedAt = 6, seriesId = s.mediaId, seriesTitle = "书籍 $i", seriesUrl = "series-$i",
+            )
+            listOf(
+                first, first.copy(
+                    mediaId = s.mediaId + ":2", currentPage = 2, totalPages = if (i % 2 == 0) 0 else 2,
+                    coverUrl = "", seriesId = null, seriesTitle = null, seriesUrl = null, completed = true,
+                ),
+            )
+        }
+        val downloads = shelves.mapIndexed { i, s ->
+            DownloadItem(
+                "task-$i", s.siteId, s.mediaId, if (i % 2 == 0) "" else "task-$i", " ", "file-$i",
+                DownloadKind.COMIC, DownloadStatus.entries[i % DownloadStatus.entries.size],
+                createdAt = i % 5L, updatedAt = 8,
+            )
+        }
+        val tags = shelves.associate { it.compositeKey to listOf(TagRef(it.mediaId, namespace = "tag")) }
+        val works = chapters.readingHistoryByWork()
+        val tasks = downloads + downloads.reversed().map { it.copy(id = "other-" + it.id, status = DownloadStatus.PAUSED) }
+        for (saved in listOf(shelves, emptyList())) {
+            for (progress in listOf(watches, emptyList())) {
+                val expected = SmartShelfEvaluator.kotlinCatalog(progress, works, favorites, saved, tasks, tags)
+                assertEquals(expected, requireNotNull(rustCatalog(progress, works, favorites, saved, tasks, tags)))
+                assertEquals(expected, SmartShelfEvaluator.buildCatalog(progress, chapters, favorites, saved, tasks, tags))
+            }
+        }
+    }
+
+    @Test
+    fun largeCatalogUsesNativeFrameAndReturnsStableUncappedResults() {
+        val prefix = "a".repeat(540)
+        val items = List(4096) { ShelfItem("s", SiteId.LOCAL, prefix + it, "", MediaKind.NOVEL, "书 $it", addedAt = now) }
+        val actual = requireNotNull(rustCatalog(emptyList(), emptyList(), emptyList(), items, emptyList(), emptyMap()))
+        assertEquals(items.map { it.mediaId }, actual.map { it.mediaId })
+        val shelf = SmartShelf("s", "recent", SmartShelfRule.RECENT)
+        assertEquals(items.size, SmartShelfEvaluator.countMatches(shelf, actual, now))
+        assertEquals(actual.take(500), SmartShelfEvaluator.evaluate(shelf, actual, now))
+    }
+
+    @Test
+    fun overflowingFrameDoesNotReturnAPartialCatalog() {
+        val large = ShelfItem("s", SiteId.LOCAL, "k".repeat(32_768), "", MediaKind.COMIC, "first")
+        val rows = List(512) { large } + large.copy(mediaId = "tail", title = "last")
+        assertEquals(null, rustCatalog(emptyList(), emptyList(), emptyList(), rows, emptyList(), emptyMap()))
+        val catalog = SmartShelfEvaluator.buildCatalog(emptyList(), emptyList(), emptyList(), rows, emptyList())
+        assertEquals(listOf("first", "last"), catalog.map { it.title })
+    }
+
+    @Test
+    fun refusedEncodingKeepsTheWholeCatalog() {
+        val items = listOf("first", "\uD800", "last").map { ShelfItem("s", SiteId.LOCAL, it, "", MediaKind.NOVEL, it) }
+        assertEquals(null, rustCatalog(emptyList(), emptyList(), emptyList(), items, emptyList(), emptyMap()))
+        val catalog = SmartShelfEvaluator.buildCatalog(emptyList(), emptyList(), emptyList(), items, emptyList())
+        assertEquals(items.map { it.mediaId }, catalog.map { it.mediaId })
     }
 }

@@ -1,8 +1,6 @@
 package com.raven.app.core.database
 
 import androidx.annotation.Keep
-import androidx.sqlite.db.SupportSQLiteProgram
-import androidx.sqlite.db.SupportSQLiteStatement
 import com.raven.app.core.common.RustParsers
 import kotlinx.coroutines.ensureActive
 
@@ -176,11 +174,12 @@ internal enum class Change(val operation: Int, val columns: Int) {
     DeleteMediaShelves(701, 2),
     CompleteFile(702, 7),
     UpdateFileRun(703, 8),
+    TransitionFile(704, 10),
 }
 
 /**
- * A synchronous JNI call on the current Room transaction thread. A callback failure
- * must escape to Room and roll back the entire batch, even on its first row.
+ * A synchronous JNI call in the current transaction. Propagate callback failures
+ * so the entire batch rolls back, even on the first row.
  */
 @Keep
 internal class NativeWriter(private val bindAndExecute: (String, Int, Int) -> Int) {
@@ -212,45 +211,9 @@ internal class NativeWriter(private val bindAndExecute: (String, Int, Int) -> In
 internal suspend fun DatabaseTransactionRunner?.write(change: Change, vararg args: Any?): Int? =
     writeBatch(change, listOf(args))
 
-/**
- * Returns the runner itself when the native SQLite layer is available, enabling
- * runner-agnostic write/read dispatch. Previously gated to [RoomTransactionRunner];
- * now supports [RustConnectionTransactionRunner] for P4 cutover.
- */
-internal val DatabaseTransactionRunner?.nativeRoom: DatabaseTransactionRunner?
-    get() = this?.takeIf { RustParsers.available }
-
-/** Rust chooses the parameter span. Bind directly to Room's prepared statement without flattening rows. */
-internal fun List<Array<out Any?>>.bindStatement(statement: SupportSQLiteProgram, row: Int, count: Int) {
-    require(row in indices && count >= 0)
-    val width = this[row].size
-    val batchSize = if (count <= width) 1 else {
-        require(width > 0 && count <= 900 && count % width == 0 && count / width <= size - row)
-        count / width
-    }
-    val columns = minOf(width, count)
-    var slot = 1
-    for (index in row until row + batchSize) {
-        val values = this[index]
-        require(values.size == width)
-        for (column in 0 until columns) {
-            when (val value = values[column]) {
-                null -> statement.bindNull(slot)
-                is String -> statement.bindString(slot, value)
-                is Long -> statement.bindLong(slot, value)
-                is Int -> statement.bindLong(slot, value.toLong())
-                is Boolean -> statement.bindLong(slot, if (value) 1L else 0L)
-                is Double -> statement.bindDouble(slot, value)
-                is Float -> statement.bindDouble(slot, value.toDouble())
-                is ByteArray -> statement.bindBlob(slot, value)
-                is Short -> statement.bindLong(slot, value.toLong())
-                is Byte -> statement.bindLong(slot, value.toLong())
-                else -> throw IllegalArgumentException("Unsupported SQLite binding type at slot $slot")
-            }
-            slot++
-        }
-    }
-}
+/** Only the owner of the live Rust handle may enter the batch write path. */
+internal val DatabaseTransactionRunner?.rustRunner: RustConnectionTransactionRunner?
+    get() = this as? RustConnectionTransactionRunner
 
 /** Flattens the bounded span into positional values for [NativeSqliteConnection.execute]. */
 internal fun List<Array<out Any?>>.bindValues(row: Int, count: Int): List<Any?> {
@@ -296,9 +259,7 @@ internal suspend fun DatabaseTransactionRunner?.writeBatch(
     rows: List<Array<out Any?>>,
     inserted: ((Long) -> Unit)? = null,
 ): Int? {
-    // The cutover runner must never hand a write back to the caller for a Room DAO fallback;
-    // it fails inside writeBatchThroughConnection instead of returning null.
-    if (this !is RustConnectionTransactionRunner && !RustParsers.available) return null
+    if (this !is RustConnectionTransactionRunner) return null
     if (rows.isEmpty()) return 0
     val width = rows.first().size
     require(rows.all { it.size == width })
@@ -308,17 +269,9 @@ internal suspend fun DatabaseTransactionRunner?.writeBatch(
         require(width == 3 && rows.all { it[2] == rows.first()[2] })
         if (change == Change.DownloadGroups) require(rows.all { it[1] == rows.first()[1] })
     }
-    return when (this) {
-        is RustConnectionTransactionRunner -> writeBatchThroughConnection(change, rows, width, inserted)
-        else -> null
-    }
+    return writeBatchThroughConnection(change, rows, width, inserted)
 }
 
-/**
- * P4 step 3 cutover: runs the Rust-selected mutation SQL on the Rust-owned SQLite connection
- * ([NativeSqliteConnection.execute]) instead of Room's prepared statement, so a repository
- * write performs zero JVM/Room write attempts.
- */
 private suspend fun RustConnectionTransactionRunner.writeBatchThroughConnection(
     change: Change,
     rows: List<Array<out Any?>>,

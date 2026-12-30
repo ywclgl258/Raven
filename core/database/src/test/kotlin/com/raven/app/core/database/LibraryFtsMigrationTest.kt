@@ -8,7 +8,7 @@ import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.dao.HIDDEN_LIBRARY_CTE
 import com.raven.app.core.database.dao.LIBRARY_INFIX_SQL
 import com.raven.app.core.database.dao.LIBRARY_PREFIX_SQL
-import com.raven.app.core.database.dao.RoomLibraryFtsDao
+import com.raven.app.core.database.dao.SqlLibraryFtsDao
 import com.raven.app.core.database.dao.nativeLibraryPage
 import com.raven.app.core.database.dao.nativeSearch
 import com.raven.app.core.database.dao.LibrarySearchCandidate
@@ -415,7 +415,7 @@ class LibraryFtsMigrationTest {
         migration.migrate(migrationDatabase)
     }
 
-    private class JdbcLibraryFtsDao(private val db: Connection) : RoomLibraryFtsDao() {
+    private class JdbcLibraryFtsDao(private val db: Connection) : SqlLibraryFtsDao() {
         override suspend fun searchCandidates(query: SupportSQLiteQuery): List<LibrarySearchCandidate> =
             query(query.sql, query.values()) { hit, row ->
                 LibrarySearchCandidate(hit, row.getString("shelf_site"), row.getString("shelf_filter"))

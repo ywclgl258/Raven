@@ -9,7 +9,6 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.raven.app.core.database.datastore.SettingsKeys as V1Keys
-import com.raven.app.shared.settings.model.SettingsKeys as V2Keys
 import java.io.File
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -29,9 +28,6 @@ class LegacyDataStoreImporterTest {
         var migrated: Boolean = false
         val strings = linkedMapOf<String, String>()
         val bools = linkedMapOf<String, Boolean>()
-        var globalIncognito: Boolean? = null
-        val incognitoSites = mutableMapOf<String, Boolean>()
-        var savedHiddenSites: List<String> = emptyList()
 
         override fun isDatastoreV1Migrated(): Boolean = migrated
         override fun markDatastoreV1Migrated() {
@@ -42,15 +38,6 @@ class LegacyDataStoreImporterTest {
         }
         override fun putBool(key: String, value: Boolean) {
             bools[key] = value
-        }
-        override fun setGlobalIncognito(enabled: Boolean) {
-            globalIncognito = enabled
-        }
-        override fun setSiteIncognito(siteId: String, enabled: Boolean) {
-            incognitoSites[siteId] = enabled
-        }
-        override fun setHiddenSites(siteIds: List<String>) {
-            savedHiddenSites = siteIds
         }
     }
 
@@ -137,15 +124,14 @@ class LegacyDataStoreImporterTest {
         assertEquals(Json.encodeToString(listOf("exhentai", "hanime1")), sink.strings[V1Keys.KEY_INCOGNITO_SITE_IDS])
 
         // Check v2 semantic mirrors & Rust incognito/hidden sync
-        assertEquals("LIGHT", sink.strings[V2Keys.THEME_MODE])
-        assertEquals(true, sink.bools[V2Keys.REDUCE_MOTION])
-        assertEquals(true, sink.bools[V2Keys.REDUCE_TRANSPARENCY])
-        assertEquals("jmcomic", sink.strings[V2Keys.DEFAULT_SITE_ID])
-        assertEquals("SHARED", sink.strings[V2Keys.STORAGE_ROOT_MODE])
-        assertEquals(true, sink.globalIncognito)
-        assertEquals(true, sink.bools[V2Keys.GLOBAL_INCOGNITO])
-        assertEquals(mapOf("exhentai" to true, "hanime1" to true), sink.incognitoSites)
-        assertEquals(listOf("hitomi", "nhentai"), sink.savedHiddenSites)
+        assertEquals("LIGHT", sink.strings[ImportedSettingsKeys.THEME_MODE])
+        assertEquals(true, sink.bools[ImportedSettingsKeys.REDUCE_MOTION])
+        assertEquals(true, sink.bools[ImportedSettingsKeys.REDUCE_TRANSPARENCY])
+        assertEquals("jmcomic", sink.strings[ImportedSettingsKeys.DEFAULT_SITE_ID])
+        assertEquals("SHARED", sink.strings[ImportedSettingsKeys.STORAGE_ROOT_MODE])
+        assertEquals(true, sink.bools[ImportedSettingsKeys.GLOBAL_INCOGNITO])
+        assertEquals("""["exhentai","hanime1"]""", sink.strings[ImportedSettingsKeys.SITE_INCOGNITO_IDS])
+        assertEquals("""["hitomi","nhentai"]""", sink.strings[ImportedSettingsKeys.HIDDEN_SITE_IDS])
     }
 
     @Test
@@ -160,15 +146,15 @@ class LegacyDataStoreImporterTest {
         val sink = FakeSettingsSink()
         val first = LegacyDataStoreImporter.importIfNeeded(pbFile, dataStore, sink)
         assertEquals(1, first.importedKeyCount)
-        assertEquals("LIGHT", sink.strings[V2Keys.THEME_MODE])
+        assertEquals("LIGHT", sink.strings[ImportedSettingsKeys.THEME_MODE])
 
         // User changes theme in v2 after migration.
-        sink.putString(V2Keys.THEME_MODE, "DARK")
+        sink.putString(ImportedSettingsKeys.THEME_MODE, "DARK")
         val second = LegacyDataStoreImporter.importIfNeeded(pbFile, dataStore, sink)
 
         assertTrue(second.skippedAlreadyMigrated)
         assertEquals(0, second.importedKeyCount)
-        assertEquals("DARK", sink.strings[V2Keys.THEME_MODE])
+        assertEquals("DARK", sink.strings[ImportedSettingsKeys.THEME_MODE])
     }
 
     @Test

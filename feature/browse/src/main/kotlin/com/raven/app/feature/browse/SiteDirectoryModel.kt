@@ -3,6 +3,7 @@ package com.raven.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.RavenRoute
@@ -134,9 +135,17 @@ class SiteDirectoryViewModel(
 
     fun loadNextPage() {
         val snap = loadState.value
-        if (snap.isLoading || snap.isRefreshing || snap.isLoadingMore || snap.authGateRequired || !snap.hasMore) return
         val currentQuery = filterQuery.value.trim().takeIf { it.isNotEmpty() }
-        if (snap.loadedQuery != currentQuery) return
+        if (!siteDirDecision(
+                "SITE_DIR_CAN_PAGINATE",
+                snap.isLoading,
+                snap.isRefreshing,
+                snap.isLoadingMore,
+                snap.authGateRequired,
+                snap.hasMore,
+                snap.loadedQuery == currentQuery,
+            )
+        ) return
         val dirSource = plugin?.directorySource ?: return
         val section = activeSection.value
 
@@ -153,8 +162,7 @@ class SiteDirectoryViewModel(
                     )
                 }
                 if (generation != requestGeneration) return@launch
-                val seen = loadState.value.rawEntries.mapTo(HashSet()) { "${it.id}:${it.url}" }
-                val appended = incoming.filter { seen.add("${it.id}:${it.url}") }
+                val appended = siteDirDedup(loadState.value.rawEntries, incoming)
                 loadState.update { state ->
                     state.copy(
                         isLoadingMore = false,
@@ -184,7 +192,7 @@ class SiteDirectoryViewModel(
         loadJob?.cancel()
         paginateJob?.cancel()
         loadState.update { current ->
-            if (isRefresh && current.rawEntries.isNotEmpty()) {
+            if (siteDirDecision("SITE_DIR_BEGIN_REFRESH", isRefresh, current.rawEntries.isNotEmpty())) {
                 current.copy(isRefreshing = true, isLoading = false, isLoadingMore = false, errorMessage = null)
             } else {
                 DirectoryLoadState(isLoading = true)
@@ -219,7 +227,7 @@ class SiteDirectoryViewModel(
                     dirSource.loadDirectory(section = section, page = 1, query = remoteQuery)
                 }
                 if (generation != requestGeneration) return@launch
-                val unique = entries.distinctBy { "${it.id}:${it.url}" }
+                val unique = siteDirDedup(emptyList(), entries)
                 loadState.value = DirectoryLoadState(
                     isLoading = false,
                     isRefreshing = false,
@@ -235,7 +243,7 @@ class SiteDirectoryViewModel(
                 if (generation != requestGeneration) return@launch
                 val isAuth = error is SiteException.AuthRequired
                 loadState.update { current ->
-                    if (isRefresh && current.rawEntries.isNotEmpty() && !isAuth) {
+                    if (siteDirDecision("SITE_DIR_FAILED_KEEP", isRefresh, current.rawEntries.isNotEmpty(), isAuth)) {
                         current.copy(
                             isLoading = false,
                             isRefreshing = false,
@@ -252,5 +260,29 @@ class SiteDirectoryViewModel(
                 }
             }
         }
+    }
+
+    private fun siteDirDecision(action: String, vararg flags: Boolean): Boolean =
+        checkNotNull(
+            RustParsers.request(877, {
+                text(action)
+                flags.forEach { flag(it) }
+            }) { flag() },
+        ) { "Rust site directory policy (op 877) unavailable: $action" }
+
+    private fun siteDirDedup(
+        existing: List<com.raven.app.core.model.DirectoryEntry>,
+        incoming: List<com.raven.app.core.model.DirectoryEntry>,
+    ): List<com.raven.app.core.model.DirectoryEntry> {
+        if (incoming.isEmpty()) return emptyList()
+        return checkNotNull(
+            RustParsers.request(877, {
+                text("SITE_DIR_DEDUP")
+                strings(existing.map { "${it.id}:${it.url}" })
+                strings(incoming.map { "${it.id}:${it.url}" })
+            }) {
+                indices(incoming.size).map { incoming[it] }
+            },
+        ) { "Rust site directory dedup (op 877) unavailable" }
     }
 }

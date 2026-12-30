@@ -4,11 +4,16 @@ use crate::{put_int, put_text, wire::Reader};
 use regex::Regex;
 use std::sync::LazyLock;
 
+#[cfg(feature = "sqlite")]
+mod catalog;
+#[cfg(feature = "sqlite")]
+mod startup;
 mod backup;
 #[cfg(feature = "sqlite")]
-// Consumed by the P4 connection/JNI layer in the next step; unit tests cover it today.
 #[allow(dead_code)]
 pub mod connection;
+#[cfg(feature = "sqlite")]
+mod cutover;
 #[cfg(feature = "sqlite")]
 mod file_transfer;
 #[cfg(feature = "sqlite")]
@@ -511,6 +516,12 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         #[cfg(feature = "sqlite")]
         550..=566 | 568 => live::run(kind, data),
         567 => preferences_pb::run(data),
+        #[cfg(feature = "sqlite")]
+        569 => cutover::run(r),
+        #[cfg(feature = "sqlite")]
+        571..=573 => catalog::run(kind,r),
+        #[cfg(feature = "sqlite")]
+        574 | 575 => startup::run(kind, r),
         570 if data == 1_i32.to_be_bytes() => Some(stats::template()),
         _ => None,
     }

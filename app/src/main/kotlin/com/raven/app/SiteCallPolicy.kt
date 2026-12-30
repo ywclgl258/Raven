@@ -1,5 +1,7 @@
 package com.raven.app
 
+import com.raven.app.core.common.RustParsers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.CommentCommand
@@ -78,20 +80,29 @@ internal class SiteCallPolicy(
         require(login == null && !signedOrigins && site.id.isLive)
         Json.decodeFromString<CommentCommand>(payload)
     } else null
-    private val publicIndex = index?.takeIf {
-        !signedOrigins && login == null && operation in setOf("feed", "video") && it.request.siteId == site.id
-    }
-    val timeoutMs = when {
-        publicIndex != null -> 60_000L
-        site.id.isLive && operation in setOf("search", "feed") -> 45_000L
-        else -> 20_000L
-    }
+    private data class CallPlan(
+        val requestLimit: Int,
+        val timeoutMs: Long,
+        val useIndex: Boolean,
+        val anonymousVideo: Boolean,
+    )
+
+    private val plan = checkNotNull(RustParsers.request(875, {
+        text("OPEN")
+        text(operation)
+        flag(site.id.isLive)
+        flag(signedOrigins)
+        flag(login != null)
+        flag(handle != null)
+        flag(index?.request?.siteId == site.id)
+    }) { CallPlan(int(), int().toLong(), flag(), flag()) }) { "Rust site call budget unavailable" }
+    private val publicIndex = if (plan.useIndex) requireNotNull(index) else null
+    val timeoutMs get() = plan.timeoutMs
     var networkFailure: IndexFailure? = null
         private set
 
-    val requestLimit = if (site.id.isLive && operation in setOf("home", "feed", "search")) 24 else 12
+    val requestLimit get() = plan.requestLimit
     private var remaining = requestLimit
-    private val videoPage = operation == "video" && login == null && handle == null
 
     suspend fun execute(http: HttpClientAdapter, authorized: SiteHttpRequest): SiteHttpResponse {
         require(remaining > 0)
@@ -118,13 +129,25 @@ internal class SiteCallPolicy(
         }
     }
 
-    // An isolated parser cannot observe a stale connection closing before the first page arrives.
-    private fun canRecover(request: SiteHttpRequest, error: SiteException.Network): Boolean =
-        videoPage && remaining == requestLimit - 1 &&
-            request.method == SiteHttpMethod.GET && request.kind == SiteRequestKind.PAGE &&
-            !request.allowCookies && request.sessionScope == RequestSessionScope.ISOLATED &&
-            request.rangeHeader == null && request.headers.keys.none { it.equals("Authorization", true) } &&
-            generateSequence<Throwable>(error) { it.cause }.take(6).any { it is EOFException }
+    private fun canRecover(request: SiteHttpRequest, error: SiteException.Network): Boolean {
+        val retry = RustParsers.request(875, {
+            text("RETRY")
+            flag(plan.anonymousVideo)
+            int(requestLimit - remaining)
+            flag(request.method == SiteHttpMethod.GET)
+            flag(request.kind == SiteRequestKind.PAGE)
+            flag(request.allowCookies)
+            flag(request.sessionScope == RequestSessionScope.ISOLATED)
+            flag(request.rangeHeader != null)
+            flag(request.headers.keys.any { it.equals("Authorization", true) })
+            flag(generateSequence<Throwable>(error) { it.cause }.take(6).any { it is EOFException })
+        }) { flag() }
+        if (retry == null) {
+            RavenLog.w("SiteWorker", "Rust site retry policy unavailable, preserving network failure")
+            throw error
+        }
+        return retry
+    }
 
     private val loginHosts = login?.endpoints?.map { URI.create(it).host }.orEmpty()
 
@@ -137,18 +160,28 @@ internal class SiteCallPolicy(
         require(!signedOrigins || (!post && login == null && accountEpoch == null && handle == null))
         require(post || request.method == SiteHttpMethod.GET && request.body == null)
         val headers = headers(request)
-        val useSession = !post && login == null && site.id.isLive && accountEpoch != null &&
-            request.sessionScope == RequestSessionScope.SITE && request.allowCookies
         val range = request.rangeHeader?.also { require(!post && it.matches(RANGE)) }
-        val authorized = base.copy(
-            headers = headers,
-            rangeHeader = range,
-            timeoutMs = request.timeoutMs?.takeIf { !post && login == null && site.id.isLive && it > 0 }
-                ?.coerceAtMost(40_000L),
-            sessionScope = if (useSession) RequestSessionScope.SITE else RequestSessionScope.ISOLATED,
-            allowCookies = useSession,
-            authEpoch = accountEpoch,
-        )
+        val authorized = checkNotNull(RustParsers.request(875, {
+            text("REQUEST")
+            flag(post)
+            flag(login != null)
+            flag(site.id.isLive)
+            flag(accountEpoch != null)
+            flag(request.sessionScope == RequestSessionScope.SITE)
+            flag(request.allowCookies)
+            long(request.timeoutMs ?: 0L)
+        }) {
+            val useSession = flag()
+            val timeout = int().toLong()
+            base.copy(
+                headers = headers,
+                rangeHeader = range,
+                timeoutMs = timeout.takeUnless { it == 0L },
+                sessionScope = if (useSession) RequestSessionScope.SITE else RequestSessionScope.ISOLATED,
+                allowCookies = useSession,
+                authEpoch = accountEpoch,
+            )
+        }) { "Rust site request policy unavailable" }
         return if (post) authorizePost(request, authorized) else authorized
     }
 

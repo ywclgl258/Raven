@@ -46,6 +46,7 @@ jobs:
       r8_sensitive: ${{ steps.detect.outputs.r8_sensitive }}
       screenshot_sensitive: ${{ steps.detect.outputs.screenshot_sensitive }}
       device_sensitive: ${{ steps.detect.outputs.device_sensitive }}
+      isolation_sensitive: ${{ steps.detect.outputs.isolation_sensitive }}
 
     steps:
       - name: Checkout
@@ -70,6 +71,7 @@ jobs:
             echo "r8_sensitive=$1" | tee -a "$GITHUB_OUTPUT"
             echo "screenshot_sensitive=$2" >> "$GITHUB_OUTPUT"
             echo "device_sensitive=$3" >> "$GITHUB_OUTPUT"
+            echo "isolation_sensitive=${4:-$3}" >> "$GITHUB_OUTPUT"
           }
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -125,13 +127,14 @@ jobs:
           r8_sensitive="false"
           screenshot_sensitive="false"
           device_sensitive="false"
+          isolation_sensitive="false"
 
           while IFS= read -r file; do
             if [ -z "$file" ]; then
               continue
             fi
             case "$file" in
-              proguard*|*/proguard*|*.pro|gradle/libs.versions.toml|*build.gradle.kts|settings.gradle.kts|gradle.properties|release.properties|build-logic/*|rust/*|.github/actions/*|.github/workflows/ci.yml|app/src/*|*/src/main/*.kt|*/src/main/AndroidManifest.xml|core/*/src/main/res/*|feature/*/src/main/res/*|*/src/main/assets/*|scripts/audit-apk-size.ps1|app/site-base.sha256)
+              proguard*|*/proguard*|*.pro|gradle/libs.versions.toml|*build.gradle.kts|settings.gradle.kts|gradle.properties|release.properties|build-logic/*|rust/*|shared/core-bridge/*|core/media/src/v2/*|.github/actions/*|.github/workflows/ci.yml|app/src/*|*/src/main/*.kt|*/src/main/AndroidManifest.xml|core/*/src/main/res/*|feature/*/src/main/res/*|*/src/main/assets/*|scripts/audit-apk-size.ps1|scripts/stage-wasm-plugins.ps1|app/site-base.sha256)
                 r8_sensitive="true"
                 ;;
             esac
@@ -145,9 +148,21 @@ jobs:
                 device_sensitive="true"
                 ;;
             esac
+            case "$file" in
+              sites/*|tools/site-canary/*|core/common/*|core/site-spi/*|core/model/*|feature/settings/*|\
+              app/src/main/*Site*|app/src/main/*AppModule.kt|app/src/main/assets/site-*|app/site-base.sha256|\
+              app/src/androidTest/*IsolationTest.kt|app/src/androidTest/*SiteCatalogUpdateAndroidTest.kt|\
+              app/src/androidTest/*SignedBundleReplay.kt|app/src/androidTest/*SignedUpdateReplay.kt|\
+              app/src/androidTest/*RustTransportAndroidTest.kt|app/src/androidTest/*AbortiveServer.kt|\
+              rust/raven-parsers/*|deploy/update-server/*|scripts/ci-device-suite.*|scripts/site-isolation.py|\
+              scripts/tests/test_site_isolation.py|scripts/verify-device-sites.py|.github/workflows/ci.yml|\
+              gradle/libs.versions.toml|app/build.gradle.kts)
+                isolation_sensitive="true"
+                ;;
+            esac
           done <<< "$CHANGED_FILES"
 
-          emit_outputs "$r8_sensitive" "$screenshot_sensitive" "$device_sensitive"
+          emit_outputs "$r8_sensitive" "$screenshot_sensitive" "$device_sensitive" "$isolation_sensitive"
 
   rust-checks:
     name: Rust Workspace (fmt, clippy, test)
@@ -181,6 +196,9 @@ jobs:
     permissions:
       contents: read
 
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 2
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,6 +214,11 @@ jobs:
 
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
+
+      - name: Set up native Debug dependencies
+        uses: ./.github/actions/setup-rust-android
+        with:
+          targets: aarch64-linux-android wasm32-wasip2
 
       - name: Cache Rust host build
         uses: ./.github/actions/cache-rust
@@ -213,7 +236,7 @@ jobs:
         run: rustup target add wasm32-unknown-unknown
 
       - name: Verify Gradle JVM and run 21-module unit tests
-        run: ./gradlew :verifyGradleJvm :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test :tools:site-canary:workerTest testDebugUnitTest --no-daemon
+        run: ./gradlew :verifyGradleJvm :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test :tools:site-canary:workerTest testDebugUnitTest -Praven.rustAbis=arm64-v8a --no-daemon
 
       # Ratchet floors live in build-logic/.../RavenCoveragePlugin.kt (raise only).
       # Latest measured overall LINE is about 51% (51.28% on 2026-12-09, after the
@@ -223,7 +246,7 @@ jobs:
       # Remaining gap is Compose/UI + Robolectric/instrumentation coverage; do not fake it.
       # Generated Room/KSP classes are excluded.
       - name: Enforce JVM coverage thresholds (Kover)
-        run: ./gradlew coverageReport coverageVerify --no-daemon --max-workers=2
+        run: ./gradlew coverageReport coverageVerify -Praven.rustAbis=arm64-v8a --no-daemon --max-workers=2
 
       - name: Upload Kover coverage reports
         if: always()
@@ -240,6 +263,9 @@ jobs:
       - name: Run site canary alert tests
         run: python3 -m unittest discover -s tools/site-canary/tests
 
+      - name: Test offline site fixtures and timing reports
+        run: python3 -B -m unittest discover -s scripts/tests
+
   lint-and-build:
     name: Android Lint (Debug) & Debug Builds
     runs-on: ubuntu-latest
@@ -247,6 +273,9 @@ jobs:
     permissions:
       contents: read
 
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 2
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -265,6 +294,8 @@ jobs:
 
       - name: Set up Rust Android toolchain
         uses: ./.github/actions/setup-rust-android
+        with:
+          targets: aarch64-linux-android wasm32-wasip2
 
       - name: Cache Rust Android (arm64-v8a) build
         uses: ./.github/actions/cache-rust
@@ -273,7 +304,7 @@ jobs:
 
       - name: Run Android Lint (Debug), Assemble Debug APK & Compile AndroidTest Sources
         run: >-
-          ./gradlew lintDebug :app:assembleDebug
+          ./gradlew lintDebug :app:assembleDebug -Praven.rustAbis=arm64-v8a
           :core:database:compileDebugAndroidTestKotlin :core:media:compileDebugAndroidTestKotlin
           :core:security:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin
           --no-daemon
@@ -299,6 +330,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 2
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -315,13 +349,18 @@ jobs:
       - name: Install Android SDK packages
         uses: ./.github/actions/install-android-sdk
 
+      - name: Set up native Debug dependencies
+        uses: ./.github/actions/setup-rust-android
+        with:
+          targets: aarch64-linux-android wasm32-wasip2
+
       - name: Cache Rust host build
         uses: ./.github/actions/cache-rust
         with:
           profile: host-debug
 
       - name: Verify Compose screenshots
-        run: ./gradlew verifyRoborazziDebug --no-daemon --max-workers=2
+        run: ./gradlew verifyRoborazziDebug -Praven.rustAbis=arm64-v8a --no-daemon --max-workers=2
 
       - name: Upload screenshot comparison reports
         if: failure()
@@ -376,13 +415,16 @@ jobs:
 
   r8-preflight:
     name: R8 Release Shrink & Release Lint
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 2
     needs: changes
     if: >-
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && inputs.run_r8 == true) ||
       (github.event_name != 'workflow_dispatch' && needs.changes.outputs.r8_sensitive == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -402,6 +444,8 @@ jobs:
 
       - name: Set up Rust Android toolchain
         uses: ./.github/actions/setup-rust-android
+        with:
+          targets: aarch64-linux-android wasm32-wasip2
 
       - name: Cache Rust Android (arm64-v8a) build
         uses: ./.github/actions/cache-rust
@@ -437,6 +481,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
 
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 2
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -456,7 +503,7 @@ jobs:
       - name: Set up Rust Android toolchain
         uses: ./.github/actions/setup-rust-android
         with:
-          targets: x86_64-linux-android
+          targets: x86_64-linux-android wasm32-wasip2
 
       - name: Cache Rust Android (x86_64) build
         uses: ./.github/actions/cache-rust
@@ -518,6 +565,9 @@ jobs:
       group: raven-device-pr-gate-${{ github.ref }}
       cancel-in-progress: true
 
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 2
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -537,7 +587,7 @@ jobs:
       - name: Set up Rust Android toolchain
         uses: ./.github/actions/setup-rust-android
         with:
-          targets: x86_64-linux-android
+          targets: x86_64-linux-android wasm32-wasip2
 
       - name: Cache Rust Android (x86_64) build
         uses: ./.github/actions/cache-rust
@@ -612,6 +662,76 @@ jobs:
             core/media/build/reports/androidTests/
             ${{ runner.temp }}/device-instrumentation/
 
+  site-isolation:
+    name: Site isolation (Android 14, v2 and v3)
+    needs: changes
+    if: >-
+      needs.changes.outputs.isolation_sensitive == 'true' ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_device_tests == true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: ./.github/actions/install-android-sdk
+      - uses: ./.github/actions/setup-rust-android
+        with:
+          targets: x86_64-linux-android wasm32-unknown-unknown wasm32-wasip2
+      - uses: ./.github/actions/cache-rust
+        with:
+          profile: android-x86_64
+      - name: Test fixture validation and missing-method detection
+        run: python3 -B -m unittest discover -s scripts/tests -p test_site_isolation.py
+      - name: Build historical plugin and both offline test channels
+        run: |
+          python3 -B scripts/site-isolation.py history
+          ./gradlew :tools:site-canary:bundleSites -PsiteSources=src/siteTest/kotlin \
+            -PsiteEntry=com.raven.app.sites.portable.SampleSitePlugin -PsignedSiteOrigins=hohoj \
+            --no-daemon --max-workers=3
+          python3 -B scripts/site-isolation.py prepare
+          for schema in v2 v3; do
+            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Praven.rustAbis=x86_64 \
+              "-Praven.siteTestAssets=../build/site-isolation/$schema" --no-daemon --max-workers=3 \
+              -Pkotlin.compiler.execution.strategy=in-process
+            cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/$schema.apk"
+          done
+      - name: Enable KVM access
+        run: sudo chmod a+rw /dev/kvm
+      - name: Require all isolation, rollback and tamper checks for each channel
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu software -no-snapshot -no-boot-anim -noaudio -no-metrics -memory 4096
+          script: |
+            timeout 300 adb wait-for-device
+            adb shell svc wifi disable
+            adb shell svc data disable
+            bash scripts/ci-device-suite.sh isolation-v2 "$RUNNER_TEMP/v2.apk"
+            bash scripts/ci-device-suite.sh isolation-v3 "$RUNNER_TEMP/v3.apk"
+      - name: Save method reports and historical source provenance
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-isolation-evidence
+          path: |
+            ${{ runner.temp }}/device-instrumentation/
+            build/site-isolation/previous.json
+            build/site-isolation/v*/index.json
+
   device-tests:
     name: >-
       ${{ matrix.core && format('Android 14 Tests ({0}, core {1})', matrix.suite, matrix.core)
@@ -663,6 +783,9 @@ jobs:
             rust_target: x86_64-linux-android
             rust_abi: x86_64
 
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 2
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -682,7 +805,7 @@ jobs:
       - name: Set up Rust Android toolchain
         uses: ./.github/actions/setup-rust-android
         with:
-          targets: ${{ matrix.rust_target }}
+          targets: ${{ matrix.rust_target }} wasm32-wasip2
 
       - name: Cache Rust Android (${{ matrix.rust_abi }}) build
         uses: ./.github/actions/cache-rust

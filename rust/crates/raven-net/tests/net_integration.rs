@@ -548,6 +548,79 @@ async fn media_redirect_cache_lru_ttl_allowlist_and_invalidation_retry() {
 }
 
 #[tokio::test]
+async fn media_dns_rejects_loopback_but_preserves_lan_and_explicit_system_proxy() {
+    let (addr, requests, task) =
+        spawn_mock_server(|_, _| MockResponse::ok_text("local fixture")).await;
+    let pool = RavenHttpPool::new().expect("HTTP pool");
+    let local = format!("http://localhost:{}/video", addr.port());
+
+    for client in [
+        pool.client(ClientProfile::Media),
+        pool.no_redirect_client(ClientProfile::Media),
+    ] {
+        assert!(client
+            .get(&local)
+            .send()
+            .await
+            .expect_err("local DNS")
+            .is_connect());
+    }
+    let headers = HeaderMap::from_iter([(
+        reqwest::header::ACCEPT_ENCODING,
+        HeaderValue::from_static("identity"),
+    )]);
+    assert!(execute_with_redirect_guard(
+        &pool,
+        ClientProfile::Media,
+        Method::GET,
+        &Url::parse(&local).expect("test URL"),
+        headers,
+        None,
+        DEFAULT_MAX_REDIRECTS,
+    )
+    .await
+    .is_err());
+    assert!(requests.lock().expect("recordings").is_empty());
+
+    pool.client(ClientProfile::Lan)
+        .get(&local)
+        .send()
+        .await
+        .expect("LAN");
+    pool.set_system_proxy(
+        Some(&format!("http://localhost:{}", addr.port())),
+        vec!["localhost".into()],
+    )
+    .expect("system proxy");
+    assert!(execute_with_redirect_guard(
+        &pool,
+        ClientProfile::Media,
+        Method::GET,
+        &Url::parse(&local).expect("test URL"),
+        HeaderMap::new(),
+        None,
+        DEFAULT_MAX_REDIRECTS,
+    )
+    .await
+    .is_err());
+    pool.no_redirect_client(ClientProfile::Media)
+        .get("http://media.invalid/video")
+        .send()
+        .await
+        .expect("trusted proxy can be local");
+    pool.set_system_proxy(None, Vec::new())
+        .expect("clear proxy");
+    assert!(pool
+        .client(ClientProfile::Media)
+        .get(&local)
+        .send()
+        .await
+        .is_err());
+    assert_eq!(requests.lock().expect("recordings").len(), 2);
+    task.abort();
+}
+
+#[tokio::test]
 async fn webdav_propfind_get_put_and_412_conflict() {
     // Rejects non-HTTPS by default.
     let insecure = WebDavConfig::new("http://dav.example.com/dav", "u", "p");

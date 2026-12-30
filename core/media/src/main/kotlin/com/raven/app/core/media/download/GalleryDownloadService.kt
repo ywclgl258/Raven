@@ -11,6 +11,8 @@ import android.os.PowerManager
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.finishBlockedStart
+import com.raven.app.core.database.isRuntimeReady
 import com.raven.app.core.media.MediaEffect.*
 import com.raven.app.core.media.MediaEvent
 import com.raven.app.core.media.R
@@ -36,6 +38,7 @@ import org.koin.core.context.GlobalContext
  * `PARTIAL_WAKE_LOCK`, throttled progress notification updates, and API 35 `onTimeout` graceful pause.
  */
 class GalleryDownloadService : Service() {
+    private val admitted by lazy { isRuntimeReady }
     private val engine: GalleryDownloadEngine
         get() = GlobalContext.get().get()
 
@@ -55,10 +58,16 @@ class GalleryDownloadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        dispatch(MediaEvent.GALLERY_CREATE)
+        if (admitted) dispatch(MediaEvent.GALLERY_CREATE)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!admitted) {
+            return finishBlockedStart(
+                startId, FOREGROUND_NOTIFICATION_ID, NOTIFICATION_CHANNEL_ID,
+                R.string.raven_gallery_download_channel, R.drawable.ic_raven_notification_download,
+            )
+        }
         lastStartId = startId
         if (intent?.action == ACTION_PAUSE_ALL) {
             dispatch(MediaEvent.GALLERY_PAUSE)
@@ -70,11 +79,13 @@ class GalleryDownloadService : Service() {
         return START_NOT_STICKY
     }
 
-    override fun onTimeout(startId: Int, fgsType: Int) = dispatch(MediaEvent.GALLERY_TIMEOUT)
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        if (admitted) dispatch(MediaEvent.GALLERY_TIMEOUT) else stopSelfResult(startId)
+    }
 
     override fun onDestroy() {
         try {
-            dispatch(MediaEvent.GALLERY_DESTROY)
+            if (admitted) dispatch(MediaEvent.GALLERY_DESTROY)
         } finally {
             super.onDestroy()
         }

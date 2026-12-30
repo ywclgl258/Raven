@@ -28,8 +28,9 @@ internal fun buildTrendingTags(
     } else emptyList()
     val prefix = "${siteId.value}:"
     val siteCache = cachedTagsByKey.mapNotNull { (key, tags) -> tags.takeIf { key.startsWith(prefix) } }
-    val ranked = nativeTrendingTags(works, cachedTagsByKey, siteCache, fallback)
-        ?: rankTrendingTags(works, cachedTagsByKey, siteCache, fallback)
+    val ranked = checkNotNull(nativeTrendingTags(works, cachedTagsByKey, siteCache, fallback)) {
+        "Rust trending tag ranking (op 26) unavailable"
+    }
     return ranked.mapIndexed { index, tag ->
         val localized = if (translateTags) {
             tagDictionary.translate(tag.slug.lowercase(), tag.namespace)
@@ -79,46 +80,4 @@ internal fun nativeTrendingTags(
     List(size) {
         RankedTag(text(), text(), text(), int()).also { require(it.slug.isNotBlank() && it.count > 0) }
     }
-}
-
-internal fun rankTrendingTags(
-    works: List<MediaItem>,
-    cachedTagsByKey: Map<String, List<TagRef>>,
-    siteCache: List<List<TagRef>>,
-    fallback: List<TagSuggestion>,
-): List<RankedTag> {
-    val tags = mutableMapOf<String, RankedTag>()
-    fun record(tag: TagRef, weight: Int) {
-        val slug = tag.slug.trim()
-        if (slug.isEmpty()) return
-        val key = slug.lowercase()
-        val first = tags[key]
-        val namespace = tag.namespace.ifBlank { "" }
-        tags[key] = if (first == null) {
-            RankedTag(slug, tag.label.ifBlank { slug }, namespace, weight)
-        } else {
-            first.copy(count = first.count + weight, namespace = first.namespace.ifBlank { namespace })
-        }
-    }
-    works.forEachIndexed { index, item ->
-        item.tags.forEach { record(it, works.size - index) }
-        cachedTagsByKey[item.compositeKey]?.forEach { record(it, works.size - index) }
-    }
-    siteCache.forEach { group -> group.forEach { record(it, 2) } }
-    val limit = SearchViewModel.MAX_TRENDING_TAGS
-    val result = tags.entries.sortedWith(
-        compareByDescending<Map.Entry<String, RankedTag>> { it.value.count }.thenBy { it.key },
-    ).take(limit).mapTo(mutableListOf()) { it.value }
-    if (result.size < limit) {
-        fallback.forEachIndexed { index, suggestion ->
-            if (result.size == limit) return result
-            val slug = suggestion.slug.trim()
-            if (slug.isNotEmpty() && slug.lowercase() !in tags) {
-                val tag = TagRef(slug, suggestion.localizedName, suggestion.namespace)
-                record(tag, limit - index)
-                result.add(tags.getValue(slug.lowercase()))
-            }
-        }
-    }
-    return result
 }

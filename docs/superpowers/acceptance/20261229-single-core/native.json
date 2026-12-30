@@ -1,0 +1,10 @@
+{
+  "machine": "AArch64",
+  "originalExports": 371,
+  "mergedExports": 371,
+  "missing": [],
+  "jniExports": 35,
+  "priorZlib9": 13649265,
+  "mergedZlib9": 10074884,
+  "mergedSha256": "22bd5b7bffe8bae0f744ce2a2496be16d2fa54af039261b330a71e0def89c28a"
+}

@@ -18,6 +18,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.RavenOkHttpPool
+import com.raven.app.core.sitespi.AccountReadPlugin.Companion.baseClassLoader
 import com.raven.app.core.sitespi.SiteCatalog
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.browse.HomeFeedSnapshotStore
@@ -99,8 +100,8 @@ class LiveSiteTimingAndroidTest {
             val base = registry.builtIns
             check(base.map { it.id } == SiteId.ALL_LIVE + SiteId.FROZEN)
             val catalog = if (baseOnly) {
-                val loader = base.first().javaClass.classLoader
-                check(loader is DexClassLoader && base.all { it.javaClass.classLoader === loader })
+                val loader = base.first().baseClassLoader
+                check(loader is DexClassLoader && base.all { it.baseClassLoader === loader })
                 SiteCatalog(base, installed.statuses.filterKeys { it in SiteId.ALL_LIVE })
             } else installed
             Log.i("RavenTiming", "baseOnly=$baseOnly rustEnabled=${BuildConfig.RUST_PLUGINS}")

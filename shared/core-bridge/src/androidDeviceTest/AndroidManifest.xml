@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="com.raven.app.shared.bridge.BookTestProvider"
+            android:authorities="${applicationId}.books"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <grant-uri-permission android:pathPrefix="/document/" />
+            <grant-uri-permission android:pathPrefix="/tree/" />
+        </provider>
+    </application>
+</manifest>

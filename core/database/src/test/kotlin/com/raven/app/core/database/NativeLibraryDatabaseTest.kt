@@ -1,6 +1,5 @@
 package com.raven.app.core.database
 
-import androidx.sqlite.db.SupportSQLiteProgram
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.database.entity.NovelAnnotationEntity
 import com.raven.app.core.database.entity.ReadingSessionEntity
@@ -17,7 +16,6 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
 import java.sql.Connection
 import java.sql.DriverManager
-import java.sql.PreparedStatement
 import java.sql.SQLException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -35,16 +33,6 @@ import org.junit.Test
 
 /** Uses the actual JNI entry point and exported Room schema, with a host SQLite binding. */
 class NativeLibraryDatabaseTest {
-    private class JdbcBindings(private val statement: PreparedStatement) : SupportSQLiteProgram {
-        override fun bindNull(index: Int) = statement.setObject(index, null)
-        override fun bindLong(index: Int, value: Long) = statement.setLong(index, value)
-        override fun bindDouble(index: Int, value: Double) = statement.setDouble(index, value)
-        override fun bindString(index: Int, value: String) = statement.setString(index, value)
-        override fun bindBlob(index: Int, value: ByteArray) = statement.setBytes(index, value)
-        override fun clearBindings() = statement.clearParameters()
-        override fun close() = statement.close()
-    }
-
     private fun createSchema(db: Connection) {
         val stream = checkNotNull(javaClass.getResourceAsStream("/com.raven.app.core.database.RavenDatabase/20.json"))
         val schema = Json.parseToJsonElement(stream.bufferedReader().use { it.readText() }).jsonObject
@@ -80,7 +68,7 @@ class NativeLibraryDatabaseTest {
             onExecute(row)
             prepareStatement(sql).use { statement ->
                 assertEquals(count, statement.parameterMetaData.parameterCount)
-                rows.bindStatement(JdbcBindings(statement), row, count)
+                rows.bindValues(row, count).forEachIndexed { index, value -> statement.setObject(index + 1, value) }
                 statement.executeUpdate()
             }
         }
@@ -659,11 +647,8 @@ class NativeLibraryDatabaseTest {
         assertEquals(3, writeRows(Change.SaveAnnotation, notes.map { it.arguments() }))
         assertEquals(setOf("5", "6"), values(Select.Annotations, "id").toSet())
         assertEquals(setOf("b", null), values(Select.Annotations, "note").toSet())
-        prepareStatement("SELECT ?").use { stmt ->
-            val bindings = JdbcBindings(stmt)
-            assertThrows(IllegalArgumentException::class.java) { sessions.bindStatement(bindings, 258, 14) }
-            assertThrows(IllegalArgumentException::class.java) { sessions.bindStatement(bindings, 0, 10) }
-        }
+        assertThrows(IllegalArgumentException::class.java) { sessions.bindValues(258, 14) }
+        assertThrows(IllegalArgumentException::class.java) { sessions.bindValues(0, 10) }
     }
 
     @Test

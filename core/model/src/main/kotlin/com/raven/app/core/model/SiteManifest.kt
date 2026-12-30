@@ -90,7 +90,12 @@ internal object SiteManifest {
     private fun entry(id: SiteId, group: SiteGroup, host: String, vararg extraHosts: String) =
         SiteManifestEntry(id, group, host, extraHosts.toList())
 
-    fun ids(group: SiteGroup): List<SiteId> = entries.filter { it.group == group }.map { it.id }
+    private val idsByGroup = entries.groupBy({ it.group }, { it.id })
+    val liveIds = entries.map { it.id }
+    val liveSet = liveIds.toSet()
+    val librarySources = liveIds + SiteId.LOCAL
+
+    fun ids(group: SiteGroup): List<SiteId> = idsByGroup[group].orEmpty()
 
     fun entryOf(id: SiteId): SiteManifestEntry? = entries.firstOrNull { it.id == id }
 

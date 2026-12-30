@@ -7,4 +7,5 @@
     <string name="raven_private_media_title">Playing media</string>
     <string name="raven_playback_seek_back">Seek back</string>
     <string name="raven_playback_seek_forward">Seek forward</string>
+    <string name="raven_media_waiting">Waiting for local storage</string>
 </resources>

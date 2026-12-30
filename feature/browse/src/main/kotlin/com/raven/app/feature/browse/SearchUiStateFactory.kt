@@ -327,9 +327,9 @@ private fun mixedMediaItems(
     }
     if (buckets.size <= 1) return buckets.firstOrNull()?.items.orEmpty()
     val items = buckets.flatMap { it.items }
-    nativeVisibleSearchOrder(items, resultOrder)?.let { return it }
-    val visibleItems = items.associateBy { it.browseKey }
-    return resultOrder.mapNotNull(visibleItems::get)
+    return checkNotNull(nativeVisibleSearchOrder(items, resultOrder)) {
+        "Rust visible search order (op 27) unavailable"
+    }
 }
 
 private fun SearchSource?.hasPeopleDirectory(scopes: Collection<SearchScope>): Boolean =

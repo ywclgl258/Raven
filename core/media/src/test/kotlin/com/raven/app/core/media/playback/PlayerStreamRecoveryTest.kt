@@ -27,6 +27,16 @@ import org.junit.Test
 
 class PlayerStreamRecoveryTest {
     @Test
+    fun rejectedRefreshMetadataKeepsTheCurrentStreamAndConsumesOnlyOneAttempt() = runTest {
+        val harness = harness()
+        val previous = harness.state.value
+        assertFalse(harness.recovery.refresh { listOf(stream("broken").copy(label = "\uD800")) })
+        assertEquals(previous.copy(hasRefreshedExpiredStream = true), harness.state.value)
+        assertTrue(harness.switched.isEmpty())
+        assertFalse(harness.recovery.refresh { error("Refresh quota already used") })
+    }
+
+    @Test
     fun `same video reload allows a new refresh before the old cancellation finishes`() = runTest {
         val harness = harness()
         val releaseOldFetch = CompletableDeferred<Unit>()
@@ -189,7 +199,6 @@ class PlayerStreamRecoveryTest {
         val recovery = PlayerStreamRecovery(
             state,
             CustomAppDispatchers(main),
-            LinkSpeedEstimator(context = null, routeEpochProvider = { 0L }, clockMs = { 0L }),
             generation = { generation },
             switchStream = { stream, _, _ -> switched += stream },
         )

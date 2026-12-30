@@ -2,6 +2,7 @@
 //! Android supplies route, trust and session facts. Public HTTPS uses a Rust socket pool.
 use crate::{put_int, put_text, wire::Reader};
 mod cookies;
+mod credentials;
 mod dns;
 pub mod exchange;
 mod failure;
@@ -10,14 +11,17 @@ mod header_policy;
 mod headers;
 mod host_router;
 mod http_cache;
+mod http_redirect;
 pub mod https;
 mod lease;
+mod pacing;
 mod pipeline;
 mod recovery;
 mod redirect_cache;
 mod response;
 pub(crate) mod stream_file;
 mod sync_policy;
+mod tls_chain;
 pub mod transport_v2;
 mod webdav;
 
@@ -115,39 +119,6 @@ fn plan(r: Reader<'_>) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn pacing(mut r: Reader<'_>) -> Option<Vec<u8>> {
-    let kind = r.text()?;
-    let request_host = flag(&mut r)?;
-    let media_host = flag(&mut r)?;
-    let image = flag(&mut r)? || kind == "IMAGE";
-    let pace_images = flag(&mut r)?;
-    let pace_media = flag(&mut r)?;
-    let can_burst = flag(&mut r)?;
-    let page_gap = r.long()?;
-    let image_gap = r.long()?;
-    r.finish()?;
-    let enabled = kind != "PROBE"
-        && (request_host || image && pace_images && media_host)
-        && (kind != "MEDIA" || pace_media);
-    let gap = if !enabled {
-        0
-    } else if image && kind != "MEDIA" {
-        image_gap
-    } else {
-        page_gap
-    };
-    let burst = if !can_burst || image || !matches!(kind, "PAGE" | "API") || gap >= 1000 {
-        1
-    } else if gap > 500 {
-        2
-    } else {
-        3
-    };
-    let mut out = gap.max(0).to_be_bytes().to_vec();
-    put_int(&mut out, burst);
-    Some(out)
-}
-
 fn reserve(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let now = r.long()?;
     let next = r.long()?;
@@ -191,7 +162,7 @@ fn cooldown(mut r: Reader<'_>) -> Option<Vec<u8>> {
 pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
     match kind {
         40 => plan(Reader(data)),
-        41 => pacing(Reader(data)),
+        41 => pacing::request(Reader(data), None),
         42 => reserve(Reader(data)),
         43 => cooldown(Reader(data)),
         600 => response::plan(Reader(data)),
@@ -222,6 +193,9 @@ pub fn run(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
         650 | 653..=655 => crate::sites::catalog_sync::run(kind, Reader(data)),
         651 => sync_policy::channel_digest(data),
         652 => sync_policy::apk(Reader(data)),
+        656 => http_redirect::run(Reader(data)),
+        657 => credentials::run(Reader(data)),
+        658 => pacing::run(Reader(data)),
         _ => None,
     }
 }

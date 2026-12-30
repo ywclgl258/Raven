@@ -29,9 +29,9 @@ internal class PlayerSessionMedia(
 
     fun loadOnline(request: OnlineMediaRequest): VideoStream {
         require(request.streams.isNotEmpty()) { "没有可播放的视频流" }
-        invalidateLoads()
         val bandwidthKbps = request.bandwidthKbps ?: linkSpeedEstimator.estimateKbps()
         val chosen = StreamSelector.pick(request.streams, request.preferredQuality, bandwidthKbps)
+        invalidateLoads()
         val isNewMedia = state.value.siteId != request.siteId || state.value.mediaId != request.mediaId
         if (isNewMedia) resetForNewMedia()
         subtitles.allowMerge()

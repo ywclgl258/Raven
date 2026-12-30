@@ -104,6 +104,22 @@ class PortableWorkerTest {
         assertEquals("https://javmenu.com/actor/AbCd", entry.url)
     }
 
+    @Test fun hohojLazyThumbnailUsesTheExistingWorkerWire() {
+        val plugin = plugins.getValue(SiteId.HOHOJ)
+        val body = """<div class="video-item"><a href="/video?id=101">
+            <img src="data:image/gif,x" data-src="https://other.invalid/cover.jpg" data-original="//cdn-1.ggjav.com/101.webp">
+            <span class="video-item-title">Clip</span></a></div>
+            <div class="video-item"><a href="/video?id=102">
+            <img src="//cdn-1.ggjav.com/102.webp"><img data-src="https://other.invalid/icon.jpg">
+            <span class="video-item-title">Fallback</span></a></div>"""
+        val request = FeedRequest(plugin.id, section = "home")
+        val reply = invoke(plugin, "feed", Json.encodeToString(request),
+            SiteHttpResponse(200, "https://hohoj.tv/", body = body.encodeToByteArray()))
+        val items = Json.decodeFromString<FeedPage>(reply).items
+        assertEquals(listOf("101", "102"), items.map { it.id })
+        assertEquals(listOf("https://cdn-1.ggjav.com/101.webp", "https://cdn-1.ggjav.com/102.webp"), items.map { it.coverUrl })
+    }
+
     @Test fun updatedMissavMarkupWorksOnTheExistingWire() {
         val plugin = plugins.getValue(SiteId.MISSAV)
         val body = """<div class="missav_media-thumbnail missav_media-group">

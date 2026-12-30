@@ -269,7 +269,7 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
             networkProfile = SiteNetworkProfile(
                 referer = "${JavMenuParser.BASE_URL}/",
                 mediaReferer = "${JavMenuParser.BASE_URL}/",
-                mediaDomains = JavMenuParser.coverHosts + JavMenuParser.playerHosts,
+                mediaDomains = JavMenuParser.coverHosts + JavMenuParser.playerHosts + JavMenuParser.LEGACY_CDN_DOMAIN,
                 useBrowserChallengeHtml = true,
             ),
         )

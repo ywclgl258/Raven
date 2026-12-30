@@ -6,6 +6,8 @@ import android.content.Intent
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.raven.app.core.media.finishBlockedStart
+import com.raven.app.core.database.isRuntimeReady
 import com.raven.app.core.media.MediaEffect.*
 import com.raven.app.core.media.MediaEvent
 import com.raven.app.core.media.R
@@ -23,6 +25,7 @@ import org.koin.android.ext.android.inject
  * 划掉应用任务不打断正在播放的音声（与视频后台交接语义不同）。
  */
 class AudioPlaybackService : MediaSessionService() {
+    private val admitted by lazy { isRuntimeReady }
     private val controller: AudioPlaybackController by inject()
     private val scope: CoroutineScope = MainScope()
     private var observeJob: Job? = null
@@ -30,6 +33,7 @@ class AudioPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        if (!admitted) return
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this)
                 .setNotificationId(NOTIFICATION_ID)
@@ -50,6 +54,14 @@ class AudioPlaybackService : MediaSessionService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!admitted) {
+            // Advance LifecycleService without dispatching a stale media command.
+            super.onStartCommand(null, flags, startId)
+            return finishBlockedStart(
+                startId, NOTIFICATION_ID, AUDIO_NOTIFICATION_CHANNEL_ID,
+                R.string.raven_playback_channel, R.drawable.ic_raven_notification_audio,
+            )
+        }
         if (intent?.action == ACTION_START_AUDIO) {
             attach(controller.currentSession())
         }
@@ -59,9 +71,10 @@ class AudioPlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
-        attach(controller.currentSession())
+        if (admitted) attach(controller.currentSession()) else null
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!admitted) return stopSelf()
         // 音声语义：后台继续播放；仅当没有活动会话或已暂停且无人续播时才退出服务。
         val playing = controller.state.value?.isPlaying == true
         if (PlaybackSignal.AudioRemoved(playing).resolve().action == ServiceAction.STOP) stopAudio()
@@ -69,7 +82,7 @@ class AudioPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         try {
-            dispatch(MediaEvent.AUDIO_DESTROY)
+            if (admitted) dispatch(MediaEvent.AUDIO_DESTROY) else scope.cancel()
         } finally {
             super.onDestroy()
         }

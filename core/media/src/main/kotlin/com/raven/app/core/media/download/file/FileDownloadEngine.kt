@@ -72,12 +72,14 @@ class FileDownloadEngine(
 
     suspend fun enqueue(spec: FileDownloadSpec, priority: Int = 0): DownloadItem = mutate {
         require(spec.units.isNotEmpty()) { "没有可下载的内容" }
-        require(spec.units.all { validName(it.fileName) }) { "下载文件名无效" }
+        require(spec.units.validFileNames { it.fileName }) { "下载文件名无效" }
         require(source(spec.kind) != null) { "暂不支持该类型的离线下载" }
         storage.requireDownloadSpace()
-        val now = clockMs()
+        val id = downloadId(spec)
+        jobs[id]?.cancelAndJoin()
+        val now = nextFileGeneration(clockMs(), repository.getById(id)?.createdAt)
         val item = DownloadItem(
-            id = downloadId(spec),
+            id = id,
             siteId = spec.siteId,
             mediaId = spec.mediaId,
             url = spec.url.ifBlank { spec.units.firstOrNull()?.url.orEmpty() },
@@ -93,7 +95,6 @@ class FileDownloadEngine(
             updatedAt = now,
             tags = spec.tags,
         )
-        jobs[item.id]?.cancelAndJoin()
         val expectedBytes = writeManifest(spec, item.storageLocation)
         val queued = repository.upsert(item, replaceGroup = spec.groupName.isNotBlank())
         val plan = queued.plan(ScheduleEvent.RECOVER)
@@ -105,9 +106,10 @@ class FileDownloadEngine(
         event: ScheduleEvent,
         policyAllowed: Boolean = true,
         expectedDeadline: Long? = null,
+        owner: DownloadItem? = null,
     ) = scheduleDownload(
         event, clockMs(), jobs.containsKey(id), policyAllowed && networkAllowed(),
-        storage.canWriteDownloads, expectedDeadline,
+        storage.canWriteDownloads, expectedDeadline, owner,
     )
 
     suspend fun resume(id: String): Boolean = mutate {
@@ -119,24 +121,27 @@ class FileDownloadEngine(
         val plan = item.plan(event)
         if (plan.action == ScheduleAction.IGNORE) return false
         storage.checkDownloadsAllowed()
-        val prepared = restore(item) ?: return false
-        repository.updateStatus(item.id, DownloadStatus.QUEUED)
+        val prepared = restore(item, requeue = true) ?: return false
         if (plan.action == ScheduleAction.START) start(item, plan, prepared)
         return true
     }
 
     private data class Prepared(val spec: FileDownloadSpec, val location: StorageLocation, val expectedBytes: Long?)
 
-    private suspend fun restore(item: DownloadItem): Prepared? {
+    private suspend fun restore(item: DownloadItem, requeue: Boolean = false): Prepared? {
         val layout = storage.layout()
-        val spec = readManifest(item, layout)
-        if (spec == null) {
-            repository.updateStatus(item.id, DownloadStatus.FAILED, errorMessage = "下载清单缺失或损坏，请重新添加下载")
-            return null
+        val folder = folderFor(item.siteId, item.mediaId, item.kind, layout)
+        val manifest = decodeDownloadManifest(File(folder, OFFLINE_FILE_MANIFEST_NAME))
+        when (item.restorePlan(manifest, layout.location, requeue)) {
+            FileRestore.FAIL -> {
+                repository.transitionFile(item, status = DownloadStatus.FAILED, message = "下载清单缺失或损坏，请重新添加下载")
+                return null
+            }
+            FileRestore.QUEUE -> if (!repository.transitionFile(item, layout.location, DownloadStatus.QUEUED)) return null
+            FileRestore.MOVE -> if (!repository.transitionFile(item, layout.location)) return null
+            FileRestore.READY -> Unit
         }
-        if (item.storageLocation != layout.location) {
-            repository.updateLocalPath(item.id, layout.location, null)
-        }
+        val spec = checkNotNull(manifest).toDownloadSpec(item)
         return Prepared(spec, layout.location, FileManifestPlan.resolve(emptyList(), spec.units).expectedBytes)
     }
 
@@ -158,18 +163,20 @@ class FileDownloadEngine(
      * The process may have died between a deadline and a QUEUED or DOWNLOADING write.
      */
     internal suspend fun resumeFromWakeup(id: String, policyAllowed: Boolean): Boolean {
-        val job = mutate {
+        val (owner, job) = mutate {
             val item = repository.getById(id) ?: return@mutate null
             val plan = item.plan(ScheduleEvent.WAKE, policyAllowed)
-            when (plan.action) {
+            item to when (plan.action) {
                 ScheduleAction.START -> start(item, plan)
                 ScheduleAction.JOIN -> jobs[id]
                 else -> null
             }
-        }
+        } ?: return true
         // Never retain the mutation lock while waiting for pause, removal or a policy change.
         job?.join()
-        return mutate { repository.getById(id)?.plan(ScheduleEvent.CHECK)?.action != ScheduleAction.RETRY_LATER }
+        return mutate {
+            repository.getById(id)?.plan(ScheduleEvent.CHECK, owner = owner)?.action != ScheduleAction.RETRY_LATER
+        }
     }
 
     private suspend fun pendingFiles() =
@@ -177,9 +184,10 @@ class FileDownloadEngine(
 
     private suspend fun stopLocked(id: String, event: ScheduleEvent) {
         jobs[id]?.cancelAndJoin()
-        when (repository.getById(id)?.plan(event)?.action) {
-            ScheduleAction.PAUSE -> repository.updateStatus(id, DownloadStatus.PAUSED)
-            ScheduleAction.QUEUE -> repository.updateStatus(id, DownloadStatus.QUEUED)
+        val item = repository.getById(id) ?: return
+        when (item.plan(event).action) {
+            ScheduleAction.PAUSE -> repository.transitionFile(item, status = DownloadStatus.PAUSED)
+            ScheduleAction.QUEUE -> repository.transitionFile(item, status = DownloadStatus.QUEUED)
             else -> Unit
         }
     }
@@ -231,7 +239,7 @@ class FileDownloadEngine(
         if (initial.action == ScheduleAction.START) permit.reserve()
         val job = scope.launch(dispatchers.io, start = CoroutineStart.LAZY) {
             var plan = initial
-            var deadline = item.retryAtEpochMs
+            var deadline = item.retryAtEpochMs.takeIf { item.status == DownloadStatus.RETRY_WAIT }
             while (true) {
                 when (plan.action) {
                     ScheduleAction.WAIT -> {
@@ -243,8 +251,8 @@ class FileDownloadEngine(
                     ScheduleAction.START -> try {
                         permit.acquire()
                         val current = repository.getById(id) ?: return@launch
-                        if (current.createdAt != item.createdAt || current.kind != item.kind) return@launch
-                        if (current.plan(ScheduleEvent.CLAIM).action != ScheduleAction.CLAIM) return@launch
+                        val claim = current.plan(ScheduleEvent.CLAIM, expectedDeadline = deadline, owner = item)
+                        if (claim.action != ScheduleAction.CLAIM) return@launch
                         run(current, prepared, permit)
                         return@launch
                     } catch (wait: DownloadRetryWait) {
@@ -261,7 +269,7 @@ class FileDownloadEngine(
                     else -> return@launch
                 }
                 currentCoroutineContext().ensureActive()
-                plan = repository.getById(id)?.plan(ScheduleEvent.TIMER, expectedDeadline = deadline) ?: return@launch
+                plan = repository.getById(id)?.plan(ScheduleEvent.TIMER, expectedDeadline = deadline, owner = item) ?: return@launch
             }
         }
         jobs[id] = job
@@ -304,7 +312,9 @@ class FileDownloadEngine(
             return
         }
         withDownloadFallback("FileDownload", "Unable to notify download completion", Unit) {
-            repository.getById(id)?.let(onCompleted)
+            repository.getById(id)?.takeIf {
+                it.plan(ScheduleEvent.PUBLISHED, owner = item).action == ScheduleAction.NOTIFY
+            }?.let(onCompleted)
         }
     }
 
@@ -356,7 +366,7 @@ class FileDownloadEngine(
         expectedBytes: Long?,
         transfer: suspend (Int) -> Boolean,
     ): Boolean {
-        repository.updateStatus(item.id, DownloadStatus.DOWNLOADING)
+        if (!repository.updateFileRun(item, DownloadStatus.DOWNLOADING)) return false
         var checkpoint: FileCheckpoint? = null
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -364,17 +374,26 @@ class FileDownloadEngine(
             currentCoroutineContext().ensureActive()
             when (next.action) {
                 FileAction.QUEUE -> {
-                    repository.updateStatus(item.id, DownloadStatus.QUEUED)
+                    repository.updateFileRun(item, DownloadStatus.QUEUED)
                     return false
                 }
-                FileAction.FETCH -> if (!transfer(next.done)) return false
+                FileAction.FETCH -> {
+                    val row = repository.getById(item.id) ?: return false
+                    if (row.plan(ScheduleEvent.CONTINUE, owner = item).action != ScheduleAction.CLAIM) return false
+                    if (!transfer(next.done)) return false
+                }
                 FileAction.FAILED -> error("下载文件不完整")
-                FileAction.ADVANCE -> repository.updateProgress(
-                    item.id, next.fraction, next.done, units.size, next.bytes, expectedBytes,
-                )
-                FileAction.COMPLETE -> return repository.completeFile(
-                    item.id, location, folder.absolutePath, next.done, next.bytes, expectedBytes,
-                )
+                FileAction.ADVANCE, FileAction.COMPLETE -> {
+                    val saved = repository.saveFileCheckpoint(item, location) {
+                        if (next.action == FileAction.COMPLETE) {
+                            completeFile(item.id, location, folder.absolutePath, next.done, next.bytes, expectedBytes)
+                        } else {
+                            updateProgress(item.id, next.fraction, next.done, units.size, next.bytes, expectedBytes)
+                            true
+                        }
+                    }
+                    if (!saved || next.action == FileAction.COMPLETE) return saved
+                }
             }
             checkpoint = next
         }
@@ -397,8 +416,9 @@ class FileDownloadEngine(
                 delay(retry.waitMs)
                 permit.acquire()
             }
-            val row = repository.getById(item.id)
-            if (row?.plan(ScheduleEvent.CONTINUE)?.action != ScheduleAction.CLAIM) return false
+            val row = repository.getById(item.id) ?: return false
+            val next = row.plan(ScheduleEvent.CONTINUE, expectedDeadline = failure.retryAtEpochMs, owner = item)
+            if (next.action != ScheduleAction.CLAIM) return false
             if (!repository.updateFileRun(item, DownloadStatus.DOWNLOADING)) return false
         }) {
             if (!networkAllowed()) {
@@ -425,7 +445,7 @@ class FileDownloadEngine(
         val existing = decodeDownloadManifest(file)?.takeIf {
             it.siteId == spec.siteId.value && it.mediaId == spec.mediaId && it.kind == spec.kind.name
         }
-        val previous = existing?.units.orEmpty().filter { validName(it.fileName) }
+        val previous = existing?.units.orEmpty().safePreviousUnits()
         // A full catalog restores chapter order even if a later volume was downloaded first.
         val old = if (spec.kind == DownloadKind.NOVEL && previous.isNotEmpty()) {
             val requested = spec.units.mapTo(hashSetOf()) { it.key }
@@ -453,31 +473,17 @@ class FileDownloadEngine(
         return plan.expectedBytes
     }
 
-    private fun validName(name: String): Boolean =
-        name.isNotBlank() && name != "." && name != ".." && !name.equals(OFFLINE_FILE_MANIFEST_NAME, ignoreCase = true) &&
-            '/' !in name && '\\' !in name && ':' !in name && '\u0000' !in name &&
-            !(name.startsWith(".raven-", ignoreCase = true) && name.endsWith(".part", ignoreCase = true))
-
-    private fun readManifest(item: DownloadItem, layout: StorageLayout): FileDownloadSpec? {
-        val kind = item.kind
-        if (kind != DownloadKind.AUDIO && kind != DownloadKind.NOVEL) return null
-        val file = File(folderFor(item.siteId, item.mediaId, kind, layout), OFFLINE_FILE_MANIFEST_NAME)
-        val manifest = decodeDownloadManifest(file) ?: return null
-        if (manifest.siteId != item.siteId.value || manifest.mediaId != item.mediaId ||
-            manifest.kind != kind.name || manifest.units.isEmpty() || manifest.units.any { !validName(it.fileName) }
-        ) return null
-        return FileDownloadSpec(
-            siteId = item.siteId,
-            mediaId = manifest.mediaId,
-            kind = kind,
-            title = manifest.title,
-            coverUrl = manifest.coverUrl,
-            groupName = manifest.groupName,
-            url = manifest.url,
-            tags = manifest.tags,
-            authors = manifest.authors,
-            description = manifest.description,
-            units = manifest.units.map { FileUnit(it.key, it.fileName, it.url, expectedBytes = it.expectedBytes, label = it.label) },
-        )
-    }
+    private fun OfflineFileManifest.toDownloadSpec(item: DownloadItem): FileDownloadSpec = FileDownloadSpec(
+        siteId = item.siteId,
+        mediaId = mediaId,
+        kind = item.kind,
+        title = title,
+        coverUrl = coverUrl,
+        groupName = groupName,
+        url = url,
+        tags = tags,
+        authors = authors,
+        description = description,
+        units = units.map { FileUnit(it.key, it.fileName, it.url, expectedBytes = it.expectedBytes, label = it.label) },
+    )
 }

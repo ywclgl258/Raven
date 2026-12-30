@@ -56,21 +56,13 @@ object SiteOrdering {
         if (visibleIds == reorderedVisibleIds) return storedIds
 
         val visibleSet = visibleIds.toSet()
-        val orderedVisible = reorderedVisibleIds.filter { it in visibleSet }
-        if (orderedVisible.size != visibleIds.size) {
-            // A mismatch means the caller handed us an inconsistent order; keep storage untouched.
+        if (visibleSet.size != visibleIds.size || reorderedVisibleIds.size != visibleIds.size ||
+            reorderedVisibleIds.toSet() != visibleSet || storedIds.filter(visibleSet::contains) != visibleIds
+        ) {
             return storedIds
         }
-
-        val result = storedIds.toMutableList()
-        var cursor = 0
-        for (index in result.indices) {
-            if (result[index] in visibleSet) {
-                result[index] = orderedVisible[cursor]
-                cursor++
-            }
-        }
-        return if (result == storedIds) storedIds else result
+        val replacements = reorderedVisibleIds.iterator()
+        return storedIds.map { if (it in visibleSet) replacements.next() else it }
     }
 
     /**

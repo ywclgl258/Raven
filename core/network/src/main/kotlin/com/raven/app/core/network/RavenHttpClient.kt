@@ -6,16 +6,9 @@ import com.raven.app.core.common.NativeHttpBridge
 import com.raven.app.core.common.ResponseLimitExceeded
 import com.raven.app.core.common.RustParsers
 import com.raven.app.core.common.log.RavenLog
-import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
-import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.ChallengeSession
 import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.RequestSessionScope
-import com.raven.app.core.sitespi.SiteAuthCancelledException
-import com.raven.app.core.sitespi.SiteHttpMethod
-import com.raven.app.core.sitespi.SiteHttpRequest
-import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -54,7 +47,6 @@ import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.Headers
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Protocol
@@ -181,7 +173,7 @@ open class RavenHttpClient(
     internal open fun executeCall(call: RavenHttpCall): Response {
         val original = call.originalRequest
         val accountScope = if (cookieEpochGuard && cookieJar is SiteCookieJar) {
-            captureAccountScope(original)
+            SiteCookieEpochScope.capture(original, siteRegistryProvider, sessionStoreProvider)
         } else {
             null
         }
@@ -196,17 +188,18 @@ open class RavenHttpClient(
             val cacheStore = if (directRouteOnly || signedOriginGuard) null else cache
             if (cacheStore != null) {
                 val cached = cacheStore.get(prepared)
-                if (cached != null && cached.isFresh(System.currentTimeMillis(), prepared)) {
-                    return@runScoped maybeUnwrapImage(prepared, cached.toResponse(prepared))
-                }
-                if (prepared.cacheControl.onlyIfCached) {
-                    return@runScoped cached?.toResponse(prepared) ?: Response.Builder()
+                when (cacheStore.readAction(prepared, cached)) {
+                    RavenHttpCache.ReadAction.FRESH ->
+                        return@runScoped maybeUnwrapImage(prepared, checkNotNull(cached).toResponse(prepared))
+                    RavenHttpCache.ReadAction.STALE -> return@runScoped checkNotNull(cached).toResponse(prepared)
+                    RavenHttpCache.ReadAction.MISS -> return@runScoped Response.Builder()
                         .request(prepared)
                         .protocol(Protocol.HTTP_1_1)
                         .code(504)
                         .message("Unsatisfiable Request (only-if-cached)")
                         .body(ByteArray(0).toResponseBody())
                         .build()
+                    RavenHttpCache.ReadAction.NETWORK -> Unit
                 }
                 val response = executeWithRedirectCache(call, prepared, effectiveJar, effectiveReadMs, cacheStore, cached)
                 return@runScoped maybeUnwrapImage(prepared, response)
@@ -225,35 +218,20 @@ open class RavenHttpClient(
         cached: RavenHttpCache.CachedEntry?,
     ): Response {
         val redirectCache = mediaRedirectCache
-        val policy = original.tag(SiteRequestTag::class.java)?.siteRequest
-        val useRedirectCache = redirectCache != null &&
-            (original.method == "GET" || original.method == "HEAD") &&
-            policy?.followRedirects != false &&
-            policy?.sessionScope != RequestSessionScope.ISOLATED &&
-            redirectCache.eligible(original.url)
-        if (!useRedirectCache) {
-            return executeWithRedirects(call, original, original, jar, readMs, cacheStore, cached)
-        }
+        val lookup = redirectCache?.lookupFor(original)
+            ?: return executeWithRedirects(call, original, original, jar, readMs, cacheStore, cached)
         val key = original.url.toString()
-        val lookup = redirectCache.lookupWithStats(original.url)
         val accountId = lookup.accountId
         val epoch = lookup.epoch
-        val hit = lookup.targetUrl
-        if (hit != null) {
-            val crossHost = !hit.host.equals(original.url.host, ignoreCase = true)
-            val directBuilder = original.newBuilder().url(hit)
-            if (crossHost) {
-                original.headers.names()
-                    .filter { CrossHostCredentialGuardInterceptor.isCredentialHeader(it) }
-                    .forEach(directBuilder::removeHeader)
-            }
-            val directRequest = directBuilder.build()
+        val directRequest = lookup.directRequest(original)
+        if (directRequest != null) {
             val directResponse = executeWithRedirects(call, directRequest, original, jar, readMs, cacheStore, cached)
             if (directResponse.isSuccessful) return directResponse
+            val policy = original.tag(SiteRequestTag::class.java)?.siteRequest
             val action = redirectDecision(
                 directResponse.code,
                 policy?.allowRetry != false,
-                current = accountId == null || runCatching { sessionStoreProvider?.invoke()?.authEpoch(accountId) }.getOrNull() == epoch,
+                current = accountId == null || SiteCookieEpochScope.readEpoch(sessionStoreProvider, accountId) == epoch,
                 cancelled = call.isCanceled(),
             )
             if (!action.invalidate) return directResponse
@@ -330,38 +308,31 @@ open class RavenHttpClient(
                 }
             }
 
-            if (response.code == 304 && cached != null) {
-                val merged = cacheStore?.mergeRevalidated(cached, response.headers) ?: cached.headers
+            val target: HttpUrl?
+            val action = try {
+                if (response.code in 300..399) {
+                    val location = response.header("Location")
+                    target = location?.let(outgoing.url::resolve)
+                    followUp(
+                        response.code, currentMethod, hopCount, location != null, target, outgoing.url.isHttps,
+                        cached != null, allowRedirects, noImageRedirects, original.tag(SiteRequestTag::class.java),
+                    )
+                } else {
+                    target = null
+                    HttpFollowUp.CHECK_CACHE
+                }
+            } catch (failure: Throwable) {
                 response.close()
-                return cached.toResponse(outgoing, codeOverride = 200, mergedHeaders = merged)
+                throw failure
             }
 
-            if (imageRedirectGuard && response.isRedirect) {
-                if (noImageRedirects) {
-                    response.close()
-                    throw IOException("Unexpected redirect for image request")
-                }
-                val target = response.header("Location")?.let(outgoing.url::resolve)
-                if (target != null && outgoing.url.isHttps && !target.isHttps) {
-                    response.close()
-                    throw IOException("Image redirect downgraded HTTPS to HTTP")
-                }
+            if (action == HttpFollowUp.REVALIDATE) return response.use {
+                val entry = checkNotNull(cached)
+                val merged = checkNotNull(cacheStore).mergeRevalidated(entry, it.headers)
+                entry.toResponse(outgoing, codeOverride = 200, mergedHeaders = merged)
             }
-
-            if (singleExchangeGuard && response.isRedirect) {
-                return response
-            }
-
-            val isRedirect = response.code in REDIRECT_CODES && response.header("Location") != null
-            if (isRedirect && directRouteOnly) {
-                val location = response.header("Location").orEmpty()
-                val nextUrl = outgoing.url.resolve(location)
-                if (nextUrl != null && !useCopyDirect(true, original.tag(SiteRequestTag::class.java)?.siteId, nextUrl)) {
-                    response.close()
-                    throw IOException("拷贝直连不允许跳转至其他站点")
-                }
-            }
-            if (!isRedirect || !allowRedirects) {
+            if (action == HttpFollowUp.RETURN) return response
+            if (action == HttpFollowUp.CHECK_CACHE) {
                 if (cacheStore != null && cacheStore.isCacheable(outgoing, response.code, response.headers)) {
                     val contentLength = response.header("Content-Length")?.trim()?.toLongOrNull()
                     if (contentLength != null && contentLength > cacheStore.maxEntryBytes) {
@@ -376,38 +347,28 @@ open class RavenHttpClient(
                 return response
             }
 
-            val location = response.header("Location").orEmpty()
-            val nextUrl = outgoing.url.resolve(location) ?: return response
-            if (!followSslRedirects && outgoing.url.scheme != nextUrl.scheme) {
-                return response
-            }
-            if (outgoing.url.isHttps && !nextUrl.isHttps) {
-                response.close()
-                throw IOException("Refusing HTTPS to HTTP downgrade redirect")
-            }
-            if (++hopCount > MAX_REDIRECTS) {
-                response.close()
-                throw IOException("Too many follow-up requests: $hopCount")
-            }
-            val code = response.code
             response.close()
-            if (currentMethod != "GET" && currentMethod != "HEAD") {
-                if (code == 307 || code == 308) {
-                    // Keep method & body
-                } else {
-                    currentMethod = "GET"
-                    currentBody = ByteArray(0)
-                }
+            when (action) {
+                HttpFollowUp.REJECT_IMAGE -> throw IOException("Unexpected redirect for image request")
+                HttpFollowUp.REJECT_IMAGE_DOWNGRADE -> throw IOException("Image redirect downgraded HTTPS to HTTP")
+                HttpFollowUp.REJECT_DIRECT -> throw IOException("拷贝直连不允许跳转至其他站点")
+                HttpFollowUp.REJECT_DOWNGRADE -> throw IOException("Refusing HTTPS to HTTP downgrade redirect")
+                HttpFollowUp.LIMIT -> throw IOException("Too many follow-up requests: ${hopCount + 1}")
+                HttpFollowUp.FOLLOW, HttpFollowUp.FOLLOW_GET -> Unit
             }
+            hopCount++
+            val nextUrl = checkNotNull(target)
             val nextBuilder = outgoing.newBuilder().url(nextUrl)
-            if (currentMethod == "GET" && outgoing.method != "GET") {
+            if (action == HttpFollowUp.FOLLOW_GET) {
+                currentMethod = "GET"
+                currentBody = ByteArray(0)
                 nextBuilder.method("GET", null)
                 nextBuilder.removeHeader("Content-Type")
                 nextBuilder.removeHeader("Content-Length")
                 nextBuilder.removeHeader("Transfer-Encoding")
             }
             if (!sameOrigin(outgoing.url, nextUrl)) {
-                CrossHostCredentialGuardInterceptor_HEADERS.forEach(nextBuilder::removeHeader)
+                CrossHostCredentialGuardInterceptor.stripCredentials(nextBuilder)
                 val originalUa = original.header("User-Agent")
                 if (originalUa == null) nextBuilder.removeHeader("User-Agent") else nextBuilder.header("User-Agent", originalUa)
             } else if (jar !== CookieJar.NO_COOKIES && original.header("Cookie") == null) {
@@ -440,50 +401,9 @@ open class RavenHttpClient(
             request.headers.names().filterNot { it.lowercase(Locale.ROOT) in SIGNED_ALLOWED_HEADERS }
                 .forEach(builder::removeHeader)
         }
-        val tag = original.tag(SiteRequestTag::class.java)
-        val siteId = tag?.siteId
-        val siteRequest = tag?.siteRequest
-        val onOriginalOrigin = sameOrigin(request.url, original.url)
-        val registry = siteId?.let { siteRegistryProvider?.invoke() }
-        val descriptor = siteId?.let { registry?.get(it)?.descriptor }
-        val isolatedReq = siteRequest?.sessionScope == RequestSessionScope.ISOLATED
-
         if (credentialGuard) {
-            val hasCredentials = CrossHostCredentialGuardInterceptor_HEADERS.any { request.header(it) != null }
-            val referer = request.header("Referer")
-            val safeReferer = if (referer != null && siteRequest?.kind == SiteRequestKind.IMAGE) {
-                imageRefererForTarget(referer, request.url)
-            } else referer
-            val hopHost = request.url.host
-            val allowAccountHeaders = if (siteId == null) onOriginalOrigin else {
-                hasCredentials && descriptor?.matchesRequestHost(original.url.host) == true &&
-                    (descriptor.matchesRequestHost(hopHost) || registry?.findForHost(hopHost)?.id?.accountId == siteId.accountId) &&
-                    (isolatedReq || isCurrentEpoch(siteId.accountId, siteRequest?.authEpoch))
-            }
-            if (hasCredentials && !allowAccountHeaders) {
-                CrossHostCredentialGuardInterceptor_HEADERS.forEach(builder::removeHeader)
-            }
-            if (safeReferer != referer) {
-                if (safeReferer == null) builder.removeHeader("Referer") else builder.header("Referer", safeReferer)
-            }
-            val challengeSite = siteId
-            if (challengeSite != null && descriptor != null && onOriginalOrigin && !isolatedReq &&
-                descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) &&
-                siteRequest?.kind != SiteRequestKind.PROBE && descriptor.matchesMediaHost(hopHost)
-            ) {
-                val clearance = challengeFor(challengeSite, request.url)
-                if (clearance != null) {
-                    applyChallengeHeaders(builder, clearance)
-                    val explicitCookie = if (allowAccountHeaders) request.header("Cookie") else null
-                    val currentCookie = explicitCookie ?: if (jar !== CookieJar.NO_COOKIES) {
-                        jar.loadForRequest(request.url)
-                            .takeIf { it.isNotEmpty() }
-                            ?.joinToString("; ") { "${it.name}=${it.value}" }
-                    } else null
-                    val merged = mergeChallengeCookie(currentCookie, clearance.clearanceCookie)
-                    if (merged != null) builder.header("Cookie", merged)
-                }
-            }
+            val guarded = if (signedOriginGuard) builder.build() else request
+            return guarded.withHopCredentials(original, siteRegistryProvider, sessionStoreProvider, jar)
         }
         val built = builder.build()
         if (jar !== CookieJar.NO_COOKIES && built.header("Cookie") == null) {
@@ -723,52 +643,8 @@ open class RavenHttpClient(
     private fun prepareRequestHeaders(original: Request): Pair<Request, Int> {
         val kind = defaultKind ?: original.tag(SiteRequestTag::class.java)?.siteRequest?.kind ?: return original to readTimeoutMillis
         val registry = siteRegistryProvider?.invoke() ?: return original to readTimeoutMillis
-        val host = original.url.host
-        val tag = original.tag(SiteRequestTag::class.java)
-        val plugin = tag?.siteId?.let { registry.record(it) } ?: registry.findForMediaHost(host)
-        val descriptor = plugin?.descriptor
-        val isolatedReq = tag?.siteRequest?.sessionScope == RequestSessionScope.ISOLATED
-        val plan = BrowserHeaders.plan(
-            BrowserHeaders.facts(original, descriptor, kind, tag?.siteRequest?.timeoutMs, readTimeoutMillis),
-        )
-        val builder = original.newBuilder()
-        plan.applyDefaults(builder, original, descriptor)
-        if (plugin != null && descriptor != null) {
-            val isExplicitSiteTag = tag?.siteId == plugin.id
-            if (!isolatedReq && (descriptor.matchesMediaHost(host) || isExplicitSiteTag)) {
-                val siteReq = tag?.siteRequest ?: SiteHttpRequest(
-                    url = original.url.toString(),
-                    siteId = plugin.id,
-                    method = SiteHttpMethod.entries.firstOrNull { it.name == original.method } ?: SiteHttpMethod.GET,
-                    kind = kind,
-                )
-                val allowAuthCredentials = isExplicitSiteTag && descriptor.matchesRequestHost(host) &&
-                    kind != SiteRequestKind.PROBE &&
-                    (kind != SiteRequestKind.IMAGE || plugin.authProvider.requiresAuthGate)
-                val decorated = try {
-                    plugin.authProvider.decorateRequestHeaders(siteReq, host)
-                } catch (e: SiteAuthCancelledException) {
-                    throw e
-                } catch (e: SiteException.Cancelled) {
-                    throw SiteAuthCancelledException(e.message.orEmpty(), siteId = e.siteId ?: plugin.id)
-                } catch (e: SiteException) {
-                    throw IOException(e.message.orEmpty(), e)
-                }
-                for ((name, value) in decorated) {
-                    if (CrossHostCredentialGuardInterceptor.isCredentialHeader(name) && !allowAuthCredentials) continue
-                    if (original.header(name) == null) builder.header(name, value)
-                }
-            }
-            if (plan.mediaHook && (kind == SiteRequestKind.MEDIA || kind == SiteRequestKind.IMAGE)) {
-                for ((name, value) in plugin.mediaTransportHook.extraMediaHeaders(original.url.toString())) {
-                    if (CrossHostCredentialGuardInterceptor.isCredentialHeader(name)) continue
-                    if (original.header(name) == null) builder.header(name, value)
-                }
-            }
-        }
-        plan.applyShape(builder, original)
-        val readMs = if (plan.readTimeout > 0) plan.readTimeout else readTimeoutMillis
-        return builder.build() to readMs
+        val (request, timeout) = original.withSiteHeaders(registry, kind, readTimeoutMillis)
+        return request to if (timeout > 0) timeout else readTimeoutMillis
     }
 
     private fun maybeUnwrapImage(request: Request, response: Response): Response {
@@ -800,54 +676,6 @@ open class RavenHttpClient(
         }
     }
 
-    private fun captureAccountScope(request: Request): SiteCookieEpochScope.Account? {
-        val tag = request.tag(SiteRequestTag::class.java) ?: return null
-        val siteRequest = tag.siteRequest
-        if (siteRequest?.sessionScope == RequestSessionScope.ISOLATED ||
-            siteRequest?.allowCookies == false || siteRequest?.kind == SiteRequestKind.PROBE
-        ) return null
-        val siteId = tag.siteId ?: return null
-        val plugin = siteRegistryProvider?.invoke()?.get(siteId) ?: return null
-        if (!plugin.descriptor.matchesRequestHost(request.url.host)) return null
-        val accountId = siteId.accountId
-        val epoch = siteRequest?.authEpoch
-            ?: runCatching { sessionStoreProvider?.invoke()?.authEpoch(accountId) }.getOrNull()
-            ?: return null
-        return SiteCookieEpochScope.Account(accountId, epoch)
-    }
-
-    private fun isCurrentEpoch(accountId: SiteId, requestEpoch: Long?): Boolean {
-        val epoch = requestEpoch ?: SiteCookieEpochScope.epochFor(accountId) ?: return true
-        return runCatching { sessionStoreProvider?.invoke()?.authEpoch(accountId) }.getOrNull() == epoch
-    }
-
-    private fun challengeFor(siteId: SiteId, target: HttpUrl): ChallengeSession? {
-        if (!target.isHttps) return null
-        val session = sessionStoreProvider?.invoke()?.getChallengeSession(siteId)?.takeIf { it.isValid() } ?: return null
-        val issuer = session.issuingOrigin?.toHttpUrlOrNull() ?: return null
-        return session.takeIf {
-            sameOrigin(issuer, target) && issuer.encodedPath == "/" && issuer.encodedQuery == null &&
-                issuer.fragment == null && issuer.username.isEmpty() && issuer.password.isEmpty()
-        }
-    }
-
-    private fun mergeChallengeCookie(existing: String?, clearance: String?): String? {
-        if (existing == null && clearance == null) return null
-        return buildString {
-            existing?.splitToSequence(';')?.forEach { segment ->
-                val pair = segment.trim()
-                if (pair.isNotEmpty() && !pair.substringBefore('=').trim().equals(ChallengeSession.COOKIE_NAME, true)) {
-                    if (isNotEmpty()) append("; ")
-                    append(pair)
-                }
-            }
-            if (clearance != null) {
-                if (isNotEmpty()) append("; ")
-                append(ChallengeSession.COOKIE_NAME).append('=').append(clearance)
-            }
-        }.ifEmpty { null }
-    }
-
     private fun serializeBody(request: Request): ByteArray {
         val body = request.body ?: return ByteArray(0)
         val length = body.contentLength()
@@ -859,19 +687,13 @@ open class RavenHttpClient(
     }
 
     companion object {
-        private const val MAX_REDIRECTS: Int = 20
         private const val MAX_NATIVE_LIMIT: Int = 32 * 1024 * 1024
         private const val MAX_IMAGE_UNWRAP_BYTES: Long = 32L * 1024L * 1024L
         private const val STREAM_POLL_MS: Int = 50
-        private val REDIRECT_CODES = setOf(300, 301, 302, 303, 307, 308)
         private val SIGNED_ALLOWED_HEADERS = setOf("accept", "accept-language", "user-agent", "referer", "origin", "range")
         private val FORBIDDEN_HOP_HEADERS = setOf(
             "host", "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
             "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "content-length",
-        )
-        private val CrossHostCredentialGuardInterceptor_HEADERS = listOf(
-            "Authorization", "Cookie", "Proxy-Authorization",
-            "X-Auth-Token", "X-Api-Key", "X-Access-Token", "X-Csrf-Token",
         )
         internal val NO_PROXY_SELECTOR: ProxySelector = object : ProxySelector() {
             override fun select(uri: java.net.URI?): MutableList<Proxy> = mutableListOf(Proxy.NO_PROXY)

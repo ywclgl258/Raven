@@ -25,13 +25,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.database.isRuntimeReady
 import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
-import com.raven.app.feature.settings.auth.GalleryUnlockProgress.Step
 import com.raven.app.feature.settings.R
+import com.raven.app.feature.settings.auth.GalleryUnlockProgress.Step
 import org.json.JSONObject
 import org.koin.android.ext.android.getKoin
 
@@ -65,7 +66,7 @@ class GalleryUnlockActivity : ComponentActivity() {
         setTheme(R.style.Theme_Raven_ChallengeWindow)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
-        if (!readIntent()) {
+        if (!isRuntimeReady || !readIntent()) {
             finish()
             return
         }

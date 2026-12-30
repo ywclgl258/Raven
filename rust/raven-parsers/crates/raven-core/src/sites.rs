@@ -1,11 +1,40 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod catalog_sync;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod public_call;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod public_route;
 
 use crate::{
     put_int, put_text,
     wire::{indices, Reader},
 };
 use std::collections::{HashMap, HashSet};
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn startup(data: &[u8]) -> Option<Vec<u8>> {
+    let mut r = Reader(data);
+    let preferred = r.text()?;
+    let active = r.text()?;
+    let private = crate::wire::flag(&mut r)?;
+    let registered = r.strings()?;
+    let hidden: HashSet<_> = r.strings()?.into_iter().collect();
+    let incognito: HashSet<_> = r.strings()?.into_iter().collect();
+    r.finish()?;
+    let plan = raven_navigation::plan(
+        registered,
+        |id| hidden.contains(id),
+        |id| private || incognito.contains(id),
+        preferred,
+        active,
+        None,
+    );
+    let mut out = Vec::new();
+    put_text(&mut out, plan.selected.unwrap_or_default());
+    put_int(&mut out, i32::from(plan.selected.is_some_and(|id| id != active)));
+    put_text(&mut out, plan.warm.unwrap_or_default());
+    Some(out)
+}
 
 fn featured(mut r: Reader<'_>) -> Option<Vec<u8>> {
     let feeds = r.strings()?;

@@ -2,6 +2,8 @@ package com.raven.app
 
 import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchScriptHint
+import com.raven.app.core.sitespi.AuthMode
+import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.SiteSectionSpec
@@ -22,7 +24,12 @@ import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.CatalogSite
 import com.raven.app.core.sitespi.GalleryImageCounts
 import com.raven.app.core.sitespi.GallerySource
+import com.raven.app.core.sitespi.GalleryUnlockCache
+import com.raven.app.core.sitespi.LinkResolver
+import com.raven.app.core.sitespi.NovelSource
 import com.raven.app.core.sitespi.PublicVideoIndex
+import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.UnlockedGallery
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.VideoDetail
@@ -42,6 +49,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,6 +86,75 @@ class PublicSitePluginTest {
         assertTrue(calls.isEmpty())
         wrapped.loadHome()
         assertEquals(listOf("home"), calls)
+    }
+
+    @Test fun homeUpdatesKeepAllHostSnapshotsAndChooseTheRouteOnCollection() = runTest {
+        val initial = HomeFeed(host.id, fromCache = true)
+        val complete = HomeFeed(host.id, primaryFeedPage = FeedPage(emptyList(), nextPage = 2))
+        val original = object : SitePlugin by host {
+            override val feedSource = object : FeedSource by host.feedSource {
+                override fun homeUpdates(language: ComicLanguage, mediaKind: MediaKind?) =
+                    flowOf(initial, complete.copy(primaryFeedRequest = FeedRequest(host.id, mediaKind = mediaKind)))
+            }
+        }
+        var challenge = false
+        val calls = mutableListOf<String>()
+        val source = requireNotNull(PublicSitePlugin(original, { challenge }) { operation, _ ->
+            calls += operation
+            Json.encodeToString(complete)
+        }.feedSource)
+        val updates = source.homeUpdates()
+        val photos = source.homeUpdates(mediaKind = MediaKind.PHOTO)
+        assertEquals(original.feedSource.homeUpdates(mediaKind = MediaKind.PHOTO).toList(), photos.toList())
+        challenge = true
+        assertEquals(original.feedSource.homeUpdates().toList(), updates.toList())
+        assertTrue(calls.isEmpty())
+        challenge = false
+        assertEquals(listOf(complete), updates.toList())
+        assertEquals(listOf("home"), calls)
+    }
+
+    @Test fun catalogOnlyTypedHomeKeepsTheLanguageOnlyWorkerContract() = runTest {
+        val site = catalog(MediaKind.VIDEO)
+        val home = HomeFeed(site.id)
+        val requests = mutableListOf<FeedRequest>()
+        val source = requireNotNull(PublicSitePlugin(site, { error("No host session") }) { operation, payload ->
+            assertEquals("home", operation)
+            requests += Json.decodeFromString<FeedRequest>(payload)
+            Json.encodeToString(home)
+        }.feedSource)
+        assertEquals(home, source.loadHome(ComicLanguage.ALL, MediaKind.VIDEO))
+        assertEquals(listOf(home), source.homeUpdates(mediaKind = MediaKind.VIDEO).toList())
+        assertEquals(List(2) { FeedRequest(site.id, language = ComicLanguage.ALL) }, requests)
+    }
+
+    @Test fun protectedChannelFailureIsNeverReplayedAndPublicChannelsStillUseTheWorker() = runTest {
+        val failure = SiteException.Network("offline")
+        val privateRequest = FeedRequest(host.id, section = "personal")
+        val reads = mutableListOf<FeedRequest>()
+        val original = object : SitePlugin by host {
+            override val descriptor = host.descriptor.copy(
+                sections = listOf(SiteSectionSpec("personal", "Following", requiresAuth = true)),
+            )
+            override val feedSource = object : FeedSource by host.feedSource {
+                override suspend fun loadFeed(request: FeedRequest): FeedPage {
+                    reads += request
+                    throw failure
+                }
+            }
+        }
+        var sessionReads = 0
+        val calls = mutableListOf<String>()
+        val source = requireNotNull(PublicSitePlugin(original, { sessionReads++; false }) { op, _ ->
+            calls += op
+            Json.encodeToString(FeedPage(emptyList(), nextPage = 3))
+        }.feedSource)
+        assertSame(failure, runCatching { source.loadFeed(privateRequest) }.exceptionOrNull())
+        assertEquals(listOf(privateRequest), reads)
+        assertEquals(0, sessionReads)
+        assertEquals(3, source.loadFeed(privateRequest.copy(section = "public")).nextPage)
+        assertEquals(listOf("feed"), calls)
+        assertEquals(2, sessionReads)
     }
 
     @Test fun publicSearchOnlyOffersKindsExplicitlyDeclaredByTheHostSource() {
@@ -200,6 +277,50 @@ class PublicSitePluginTest {
         val error = runCatching { source.loadGalleryDetail(hit.url) }.exceptionOrNull()
         assertTrue(error is SiteException.ParseError && "5/20" in error.message)
         assertEquals(listOf("search", "gallery"), operations)
+    }
+
+    @Test fun matchingUnlockGoesToHostOnceAndDoesNotDisableLaterImageCountChecks() = runTest {
+        val item = MediaItem(host.id, "album", "https://demo.example/album", MediaKind.PHOTO, "Album")
+        val page = GalleryPage(1, item.url, "https://demo.example/page")
+        val album = GalleryDetail(item, pageCount = 1, pages = listOf(page))
+        val counts = GalleryImageCounts(host.id)
+        counts.remember(listOf(item.copy(pageCount = 2)))
+        val unlock = UnlockedGallery(host.id, item.id, imageUrls = listOf(page.imageUrl))
+        val calls = mutableListOf<String>()
+        val original = object : SitePlugin by host {
+            override val descriptor = host.descriptor.copy(primaryKind = MediaKind.PHOTO, supportedKinds = setOf(MediaKind.PHOTO))
+            override val linkResolver = object : LinkResolver {
+                override fun canHandle(url: String) = url == item.url
+                override fun canonicalize(url: String) = url
+                override fun resolve(url: String) = ResolvedLink.Gallery(host.id, item.id, url)
+            }
+            override val gallerySource = object : GallerySource {
+                override val imageCounts = counts
+                override suspend fun loadGalleryDetail(url: String): GalleryDetail {
+                    calls += "unlock"
+                    assertSame(unlock, GalleryUnlockCache.take(host.id, item.id))
+                    return album
+                }
+                override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean) = page
+                override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean) = page
+            }
+        }
+        val source = requireNotNull(PublicSitePlugin(original, { false }) { operation, _ ->
+            calls += operation
+            Json.encodeToString(album)
+        }.gallerySource)
+        GalleryUnlockCache.put(unlock)
+        try {
+            assertSame(album, source.loadGalleryDetail(item.url))
+            val other = unlock.copy(albumId = "another")
+            GalleryUnlockCache.put(other)
+            val failure = runCatching { source.loadGalleryDetail(item.url) }.exceptionOrNull()
+            assertTrue(failure is SiteException.ParseError && "1/2" in failure.message)
+            assertSame(other, GalleryUnlockCache.peek(host.id, other.albumId))
+            assertEquals(listOf("unlock", "gallery"), calls)
+        } finally {
+            GalleryUnlockCache.clear()
+        }
     }
 
     @Test fun publicVideoAndSeriesRejectCrossSiteOutputAndHeaders() = runTest {
@@ -348,6 +469,41 @@ class PublicSitePluginTest {
         assertTrue(runCatching { source.loadChapterContent(intro.url) }.exceptionOrNull() is SiteException.ParseError)
     }
 
+    @Test fun aHostDecoderOnlyOwnsChapterContentAndPropagatesCancellation() = runTest {
+        val url = "https://demo.example/chapter"
+        val chapter = NovelChapterContent(
+            host.id, "book", "intro", "Intro", url, listOf(NovelContentBlock.Paragraph("Content")),
+        )
+        val cancelled = CancellationException("cancelled")
+        var requiresDecoder = true
+        val reads = mutableListOf<String>()
+        val original = object : SitePlugin by host {
+            override val novelSource = object : NovelSource {
+                override val requiresHostChapterDecoder get() = requiresDecoder
+                override suspend fun loadNovelDetail(url: String) = error("Unused")
+                override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent {
+                    reads += chapterUrl
+                    if (reads.size > 1) throw cancelled
+                    return chapter
+                }
+            }
+        }
+        val calls = mutableListOf<String>()
+        var sessionReads = 0
+        val source = requireNotNull(PublicSitePlugin(original, { sessionReads++; false }) { op, _ ->
+            calls += op
+            if (op == "volume") "[]" else Json.encodeToString(chapter)
+        }.novelSource)
+        assertSame(chapter, source.loadChapterContent(url))
+        assertSame(cancelled, runCatching { source.loadChapterContent(url) }.exceptionOrNull())
+        assertEquals(0, sessionReads)
+        assertTrue(source.loadVolumeChapters("https://demo.example/volume").isEmpty())
+        requiresDecoder = false
+        assertEquals(chapter, source.loadChapterContent(url))
+        assertEquals(listOf(url, url), reads)
+        assertEquals(listOf("volume", "chapter"), calls)
+    }
+
     @Test fun brokerConfinesWorkerToAnonymousPageAndApiRequests() {
         val request = publicSiteRequest(host.descriptor, "PAGE", "https://demo.example/posts")
         assertFalse(request.allowCookies || request.followRedirects || request.allowCache)
@@ -379,6 +535,104 @@ class PublicSitePluginTest {
         reply = { throw CancellationException() }
         assertTrue(runCatching { page() }.exceptionOrNull() is CancellationException)
     }
+
+    @Test fun eachHostRestrictionSkipsWorkerDispatch() = runTest {
+        val hostOnly = object : SitePlugin by host {
+            override val requiresHostAdapter = true
+        }
+        val gatedNetwork = object : SitePlugin by host {
+            override val descriptor = host.descriptor.copy(networkProfile = SiteNetworkProfile(requiresAuthGate = true))
+        }
+        val gatedProvider = object : SitePlugin by host {
+            override val authProvider = object : AuthProvider by AuthProvider.None {
+                override val requiresAuthGate = true
+            }
+        }
+        val ageCheck = object : SitePlugin by host {
+            override val authProvider = object : AuthProvider by AuthProvider.None {
+                override val mode = AuthMode.AgeConfirmation
+            }
+        }
+        for (adapter in listOf(hostOnly, gatedNetwork, gatedProvider, ageCheck)) {
+            val plugin = PublicSitePlugin(adapter, { false }) { _, _ ->
+                throw AssertionError("A protected read reached the public worker")
+            }
+            assertEquals(1, requireNotNull(plugin.feedSource).loadFeed(FeedRequest(host.id)).nextPage)
+        }
+    }
+
+    @Test fun aFailedTrustedIndexIsNotRetriedOrMarkedIncompatible() = runTest {
+        val original = SiteException.Network("index unavailable", host.id)
+        val plugin = PublicSitePlugin(
+            host = host,
+            needsHost = { false },
+            onWorkerIncompatible = { throw AssertionError("Index failure disabled the worker") },
+        ) { _, _ -> throw IndexFailure(original) }
+
+        val failure = runCatching { requireNotNull(plugin.feedSource).loadFeed(FeedRequest(host.id)) }.exceptionOrNull()
+        assertSame(original, failure)
+    }
+
+    @Test fun workerOnlyReadsPreserveSiteFailuresAndWrapInvalidReplies() = runTest {
+        val index = catalog(MediaKind.VIDEO)
+        val offline = SiteException.Network("offline", index.id)
+        var problem: Exception = offline
+        val plugin = PublicSitePlugin(
+            host = index,
+            needsHost = { throw AssertionError("No installed adapter to consult") },
+            onWorkerIncompatible = { throw AssertionError("No adapter to switch to") },
+        ) { _, _ -> throw problem }
+        val feed = requireNotNull(plugin.feedSource)
+        suspend fun failure() = runCatching { feed.loadFeed(FeedRequest(index.id)) }.exceptionOrNull()
+        assertSame(offline, failure())
+        problem = IllegalArgumentException("invalid reply")
+        val invalid = failure()
+        assertTrue(invalid is SiteException.ParseError)
+        assertSame(problem, invalid?.cause)
+    }
+
+    @Test fun feedDispatchRechecksSessionAndNeverReplaysACancelledRead() = runTest {
+        val calls = mutableListOf<String>()
+        val adapter = object : SitePlugin by host {
+            override val feedSource = object : FeedSource by host.feedSource {
+                override suspend fun loadFeed(request: FeedRequest): FeedPage {
+                    calls.add("host")
+                    return host.feedSource.loadFeed(request)
+                }
+            }
+        }
+        var needsHost = false
+        var reply: () -> String = { Json.encodeToString(FeedPage(emptyList(), nextPage = 2)) }
+        val plugin = PublicSitePlugin(adapter, { needsHost }) { operation, _ ->
+            assertEquals("feed", operation)
+            calls.add("worker")
+            reply()
+        }
+        suspend fun read(): Int? {
+            calls.clear()
+            return requireNotNull(plugin.feedSource).loadFeed(FeedRequest(host.id)).nextPage
+        }
+
+        assertEquals(2, read())
+        assertEquals(listOf("worker"), calls)
+        reply = {
+            needsHost = true
+            Json.encodeToString(FeedPage(emptyList(), nextPage = 3))
+        }
+        assertEquals(1, read())
+        assertEquals(listOf("worker", "host"), calls)
+        assertEquals(1, read())
+        assertEquals(listOf("host"), calls)
+
+        needsHost = false
+        reply = { throw SiteException.Network("offline") }
+        assertEquals(1, read())
+        assertEquals(listOf("worker", "host"), calls)
+        reply = { throw SiteException.Cancelled(siteId = host.id) }
+        assertTrue(runCatching { read() }.exceptionOrNull() is SiteException.Cancelled)
+        assertEquals(listOf("worker"), calls)
+    }
+
     @Test fun aTruncatedResultOutsideTheSeriesCheckStillFallsBackToTheBuiltInAdapter() = runTest {
         // Only a series-catalogue check owes the caller the "truncated" meaning; every other
         // operation keeps the historical retry through the built-in adapter.

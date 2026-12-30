@@ -57,6 +57,15 @@ class SiteCookieJar(
         persistence.save(plugin, cookies, dispatchEpoch, clockMs())
     }
 
+    /** The native page transport supplies the same dispatch epoch as an OkHttp call. */
+    fun loadForAccount(siteId: SiteId, url: HttpUrl, epoch: Long): List<Cookie> {
+        val plugin = resolveRegisteredSite(url.host) ?: return emptyList()
+        if (plugin.id != siteId || !url.isHttps || url.port != 443) return emptyList()
+        return SiteCookieEpochScope.runScoped(SiteCookieEpochScope.Account(siteId.accountId, epoch)) {
+            loadForRequest(url)
+        }
+    }
+
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         val plugin = resolveRegisteredSite(url.host) ?: return emptyList()
         val dispatchEpoch = SiteCookieEpochScope.epochFor(plugin.id.accountId) ?: return emptyList()

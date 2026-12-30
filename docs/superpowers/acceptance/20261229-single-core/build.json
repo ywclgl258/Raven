@@ -1,0 +1,22 @@
+{
+  "applicationSha256": "6c449f2088cc7a8dacdacb203c52d01b692a3f2104a9a37da322cad28619bc78",
+  "standaloneSha256": "44b9fe10e89c9a2edc3f691c3bef60216f0abbadd08042044bdbc86cb178e98d",
+  "sharedCoreNames": [
+    "lib/arm64-v8a/libraven_core.so"
+  ],
+  "ffi": [
+    "site_auth",
+    "browser_login",
+    "active_video_visible",
+    "set_account_port",
+    "background_inbox",
+    "open_offline_work",
+    "desktop_session_epoch",
+    "directory_scopes",
+    "directory_page",
+    "set_platform_privacy"
+  ],
+  "plugins": 39,
+  "sharedParserNames": [],
+  "verifiedPluginDigests": 39
+}

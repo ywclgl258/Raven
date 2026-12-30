@@ -35,7 +35,6 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
-import okhttp3.OkHttpClient
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import java.io.File
@@ -180,7 +179,7 @@ class SiteImageHeadersInterceptor(
 /**
  * Builds Raven's single global Coil 3 [ImageLoader], replacing R34V's 19-instance `ImageLoader` map.
  *
- * Uses the shared `IMAGE` [OkHttpClient], [SiteImageHeadersInterceptor], site-partitioned keyers,
+ * Uses the shared `IMAGE` [RavenHttpClient], [SiteImageHeadersInterceptor], site-partitioned keyers,
  * 48 MiB memory cache, 64 MiB disk cache (`cacheDir/coil-covers`), and API-appropriate GIF decoder.
  */
 class RavenImageLoaderFactory(

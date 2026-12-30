@@ -28,9 +28,19 @@ flowchart LR
 
 ### 1.1 `RavenDatabase` 与全部 35 张表结构
 
-- **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/RavenDatabase.kt`
-- `raven.db` 使用 Room **Schema v20**，`build()` 注册从 v1 到 v20 的逐版确定性迁移（`MIGRATION_1_2` .. `MIGRATION_19_20`）。
-- **建库种子回调**：`watchLaterSeedCallback` 在 `onCreate` 时安装全部 14 张源表的 FTS4 触发器，并通过 `INSERT OR IGNORE` 预置内置系统片单 `id = "watch-later"`（`Shelf.WATCH_LATER_ID`，名称 `"稍后看"`，`is_system = 1`）。该片单受业务层保护，禁止重命名或删除。
+[Android 入口](../core/database/src/main/kotlin/com/raven/app/core/database/CoreDatabaseModule.kt)将应用私有路径和时钟交给 [Rust 操作 569](../rust/raven-parsers/crates/raven-core/src/database/cutover.rs)。Rust 在创建缺失文件前先检查上一次切换，按 [v1 至 v20 的 19 段迁移](../rust/raven-parsers/crates/raven-core/src/database/schema.rs)升级旧库。兼容性校验使用 [v20 导出文件](../core/database/schemas/com.raven.app.core.database.RavenDatabase/20.json)的 `identityHash`，保留 `room_master_table`。[Room 夹具](../core/database/src/testFixtures/kotlin/com/raven/app/core/database/RavenDatabase.kt)用于历史库回读和写入对照。生产代码使用普通 Kotlin 记录与查询接口。
+
+全新安装由 Rust 创建主库时，在建表和初始化后校验 Room 身份、SQLite 完整性、外键和 FTS4，成功才写入 `SWITCHED`。第二次启动保留原文件，避免已创建的 v21 比对基线失去对应的源库。已有但尚未完成接管的数据库仍执行原有快照、验证和原子替换。升级副本与原库的身份不再一致时，回退检查会拒绝给出差异结论。
+
+启动时核对 14 张源表的 42 个 FTS4 触发器名称。缺失时在同一事务内安装并重建索引，同时按需补建系统片单 `watch-later`（稍后看）。正常重开不重建索引，也不改已有片单时间。
+
+| 切换日志 | 启动行为 |
+|---|---|
+| 无记录、`PREPARED`、`SEALED` | 仅在没有恢复痕迹时才允许初始化空库。已有库先完成升级和初始化，再截断 WAL 并生成快照 |
+| `VERIFIED`、`SWITCHING` | 快照存在时先校验。主库仍在就从主库重新生成快照，保留更新的同一条记录。主库缺失时须确认没有未封存日志才可恢复。快照已被重命名时校验当前主库再补写完成标记 |
+| `SWITCHED` | 禁止回放旧快照。清理残留快照前完整检查主库，损坏时保留副本并返回错误 |
+
+切换要求独占维护窗口。检查版本、身份、SQLite 完整性、外键、FTS4 和关键表计数。主库与快照都不能携带未封存的 WAL 或回滚日志进入替换。阶段文件先写入同目录临时文件并同步，再原子改名。主库替换也使用同目录改名，不预删目标。详见[故障与重开验证](superpowers/acceptance/20261228-database/verification.md)。
 
 | # | 表名 (`tableName`) | Entity 类 | 主键 (PK) | 外键 (FK) | 索引 (Indices) | 容量上限 / 语义备注 |
 | :-: | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -55,7 +65,7 @@ flowchart LR
 | 19 | `tag_translations` | `TagTranslationEntity` | `(source, namespace, raw_slug)` | 无 | `(raw_slug)`, `(chinese_name)`, `(source)` | 中文标签词典；由 `MIGRATION_1_2` 引入 |
 | 20 | `media_tag_cache` | `MediaTagCacheEntity` | `(site_id, media_id)` | 无 | `(updated_at DESC)` | 作品标签缓存，用于本地过滤与屏蔽；由 `MIGRATION_1_2` 引入 |
 | 21 | `media_likes` | `MediaLikeEntity` | `(site_id, media_id)` | 无 | `(liked_at DESC)` | 点赞作品与时间；由 `MIGRATION_3_4` 引入 |
-| 22 | `backup_restore_journal` | `BackupRestoreJournalEntity` | `id`（单例行固定为 `1`） | 无 | 无 | 单行恢复日志：在替换片库行的同一 Room 事务内绑定待写入 `SettingsDataStore` 的设置快照，进程崩溃后幂等重放；由 `MIGRATION_4_5` 引入 |
+| 22 | `backup_restore_journal` | `BackupRestoreJournalEntity` | `id`（单例行固定为 `1`） | 无 | 无 | 单行恢复日志：在替换片库行的同一 SQLite 事务内绑定待写入 `SettingsDataStore` 的设置快照，进程崩溃后幂等重放；由 `MIGRATION_4_5` 引入 |
 | 23 | `series_follows` | `SeriesFollowEntity` | `(site_id, series_id)` | 无 | `(site_id)` | 连载追更记录与已见章节 ID，含 `auto_download` 与智能周期列（`avg_update_interval_ms`, `next_check_after_ms`）；由 `MIGRATION_5_6` 引入 |
 | 24 | `inbox_dismissed` | `InboxDismissedEntity` | `entry_key` | 无 | `(source_kind, source_id)` | 收件箱墓碑：已忽略条目在同步后不再复活；由 `MIGRATION_7_8` 引入 |
 | 25 | `local_media_metadata` | `LocalMediaMetadataEntity` | `local_id` | 无 | 无 | 本地导入作品自定义元数据（标题/作者/系列/语言/标签/封面页）；由 `MIGRATION_9_10` 引入 |
@@ -72,7 +82,7 @@ flowchart LR
 
 ### 1.2 22 个 Domain Repository、隐私访问屏障与无痕统一写守卫
 
-全部由 `coreDatabaseModule`（`core/database/src/main/kotlin/com/raven/app/core/database/CoreDatabaseModule.kt`）注册为单例，通过 `DatabaseTransactionRunner`（生产实现 `RoomTransactionRunner`，提供 `invoke` 与 `runWithoutFtsTriggers`）抽象事务边界，便于 JVM 单元测试注入假实现。
+全部由 `coreDatabaseModule`（`core/database/src/main/kotlin/com/raven/app/core/database/CoreDatabaseModule.kt`）注册为单例，通过 `DatabaseTransactionRunner`（生产实现 `RustConnectionTransactionRunner`，提供 `invoke` 与 `runWithoutFtsTriggers`）抽象事务边界，便于 JVM 单元测试注入假实现。
 
 - **无痕模式 DB / 缓存层统一写守卫**：
   - `SettingsDataStore` 维护内存镜像 `_incognitoMode` 与 `_incognitoSiteIds`，对外提供 `isIncognitoForSite(siteId)` / `isIncognitoForSiteAsync(siteId)`（合并全局无痕 `incognito_mode` 与按站自动无痕 `incognito_site_ids`）。
@@ -89,7 +99,7 @@ flowchart LR
 | `BookmarkRepository` | `page_bookmarks`, `time_bookmarks`, `image_favorites` | 管理页码/时间戳书签与 1-based 单图收藏；维持 `20,000` 单图上限 |
 | `SubscriptionRepository` | `tag_subscriptions`, `saved_searches`, `update_inbox`, `series_follows`, `inbox_dismissed` | 管理标签订阅排序/智能周期、保存搜索、追更与更新收件箱；批量 upsert 按 500 参数分片且保留 `isRead = true` |
 | `SearchHistoryRepository` | `search_history` | 按站点维护最近 30 条搜索记录，受无痕写守卫保护 |
-| `DownloadStateRepository` | `download_items` | 为下载引擎与 UI 提供统一 Room 投影（含 `pinned_keep` 保护字段与 `PrivateLibraryAccess` 可见性过滤） |
+| `DownloadStateRepository` | `download_items` | 为下载引擎与 UI 提供统一 SQLite 投影（含 `pinned_keep` 保护字段与 `PrivateLibraryAccess` 可见性过滤） |
 | `BrowsePositionRepository` | `browse_positions` | 持久化最近 32 个列表滚动位置与页码锚点，受无痕写守卫保护 |
 | `TagDictionaryRepository` | `tag_translations` | 合并远程/用户标签翻译并维护本地词典运行时快照 |
 | `MediaTagCacheRepository` | `media_tag_cache` | 按作品读写标签 JSON 缓存，供片单条件筛选和推荐使用，受无痕写守卫保护 |
@@ -97,7 +107,7 @@ flowchart LR
 | `SeriesSkipRuleRepository` | `series_skip_rules` | 持久化本地离线片头/片尾跳过规则（不触发外网请求） |
 | `LibrarySearchRepository` | `library_search_fts`, `smart_shelves` | 封装 FTS4 全文检索并在私密空间锁定时对多站 `smart_shelves.filter_json` 命中项做二次可见性校验 |
 | `PreferencesRepository` | `SettingsDataStore`, `playback_preferences`, `reader_preferences` | 偏好统一门面：解析 2 级播放偏好与 3 级阅读偏好合并生效值，并代理无痕/保留策略设置 |
-| `BackupDataRepository` | 便携数据表 + `backup_restore_journal` + `SettingsDataStore` | 同一互斥锁串行化导出与恢复；恢复全程包在 `privateLibrary.duringRestore` 屏障与 `transactionRunner.runWithoutFtsTriggers` 单一 Room 事务内（先卸载 FTS 触发器 → 合并写库 + 写恢复日志 → 批量重建 FTS 索引 → 重装触发器）；**严禁在 Room 事务提交前修改 `SettingsDataStore`**，事务失败时全量回滚且 DataStore 保持原封不动 |
+| `BackupDataRepository` | 便携数据表 + `backup_restore_journal` + `SettingsDataStore` | 同一互斥锁串行化导出与恢复；恢复全程包在 `privateLibrary.duringRestore` 屏障与 `transactionRunner.runWithoutFtsTriggers` 单一 SQLite 事务内（先卸载 FTS 触发器 → 合并写库 + 写恢复日志 → 批量重建 FTS 索引 → 重装触发器）；**严禁在 SQLite 事务提交前修改 `SettingsDataStore`**，事务失败时全量回滚且 DataStore 保持原封不动 |
 
 ### 1.3 `SettingsDataStore` 固定偏好与动态站点键
 
@@ -105,6 +115,7 @@ flowchart LR
 - **首入引导可见性**：`seen_tutorials` 键缺失时的语义由安装态决定——全新安装视为「未读」（各引导在对应界面出现一次），从旧版本升级视为「已读」（不打扰老用户）。安装态由 `RavenInstallState` 依据系统包信息的首次安装时间与最后更新时间判定（两者相同即全新安装），探测失败按升级处理。
 - 带恢复 ID 的偏好恢复会在同一次 DataStore 写入中保存 `applied_backup_restore_id`，供重试识别已经应用的恢复。`discovery_scope` 和 `discovery_interest` 是 `DiscoverySettings` 的本地键。
 - **持久化文件**：`raven_settings.preferences_pb` 损坏时由 `ReplaceFileCorruptionHandler` 重置偏好。若主 PIN 仍存在且没有保存明确的停用设置，应用保持锁定，只接受主 PIN 或已启用的生物识别。暂时的 `IOException` 仍按读取场景报告或重试。
+- 主页面和播放器在窗口创建时启用 `FLAG_SECURE`。锁状态未初始化、数据目录被独占、使用应急偏好、处于锁定或已解锁私密空间时，普通防截屏开关不能解除保护。生物识别只接受当前会话发起的有效回调。锁状态或授权变化后，旧回调不能解锁或覆盖当前错误提示。
 - `SettingsPortableBackup.kt` 维护 `PORTABLE_BACKUP_KEYS` 的 **40** 项。设备本地存储根、引导已读状态、WebDAV 本地同步元数据、主/访客 PIN 与站点凭证保留在本机。
 - **WebDAV 边界**：DataStore 仅保存 `webdav_last_sync_at` 和 `webdav_auto_sync_state`；服务器地址、账号、密码、备份口令、远端文件名与自动同步开关由 `WebDavCredentialStore` 使用 AndroidKeyStore AES-256-GCM 加密保存。
 
@@ -174,7 +185,7 @@ flowchart LR
 
 ### 1.4 当前 Schema v20 与迁移链
 
-`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `20.json`）。
+Rust 按版本逐段升级。[Room 迁移测试](../core/database/src/androidTest/kotlin/com/raven/app/core/database/RavenTestDatabase.kt)通过操作 `507` 取得相同的 SQL，使用 `MigrationTestHelper` 对照导出的结构。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `20.json`）。
 
 | 迁移 | 数据变化 |
 |---|---|
@@ -200,10 +211,10 @@ flowchart LR
 
 后续表结构变更必须延续显式迁移，不得回退到破坏性重建：
 
-1. 修改 Entity/DAO，并将 `SCHEMA_VERSION` 递增到下一版本；新增表还需加入 `@Database(entities = [...])`、DAO 声明与 Koin 注册。
-2. 在 `RavenDatabase.kt` 编写下一段确定性 `Migration`，并加入 `build()` 的 `addMigrations(...)`；补齐必要索引与旧行默认值。
-3. 执行 `./gradlew :core:database:kspDebugKotlin` 导出新 Schema JSON，与前一版 JSON 对比并核对表、列、主键、外键和索引。
-4. 在 `core/database/src/androidTest/.../RavenDatabaseMigrationTest.kt` 增加从旧版本到最新版本的 `MigrationTestHelper` 验证；在设备/模拟器上运行 `:core:database:connectedDebugAndroidTest` 后以实际报告为准。
+1. 在 [Rust 迁移链](../rust/raven-parsers/crates/raven-core/src/database/schema.rs)增加确定性升级步骤，更新建库、版本校验、查询和写入。同步调整 Android 记录映射、测试夹具中的实体、DAO、版本和迁移语句计数。
+2. 运行 `./gradlew :core:database:kspDebugTestFixturesKotlin`，检查 `core/database/build/roomFixtures/com.raven.app.core.database.RavenDatabase/` 中新版本的 JSON。逐项核对表、列、默认值、主键、外键、索引和 FTS。将核实的新文件加入历史目录，保留旧版文件不变。
+3. 同步更新 Rust 引用的版本与身份、夹具的 `ROOM_IDENTITY_HASH` 和 [构建检查](../core/database/build.gradle.kts)的版本路径。运行 `:core:database:verifyRoomIsolation` 和 `:core:database:testDebugUnitTest`。
+4. 在 `RavenDatabaseMigrationTest` 增加旧库升级和数据保留用例。用独立数据库测试包验证升级、中断恢复及两次重开，在隔离环境运行应用写入对照和旧版回读，分别记录结果。
 
 ---
 
@@ -242,7 +253,7 @@ flowchart LR
   - `RavenHttpClient` 与 `:tools:site-canary` 的 `CanaryHttpClient` 共享同一 `NativeHttpBridge`；独立 `CURRENT_GENERATION_V2` 避免旧代次清理误伤活跃请求。
 - **生产零 `OkHttpClient` / 零 `Room` 写路径**：
   - 全部 `:core:network`、`:core:media`（含 `RustMediaDataSource` 与 `RustCoilNetworkClient`）、`:feature:*`、`:app` 与 `:tools:site-canary` 生产路径均不再构建 `OkHttpClient`；
-  - `:core:database` 生产 DI 全切 Rust SQLite + `SettingsPreferenceImport`（op `567` proto3 解码器），Room 实体与兼容迁移仅保留用于 `src/test` / `src/androidTest` 对比与回归校验。
+  - `:core:database` 生产 DI 全切 Rust SQLite + `SettingsPreferenceImport`（op `567` proto3 解码器），主查询和写入直接绑定 Rust SQLite。Room 建库、迁移对照和代码生成留在测试侧。数据库模块的生产编译与运行依赖均不含 Room 和 AndroidX SQLite。WorkManager 自己的任务库仍使用 Room。
   - 交互式 WebView（4 条已登记平台桥）继续沿用系统 WebView 网络栈。
 
 | 业务流 | 客户端 | 执行引擎 | 状态 |
@@ -324,11 +335,18 @@ sequenceDiagram
 - **`HostPacer`**（`core/network/.../HostPacer.kt`）：
   - 基于每个 Host 独立的协程 `Mutex` + `delay()` 实现非阻塞节流（**零 `Thread.sleep`**）。
   - 节流与限流冷却策略全部由站点插件声明的 **`SitePacingPolicy`**（`paceMediaRequests`、`rateLimitCooldownMs`）及 `SiteNetworkProfile`（`pageIntervalMs` 默认 `400ms`、`imageIntervalMs` 默认 `150ms`）驱动，`:core:network` 内零站点 ID/域名硬编码。
-  - 按令牌桶（GCRA）调度：匿名、只读（`GET`/`HEAD`、无 `authEpoch`）的 `PAGE`/`API` 请求在空闲主机上可同时发出一小批，间隔 `≤ 500ms` 的站点 3 个、`501–999ms` 2 个、`≥ 1000ms`（nhentai、R34V）保持逐个；之后恢复每个间隔 1 个，长期速率不变。账号请求、写入、图片与媒体始终逐个放行；主机被 429 等冷却后，在冷却结束后 60 秒内不允许批量。
+  - [Rust 操作 658](../rust/raven-parsers/crates/raven-core/src/network/pacing.rs)按请求方法、账号代次是否存在和显式凭据头是否存在决定并发资格。匿名 `GET` 或 `HEAD` 读取非图片的 `PAGE`、`API` 时，空闲主机可立即发出一批请求。间隔不超过 500ms 时为 3 个，501–999ms 为 2 个，至少 1000ms 时逐个放行。账号请求、显式凭据、写入、图片与媒体不使用匿名并发额度。
+  - 收到 429 后，操作 `43` 将冷却时长限制为最多 15 分钟。`658` 只延长已有冷却，截止时间加法饱和到整型上限。等待中的请求发现冷却版本变化后重新预约。`42` 在冷却结束后 60 秒内仍逐个放行。
+- **逐跳凭据检查**由 [Rust 操作 657](../rust/raven-parsers/crates/raven-core/src/network/credentials.rs)决定，宿主在本地读取会话和修改请求头。决策报文仅含事件名和布尔状态。
+  - 站点启用验证会话时，普通请求清理旧验证 Cookie，再按请求来源、代次和签发源决定是否补入有效值。过期账号请求不得借用新会话。独立登录保留调用方提供的候选 Cookie，禁止合并已存会话。
+  - 请求规划、浏览器请求头、HTTP 响应分类和失败映射的 Kotlin 参考实现仅用于[对照测试](../core/network/src/test/kotlin/com/raven/app/core/network/HttpPolicyReference.kt)。默认构建要求 Rust 返回有效决策。
+- **HTTP 响应处理**由 [Rust 操作 656](../rust/raven-parsers/crates/raven-core/src/network/http_redirect.rs) 与 [623](../rust/raven-parsers/crates/raven-core/src/network/http_cache.rs) 协作。
+  - 在启用磁盘缓存的客户端中，命中可用缓存时直接读取。仅允许读缓存时可使用已有过期条目，缺失则返回 504。常规过期条目发起网络验证，304 命中后合并响应头并复用正文。
+  - 允许跳转时最多跟随 20 次。307、308 保留方法与请求体。300、301、302、303 保留 GET 和 HEAD，其他方法改为无请求体的 GET。图片限制、禁止重放、直连范围、协议变化和 HTTPS 降级检查先于实际跳转。
 - **`MediaRedirectCache`**（`core/network/.../MediaRedirectCache.kt`）：
   - 缓存上限 **256 条**、TTL **30 分钟**的 LRU 缓存，仅对 `SiteRegistry.isRegisteredSiteHost(host)` 的站内源地址生效。
-  - **应用拦截器**：命中缓存时直接将请求改写为 CDN 直链；若 CDN 返回 `403 / 404 / 410`，立即失效该条缓存、向 `RateLimitLog` 记一条诊断日志，并在**同一次 OkHttp 调用内**无缝回退源站 URL 重试。
-  - **网络拦截器**：响应为 2xx 且发生跨域跳转时自动回填最终直链。
+  - 两条客户端路径通过同一入口查询直链。仅允许请求策略接受重定向的非隔离 GET 或 HEAD 参与，仍需通过站点来源检查。命中时改写为 CDN 地址并在跨主机时清除凭据头。
+  - CDN 返回 403、404 或 410 时只失效本次命中的条目。[Rust 操作 604](../rust/raven-parsers/crates/raven-core/src/network/recovery.rs) 仅在允许重试、账号代次仍匹配且请求未取消时指示记录诊断并回源。跨主机成功响应在账号代次仍匹配时回填。
 - **`SiteCookieJar`**（`core/network/.../SiteCookieJar.kt`）：
   - **严格域隔离**：仅对 `SiteDescriptor.matchesHost(host)` 匹配的站点主域名读写 Cookie；`mediaDomains`、`apiHosts`、CDN 与 GitHub 更新域名永远不会收到或写入站点 Cookie。
   - **作用域保真编码**：在 `SessionVault` secret `__raven_okhttp_cookie_jar_v1` 中区分 Host-only（`h\u0001<host>\u0001<raw>`）与 Domain Cookie（`d\u0001<raw>`），并与平铺 Cookie Map 及 `authEpoch` 双向同步。
@@ -399,10 +417,11 @@ flowchart TB
 | 组件 | 路径 (`core/media/.../playback/`) | 核心参数与决策规则 |
 | :--- | :--- | :--- |
 | `LinkSpeedEstimator` | `LinkSpeedEstimator.kt` | 封装 `DefaultBandwidthMeter`，**纯进程内、不落盘**；`NetworkMonitor.routeEpoch` 变化或超过 `ESTIMATE_TTL_MS = 5 分钟` 自动失效；自动忽略 `.m3u8` 播放列表与 `< 16 KiB` 小样本 |
-| `StreamSelector` | `StreamSelection.kt` | `HEADROOM = 0.7`、`DEFAULT_CEILING_HEIGHT = 720`、参考码率阶梯 `144p = 200 kbps .. 2160p = 18000 kbps`。明确选择的清晰度不因瞬时测速而降低；`auto` 按偏好上限选择。过期地址刷新优先保持同一清晰度，不自动降档 |
+| [播放恢复](../rust/raven-parsers/crates/raven-core/src/media/playback_recovery.rs) | [PlaybackRecovery.kt](../core/media/src/main/kotlin/com/raven/app/core/media/playback/PlaybackRecovery.kt) | `728` 先处理字幕合并失败，再处理解码重试。HTTP 状态优先决定最终提示。Android 最多读取 64 层异常，按对象身份识别循环，不传异常文本和地址。离线与本地播放不切换在线来源。换源和降低画质候选由 `705` 选择，拒绝无效数据包时终止换源并记录日志 |
+| `StreamSelector` | `StreamSelection.kt` | `HEADROOM = 0.7`、`DEFAULT_CEILING_HEIGHT = 720`、参考码率阶梯 `144p = 200 kbps .. 2160p = 18000 kbps`。[操作 705](../rust/raven-parsers/crates/raven-core/src/media/stream.rs)统一初次选择、刷新、兼容候选、码率和缓冲档位。无法编码的候选集不触发换源。操作 `730` 拒绝过时刷新，取消和用户改选会释放本次额度。明确选择的清晰度不因瞬时测速而降低；`auto` 按偏好上限选择。过期地址刷新优先保持同一清晰度，不自动降档 |
 | `BufferPlanner` | `BufferPlanner.kt` | 3 档预定义缓冲方案：<br>• `HIGH_BITRATE_PLAN`（`>= 4200 kbps`）：min `8s` / max `40s` / play `500ms` / rebuffer `800ms`<br>• `STANDARD_720P_PLAN`（`>= 2000 kbps`）：min `4s` / max `15s` / play `500ms` / rebuffer `1s`<br>• `LOW_NET_PLAN`（`< 2000 kbps` 或弱网受压）：min `2.5s` / max `12s` / play `500ms` / rebuffer `1s` |
 | `StallPolicy` / `StallTracker` | `StallTracker.kt` | 保留卡顿诊断与计数。`evaluateStallTick()` 等待当前流恢复，无法恢复时显示真实播放错误。 |
-| `Media3PlayerSurface` | `feature/player/.../VideoPlayerScreen.kt`, `raven_player_surface.xml` | 使用 `TextureView`。更换媒体源或从后台音频恢复视频时重置画面状态。仅 `onRenderedFirstFrame` 确认首帧，音频进度、可用的视频格式和尺寸都不能代替出帧。前台播放已有视频轨且持续 3.5 秒无首帧时触发兼容流选择或表面重绑。 |
+| `Media3PlayerSurface` | `feature/player/.../VideoPlayerScreen.kt`, `raven_player_surface.xml` | 使用 `TextureView`。更换媒体源或从后台音频恢复视频时重置画面状态。仅 `onRenderedFirstFrame` 确认首帧，音频进度、可用的视频格式和尺寸都不能代替出帧。前台已有视频轨且播放 3.5 秒仍未出帧时先重绑一次表面。再等 3.5 秒仍无画面，在线播放可换到同清晰度备用源。没有可用备用源时仅向用户建议降画质。 |
 
 ### 3.4 协议无感传输桥与本地 Seek 缩略图
 
@@ -501,13 +520,15 @@ flowchart LR
     POLICY -->|networkAllowed| FILES["FileDownloadEngine\n音声和小说"]
     COORD --> VENG & GENG & FILES
     COORD --> ROOT["StorageRootManager\n(PRIVATE / SHARED)"]
-    VENG & GENG & FILES --> DB["DownloadStateRepository\n(Room: download_items)"]
+    VENG & GENG & FILES --> DB["DownloadStateRepository\n(Rust SQLite: download_items)"]
 ```
 
 - **`DownloadCoordinator`**：统一对外暴露单条入队、可取消批量入队（`enqueueBatch`）、暂停/恢复/重试/删除、优先级与分组管理、完整性审计与修复、重装后扫描恢复 `syncFromDisk()`、`findOfflineHandle` 以及协同迁移 `migrateToSharedStorage`（先暂停视频、音声和小说下载，等待写入结束，并通过 `withWritersStopped` 排空图集写入器后再拷贝文件）。
 - **`DownloadPolicyController`**：响应式组合 `NetworkMonitor.isConnected`、`isMetered` 与 `SettingsDataStore.settings` 中的 `downloadUnmeteredOnly`，动态下发 Media3 `Requirements(NETWORK_UNMETERED / NETWORK)` 与图集、音声和小说的下载网络门禁；**仅在自动等待态与恢复态之间切换，绝不覆盖用户手动暂停的任务**。
 
 图集队列仅接收漫画和写真。音声和小说按单元写入临时文件，写完后原子替换。文件引擎在网络策略就绪后才开始传输。网络受限时，正在下载的任务回到排队状态，已完成的单元会保留。清单缺失或损坏时，用户需要重新添加下载。
+
+[任务领取与恢复](superpowers/acceptance/20261228-file-stream/verification.md)沿用 v20 的 `id`、`kind` 和 `created_at` 标记任务代次。重新入队时若旧行仍在，创建时间至少递增 1 毫秒。操作 `858` 重新核对任务代次和重试时间。操作 `729` 每批最多处理 128 个文件名，排除路径分隔符、清单本身和保留的临时文件名。恢复时先读取清单，随后在短事务中通过 Rust SQLite 变更 `704` 核对当前代次、存储位置、状态和重试时间。旧结果不更新已暂停、删除或被替换的任务。只移动目录时保留已有进度和错误，用户主动恢复时才把可恢复任务重新排队。
 
 ### 5.2 视频下载引擎与“防僵尸复活”（`VideoDownloadEngine` & `VideoDownloadService`）
 
@@ -517,7 +538,7 @@ flowchart LR
   - 视频因直链过期触发 `STATE_FAILED` 时，引擎会自动发起 1 次异步直链刷新并重新入队。
   - 若用户在异步刷链期间删除了该任务，普通异步回调容易把旧任务重新入队造成“删不掉/僵尸复活”。
   - `DeletionGenerationGuard` 为每个 `downloadId` 维护单调递增的**删除代次（generation）**与 `inFlightRemovals` `CompletableDeferred`：刷链前记录代次，刷链返回准备重新入队前必须校验代次未递增且无在途删除，否则直接丢弃；若删除在刷链期间发生，后续重下还会等待物理删除完成。
-- **API 35 `dataSync` 超时与旁车落盘**：`VideoDownloadService.onTimeout()` 立即调用 `pauseAllForTimeout()` + `stopSelf()` 避免系统抛 `ForegroundServiceDidNotStopInTimeException`；下载完成与 Media3 初始化投影时都会校验/补写 `DiskSidecarRecord` 元数据文件，使卸载重装后仍可从共享目录重建 Room 索引。仅当完整缓存确实位于当前存储根时才写旁车；临时文件先 `fd.sync()` 再原子重命名，发布失败保留旧索引并在下载记录/下载页标记 `STORAGE` 警告，后续启动自动重试；投影与删除通过同一代次互斥，避免已删记录被延迟任务复活。
+- **API 35 `dataSync` 超时与旁车落盘**：`VideoDownloadService.onTimeout()` 立即调用 `pauseAllForTimeout()` + `stopSelf()` 避免系统抛 `ForegroundServiceDidNotStopInTimeException`；下载完成与 Media3 初始化投影时都会校验/补写 `DiskSidecarRecord` 元数据文件，使卸载重装后仍可从共享目录重建下载索引。仅当完整缓存确实位于当前存储根时才写旁车；临时文件先 `fd.sync()` 再原子重命名，发布失败保留旧索引并在下载记录/下载页标记 `STORAGE` 警告，后续启动自动重试；投影与删除通过同一代次互斥，避免已删记录被延迟任务复活。
 
 ### 5.3 图集下载引擎、错因分类与审计修复（`GalleryDownloadEngine` & `DownloadErrorClassifier`）
 
@@ -692,9 +713,12 @@ stateDiagram-v2
    - 校验 `schemaVersion == CURRENT_SCHEMA_VERSION` 与全部集合/字段上限（`500` 历史/站、`50,000` 收藏/站、`1,000` 片单、`50,000` 条目/片单、`20,000` 单图收藏、`30` 搜索历史/站、URL `<= 16,384`、名称 `<= 80`、备注 `<= 1,000`）。
    - 校验每条记录的域名归属（必须匹配 `SiteRegistry` 对应站点 `matchesRequestHost` 或 `SiteId.RETIRED_HOSTS`）及 HTTPS 约束；校验 `LOCAL` 单图收藏必须为 64 位 SHA-256 且**禁止携带本地文件路径**。
    - **设置白名单**：仅放行 `ALLOWED_SETTINGS_KEYS` 与 `legacy_subscription_order_*`，彻底阻断 Cookie、Token、密钥、密码或本地存储路径混入备份。
-3. **单一事务合并与 FTS 触发器重建（`BackupDataRepository.applyBackup` + `BackupMerger`）**：
-   - 恢复全程包在 `privateLibrary.duringRestore` 隐私屏障与 `transactionRunner.runWithoutFtsTriggers` **单个 Room 事务**内：进入事务先暂停卸载全部 FTS4 同步触发器 → 读取本地快照 → `BackupMerger.merge(local, incoming)` 确定性合并 → 分表写回（先删 `shelf_items` 再删 `shelves`，先插 `shelves` 再插 `shelf_items`）并写入 `backup_restore_journal` → 批量 `LibrarySearchIndex.rebuildIndex(db)` → 在 `finally` 重装 FTS4 触发器后提交。
-   - **严禁在 Room 事务外提前改写 `SettingsDataStore`**：事务内任意异常自动全量回滚且 `SettingsDataStore` 保持原封不动；仅当 Room 事务提交成功后才提交便携 DataStore 配置并清理恢复日志（若此时进程崩溃，下次冷启动通过 `recoverPendingSettings()` 幂等重放）。
+3. **备份合并和 FTS 触发器重建**
+
+   [备份仓储](../core/database/src/main/kotlin/com/raven/app/core/database/repository/BackupDataRepository.kt)在 `privateLibrary.duringRestore` 屏障内调用 [runWithoutFtsTriggers](../core/database/src/main/kotlin/com/raven/app/core/database/DatabaseTransactionRunner.kt)。默认路径在同一 Rust SQLite 事务中卸载同步触发器、合并便携记录、写入 `backup_restore_journal`、重建 FTS4 索引并恢复触发器。
+
+   事务失败时回滚全部更改。提交后才写入 `SettingsDataStore` 并清除恢复日志。若此时进程退出，下次冷启动通过 `recoverPendingSettings()` 幂等重放。
+
    - **冲突解决规则**：
      - 收藏夹和成员关系保留在本机。恢复时只删除合并结果中已移除的收藏，其余收藏原位更新，避免级联删除成员关系。
      - 小说笔记按站点、书籍、章节、段落位置、字符范围和创建时间匹配。同一笔记保留较新内容，行号冲突时重新分配本机编号。缺少创建时间的旧记录使用位置、原编号和内容辅助匹配。

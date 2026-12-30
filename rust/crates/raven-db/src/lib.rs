@@ -1,7 +1,14 @@
 pub mod backup_merger;
+pub mod collections;
 pub mod events;
+mod legacy_preferences;
+mod upgrade_copy;
+pub use upgrade_copy::{RollbackChange, RollbackComparison, RollbackInspection, V20Cutover};
+pub mod library;
 pub mod incognito;
 pub mod privacy;
+mod privacy_settings;
+mod reader;
 pub mod repositories;
 pub mod schema;
 pub mod settings;
@@ -19,6 +26,7 @@ pub use backup_merger::{
 };
 pub use events::{DbInvalidationEvent, DbTable};
 pub use incognito::IncognitoPolicy;
+pub use privacy_settings::PrivacySettings;
 pub use privacy::{PrivateLibraryAccess, RestoreScopeGuard};
 pub use repositories::{
     sanitize_fts4_prefix_query, BlockedTermRow, DownloadItemRow, FavoriteFolderItemRow,
@@ -45,24 +53,29 @@ pub(crate) fn now_epoch_ms() -> i64 {
 
 pub struct RavenDb {
     conn: Mutex<Connection>,
+    platform_privacy: Mutex<PrivacySettings>,
     incognito: Mutex<IncognitoPolicy>,
     privacy: Mutex<PrivateLibraryAccess>,
     invalidation_tx: broadcast::Sender<DbInvalidationEvent>,
+    // Drop after the connection, including the last Arc in a background job.
+    _copy_lease: Option<std::fs::File>,
 }
 
 impl RavenDb {
     /// Opens a SQLite database file (or `:memory:`) and runs the schema version state machine:
     /// - `user_version == 0`: creates all 35 v20 tables, 47 indices, 42 FTS4 triggers, seeds
     ///   `watch-later`, creates additive v21 tables, sets `user_version = 21`.
-    /// - `user_version == 20`: single-transaction additive upgrade to v21 without altering
+    /// - `user_version == 20`: Android Room databases require `prepare_v20_copy`.
+    ///   Other legacy fixtures use a single-transaction additive upgrade without altering
     ///   existing v20 tables/data.
     /// - `user_version == 21`: idempotently ensures additive v21 tables exist.
     /// - `0 < user_version < 20` or `user_version > 21`: returns an explicit error.
     pub fn open(path: &str) -> Result<Self, CoreError> {
         let is_memory = path == ":memory:";
-        let mut conn = if is_memory {
-            Connection::open_in_memory()
+        let (opened, copy_lease) = if is_memory {
+            (Connection::open_in_memory(), None)
         } else {
+            upgrade_copy::check_name(Path::new(path))?;
             if let Some(parent) = Path::new(path).parent() {
                 if !parent.as_os_str().is_empty() {
                     std::fs::create_dir_all(parent).map_err(|e| {
@@ -70,27 +83,36 @@ impl RavenDb {
                     })?;
                 }
             }
-            Connection::open(path)
-        }
-        .map_err(|e| CoreError::Database(format!("Failed to open SQLite DB: {e}")))?;
+            let lease = upgrade_copy::opening_lease(Path::new(path))?;
+            (Connection::open(path), lease)
+        };
+        let mut conn = opened
+            .map_err(|e| CoreError::Database(format!("Failed to open SQLite DB: {e}")))?;
 
         conn.execute_batch("PRAGMA foreign_keys = ON;")
             .map_err(|e| CoreError::Database(format!("Failed to enable foreign_keys: {e}")))?;
 
         if !is_memory {
+            upgrade_copy::protect_source(&conn, Path::new(path))?;
             // WAL improves concurrent read/write behavior; ignore errors only if unsupported on FS.
             let _ = conn.execute_batch("PRAGMA journal_mode = WAL;");
         }
 
+        reader::register_work_id(&conn)?;
         schema::migrate_schema(&mut conn, now_epoch_ms())?;
 
+        let mut incognito = IncognitoPolicy::new();
+        let mut privacy = PrivateLibraryAccess::new();
+        PrivacySettings::load(&conn)?.apply(&mut incognito, &mut privacy);
         let (invalidation_tx, _) = broadcast::channel(INVALIDATION_CHANNEL_CAPACITY);
 
         Ok(Self {
             conn: Mutex::new(conn),
-            incognito: Mutex::new(IncognitoPolicy::new()),
-            privacy: Mutex::new(PrivateLibraryAccess::new()),
+            platform_privacy: Mutex::new(PrivacySettings::default()),
+            incognito: Mutex::new(incognito),
+            privacy: Mutex::new(privacy),
             invalidation_tx,
+            _copy_lease: copy_lease,
         })
     }
 
@@ -153,18 +175,6 @@ impl RavenDb {
 
     // ---- Incognito policy ----
 
-    pub fn set_global_incognito(&self, enabled: bool) -> Result<(), CoreError> {
-        let mut policy = self.lock_incognito()?;
-        policy.set_global(enabled);
-        Ok(())
-    }
-
-    pub fn set_site_incognito(&self, site_id: &str, enabled: bool) -> Result<(), CoreError> {
-        let mut policy = self.lock_incognito()?;
-        policy.set_site(site_id, enabled);
-        Ok(())
-    }
-
     pub fn is_incognito(&self, site_id: &str) -> Result<bool, CoreError> {
         let policy = self.lock_incognito()?;
         Ok(policy.is_incognito(site_id))
@@ -180,24 +190,6 @@ impl RavenDb {
     }
 
     // ---- Private library visibility ----
-
-    pub fn set_hidden_sites(
-        &self,
-        sites: impl IntoIterator<Item = String>,
-    ) -> Result<(), CoreError> {
-        let mut privacy = self.lock_privacy()?;
-        privacy.set_hidden_sites(sites);
-        Ok(())
-    }
-
-    pub fn set_hidden_shelves(
-        &self,
-        shelves: impl IntoIterator<Item = String>,
-    ) -> Result<(), CoreError> {
-        let mut privacy = self.lock_privacy()?;
-        privacy.set_hidden_shelves(shelves);
-        Ok(())
-    }
 
     pub fn is_restoring(&self) -> Result<bool, CoreError> {
         let privacy = self.lock_privacy()?;
@@ -250,6 +242,148 @@ mod tests {
         let _ = std::fs::remove_file(path);
         let _ = std::fs::remove_file(path.with_extension("db-wal"));
         let _ = std::fs::remove_file(path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn privacy_reopens_before_the_first_library_query() {
+        let path = unique_temp_db("privacy_reopen");
+        let name = path.to_str().unwrap();
+        {
+            let db = RavenDb::open(name).unwrap();
+            db.upsert_favorite(&FavoriteRow {
+                site_id: "hitomi".into(),
+                kind: "COMIC".into(),
+                target_id: "42".into(),
+                title: "渡鸦星空".into(),
+                url: "https://example.invalid/42".into(),
+                cover_url: String::new(),
+                added_at: 1_700_000_000_000,
+                extra: "{}".into(),
+            })
+            .unwrap();
+            db.set_hidden_sites(["hitomi".into()]).unwrap();
+            db.set_hidden_shelves(["shelf,1".into()]).unwrap();
+            db.set_site_incognito("jmcomic", true).unwrap();
+            assert!(db.search_library("星空", 10).unwrap().is_empty());
+        }
+        {
+            let db = RavenDb::open(name).unwrap();
+            assert!(db.list_favorites(None, None).unwrap().is_empty());
+            assert!(db.search_library("星空", 10).unwrap().is_empty());
+            assert!(!db.lock_privacy().unwrap().allows_shelf("shelf,1"));
+            assert!(db.is_incognito("jmcomic").unwrap());
+            assert!(!db.is_incognito("hitomi").unwrap());
+            db.set_hidden_sites(Vec::new()).unwrap();
+            db.set_global_incognito(true).unwrap();
+        }
+        {
+            let db = RavenDb::open(name).unwrap();
+            assert!(db.is_incognito("hitomi").unwrap());
+            assert_eq!(db.search_library("星空", 10).unwrap().len(), 1);
+        }
+        cleanup_db(&path);
+    }
+
+    #[test]
+    fn privacy_reopens_imported_json_and_legacy_comma_lists() {
+        let path = unique_temp_db("privacy_import");
+        let name = path.to_str().unwrap();
+        {
+            let db = RavenDb::open(name).unwrap();
+            db.setting_put(
+                "privacy.hidden_site_ids",
+                &SettingValue::String(r#"[" HiToMi ","HITOMI","jmcomic"]"#.into()),
+            )
+            .unwrap();
+            db.setting_put(
+                "privacy.site_incognito_ids",
+                &SettingValue::String(" EHentai,Hanime1,ehentai ".into()),
+            )
+            .unwrap();
+            db.setting_put(
+                "privacy.hidden_shelf_ids",
+                &SettingValue::String("Old-1,old-2".into()),
+            )
+            .unwrap();
+        }
+        {
+            let db = RavenDb::open(name).unwrap();
+            assert!(db.is_incognito("ehentai").unwrap());
+            assert!(db.is_incognito("hanime1").unwrap());
+            let access = db.lock_privacy().unwrap();
+            assert!(!access.allows_site("hitomi"));
+            assert!(!access.allows_site("jmcomic"));
+            assert!(!access.allows_shelf("Old-1"));
+            assert!(access.allows_shelf("old-1"));
+            assert!(!access.allows_shelf("old-2"));
+        }
+        cleanup_db(&path);
+    }
+
+    #[test]
+    fn privacy_publish_requires_commit_and_valid_values() {
+        let db = RavenDb::open(":memory:").unwrap();
+        let mut rx = db.subscribe();
+        db.set_site_hidden("hitomi", true).unwrap();
+        assert_eq!(
+            rx.try_recv().unwrap().tables,
+            vec![DbTable::AppSettings, DbTable::LibrarySearchFts]
+        );
+        let before = db.privacy_settings().unwrap();
+        let key = "privacy.hidden_site_ids";
+        assert!(db
+            .setting_put(key, &SettingValue::String("[invalid".into()))
+            .is_err());
+        assert!(db.setting_put(key, &SettingValue::Bool(true)).is_err());
+        db.with_conn(|conn| conn.execute_batch("CREATE TEMP TRIGGER reject_privacy BEFORE UPDATE ON app_settings BEGIN SELECT RAISE(ABORT, 'test'); END;"));
+        assert!(db.set_site_hidden("hitomi", false).is_err());
+        assert!(rx.try_recv().is_err());
+        assert_eq!(db.privacy_settings().unwrap(), before);
+        assert!(!db.lock_privacy().unwrap().allows_site("hitomi"));
+        assert!(db.setting_delete(key).unwrap());
+        assert!(db.lock_privacy().unwrap().allows_site("hitomi"));
+        assert_eq!(
+            rx.try_recv().unwrap().tables,
+            vec![DbTable::AppSettings, DbTable::LibrarySearchFts]
+        );
+        assert!(!db.setting_delete(key).unwrap());
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn privacy_updates_preserve_concurrent_choices_and_restore_scope() {
+        let db = RavenDb::open(":memory:").unwrap();
+        {
+            let _scope = db.enter_restore_scope();
+            std::thread::scope(|threads| {
+                for id in ["a", "b", "c"] {
+                    let db = &db;
+                    threads.spawn(move || db.set_shelf_hidden(id, true).unwrap());
+                }
+            });
+            assert!(db.is_restoring().unwrap());
+        }
+        assert!(!db.is_restoring().unwrap());
+        let settings = db.privacy_settings().unwrap();
+        assert_eq!(
+            settings.hidden_shelf_ids.into_iter().collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+        for id in ["a", "b", "c"] {
+            assert!(!db.lock_privacy().unwrap().allows_shelf(id));
+        }
+    }
+
+    #[test]
+    fn privacy_corruption_fails_before_exposing_data() {
+        let path = unique_temp_db("privacy_corrupt");
+        let name = path.to_str().unwrap();
+        {
+            let db = RavenDb::open(name).unwrap();
+            db.with_conn(|conn| conn.execute_batch("INSERT INTO app_settings (key, value_type, value_text, updated_at) VALUES ('privacy.hidden_site_ids','string','[broken',0)"));
+        }
+        assert!(matches!(RavenDb::open(name), Err(CoreError::Database(_))));
+        cleanup_db(&path);
     }
 
     #[test]

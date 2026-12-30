@@ -8,6 +8,7 @@ name = "raven_core"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+raven-navigation = { path = "../../raven-parsers/crates/raven-navigation" }
 raven-model.workspace = true
 raven-crypto.workspace = true
 raven-db.workspace = true
@@ -20,5 +21,15 @@ uniffi = { workspace = true, features = ["tokio"] }
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+base64.workspace = true
 thiserror.workspace = true
 url.workspace = true
+
+[features]
+device-metrics = ["raven-parsers/device-metrics"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+raven-parsers = { path = "../../raven-parsers", features = ["sqlite"] }
+
+[build-dependencies]
+regex.workspace = true

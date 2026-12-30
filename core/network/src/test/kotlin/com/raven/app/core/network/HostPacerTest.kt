@@ -1,12 +1,14 @@
 package com.raven.app.core.network
 
-import com.raven.app.core.common.RustParsers
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.sitespi.SiteHttpMethod
+import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SiteRequestKind
+import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -30,11 +32,14 @@ class HostPacerTest {
         for (mask in 0..7) for (interval in listOf(0L, 59L, 60L, 147L, 500L, 1_000L)) {
             for (sample in listOf(0.0, 0.125, 0.5, 0.985, Math.nextDown(1.0))) {
                 val pacing = HostPacer.ImagePacing(mask and 1 != 0, mask and 2 != 0, mask and 4 != 0, interval, sample)
-                val gap = pacing.kotlinGap()
+                val base = if (pacing.requestHost || (pacing.mediaHost && pacing.paceImages)) {
+                    interval.coerceAtLeast(60L)
+                } else 45L
+                val gap = (base * (0.75 + sample * 0.5)).roundToLong().coerceAtLeast(1L)
                 val expected = 125L to (155L + gap)
-                assertEquals(expected.takeIf { RustParsers.available }, pacing.nativeReservation(30, 155, 155))
+                assertEquals(expected, pacing.nativeReservation(30, 155, 155))
                 val idle = 0L to (155L + gap)
-                assertEquals(idle.takeIf { RustParsers.available }, pacing.nativeReservation(155, 30, 0))
+                assertEquals(idle, pacing.nativeReservation(155, 30, 0))
             }
         }
     }
@@ -182,6 +187,32 @@ class HostPacerTest {
     }
 
     @Test
+    fun shorterPenaltyPreservesReservedSlotsAndLongerPenaltyReschedulesOnce() = runTest {
+        val pacer = HostPacer(clockMs = { currentTime })
+        pacer.penalize("Example.com", 500L)
+        val first = async { pacer.pace("example.com", 100L, burst = 3) }
+        runCurrent()
+        pacer.penalize("example.com", 200L)
+        val second = async { pacer.pace("example.com", 100L, burst = 3) }
+        runCurrent()
+        assertEquals(500L, first.await())
+        assertEquals(600L, second.await())
+        val waiting = async { pacer.pace("example.com", 100L, burst = 3) }
+        runCurrent()
+        pacer.penalize("example.com", 300L)
+        assertEquals(300L, waiting.await())
+        assertEquals(900L, currentTime)
+        assertEquals(3L, pacer.waitCount)
+    }
+
+    @Test
+    fun largePenaltyCannotWrapIntoThePast() = runTest {
+        val pacer = HostPacer(clockMs = { Long.MAX_VALUE - 50L }, delayFn = {})
+        pacer.penalize("example.com", 500L)
+        assertEquals(50L, pacer.pace("example.com", 100L))
+    }
+
+    @Test
     fun `cooldown reschedules queued requests without a burst`() = runTest {
         val pacer = HostPacer(clockMs = { currentTime })
         val host = "example.com"
@@ -253,6 +284,31 @@ class HostPacerTest {
     }
 
     @Test
+    fun anonymousBurstsExcludeExplicitCredentialsAndWritesEvenWithoutAnEpoch() = runTest {
+        val read = SiteHttpRequest("https://rule34video.com/latest/", r34Descriptor.id)
+        suspend fun starts(request: SiteHttpRequest): List<Long> {
+            val pacer = HostPacer(clockMs = { currentTime })
+            return List(3) {
+                async {
+                    pacer.paceForRequest(
+                        r34Descriptor.defaultHost, "/latest/", request, r34Descriptor, SitePacingPolicy.Default,
+                    )
+                }
+            }.awaitAll().sorted()
+        }
+        assertEquals(listOf(0L, 0L, 0L), starts(read))
+        assertEquals(listOf(0L, 0L, 0L), starts(read.copy(method = SiteHttpMethod.HEAD)))
+        for (request in listOf(
+            read.copy(authEpoch = 7),
+            read.copy(headers = mapOf("Cookie" to "candidate=one")),
+            read.copy(headers = mapOf("X-API-Key" to "fixture")),
+            read.copy(method = SiteHttpMethod.POST),
+        )) {
+            assertEquals(listOf(0L, 400L, 800L), starts(request))
+        }
+    }
+
+    @Test
     fun `strict sites keep one-at-a-time pacing`() = runTest {
         val pacer = HostPacer(clockMs = { currentTime })
         val strict = r34Descriptor.copy(networkProfile = r34Descriptor.networkProfile.copy(pageIntervalMs = 1_200L))
@@ -260,7 +316,14 @@ class HostPacerTest {
             async { pacer.paceForRequest("rule34video.com", "/latest/", SiteRequestKind.API, strict, burstable = true) }
         }.awaitAll()
         assertEquals(listOf(0L, 1_200L, 2_400L), waits.sorted())
-        assertEquals(listOf(1, 2, 2, 3), listOf(1_000L, 999L, 501L, 500L).map { HostPacer.pageBurstFor(it) })
+        for ((interval, burst) in listOf(1_000L to 1, 999L to 2, 501L to 2, 500L to 3)) {
+            val fresh = HostPacer(clockMs = { currentTime })
+            val site = r34Descriptor.copy(networkProfile = r34Descriptor.networkProfile.copy(pageIntervalMs = interval))
+            val actual = List(4) {
+                async { fresh.paceForRequest(site.defaultHost, "/latest/", SiteRequestKind.API, site, burstable = true) }
+            }.awaitAll()
+            assertEquals(burst, actual.count { it == 0L })
+        }
     }
 
     @Test

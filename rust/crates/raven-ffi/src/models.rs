@@ -64,6 +64,29 @@ impl From<FfiFavoriteRecord> for FavoriteRow {
     }
 }
 
+impl From<FavoriteRow> for FfiFavoriteRecord {
+    fn from(r: FavoriteRow) -> Self {
+        Self {
+            site_id: r.site_id,
+            kind: r.kind,
+            target_id: r.target_id,
+            title: r.title,
+            url: r.url,
+            cover_url: r.cover_url,
+            added_at: r.added_at,
+            extra: r.extra,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPrivacySettings {
+    pub global_incognito: bool,
+    pub site_incognito_ids: Vec<String>,
+    pub hidden_site_ids: Vec<String>,
+    pub hidden_shelf_ids: Vec<String>,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiLibrarySearchHit {
     pub row_id: i64,
@@ -129,6 +152,7 @@ pub struct FfiProxyStatus {
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiProxyStreamRegistration {
+    pub site_id: Option<String>,
     pub stream_id: String,
     pub target_url: String,
     pub headers_json: String,
@@ -160,7 +184,7 @@ impl From<MigrationReport> for FfiMigrationSummary {
     }
 }
 
-fn wit_media_kind_label(kind: WitMediaKind) -> String {
+pub(crate) fn wit_media_kind_label(kind: WitMediaKind) -> String {
     match kind {
         WitMediaKind::Video => "VIDEO",
         WitMediaKind::Comic => "COMIC",
@@ -183,7 +207,7 @@ fn encode_kv_headers_json(pairs: &[raven_plugin_host::raven::plugin::types::KvPa
     serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_owned())
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiMediaCard {
     pub site_id: String,
     pub id: String,
@@ -286,6 +310,7 @@ pub struct FfiVideoDetail {
     pub item: FfiMediaCard,
     pub description: String,
     pub authors: Vec<String>,
+    pub audio_offer: Option<std::sync::Arc<crate::FfiAudioOffer>>,
     pub streams: Vec<FfiVideoStream>,
     pub subtitles: Vec<FfiSubtitleTrack>,
 }
@@ -296,6 +321,7 @@ impl From<VideoDetail> for FfiVideoDetail {
             item: FfiMediaCard::from(d.item),
             description: d.description,
             authors: d.authors,
+            audio_offer: None,
             streams: d
                 .streams
                 .into_iter()
