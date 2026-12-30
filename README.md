@@ -6,7 +6,7 @@
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-BOM%202026.11.01-blue)
 
 > 原生 Android 多源媒体客户端 · 视频、漫画、连载漫画、写真、音声与轻小说 · 跨站搜索、离线下载、加密备份  
-> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.2.6`（`versionCode = 63`），以 [release.properties](release.properties) 为唯一版本元数据来源。
+> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.3.0`（`versionCode = 64`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
 Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，面向 **Android 7.0+（minSdk 24）**，目标 SDK 36，编译 SDK API 37.1，JDK 17。它把视频、漫画、连载漫画、写真、音声、轻小说与本地媒体库整合进一个客户端：跨站搜索想看的作品，接着上次的进度播放或阅读，把喜欢的内容收进“鸦巢”并下载到设备，留到离线时慢慢看。
 
@@ -21,6 +21,12 @@ Rust 全量迁移已验收。后续主线是[全面切换 Rust 架构](docs/supe
 Android **Debug 和 Release 共用正式版 Kotlin / Jetpack Compose 界面**。首页、发现、搜索、鸦巢和我的沿用原有导航。Rust 核心通过统一的原生库提供业务逻辑、SQLite 和站点处理能力。
 
 39 个活跃站点均有解析或路由在 Rust 执行。Rust 也负责公共匿名 HTTPS 流式读取、局域网投屏 TCP 与文件传输、数据库 v1 到 v20 原生建库与升级、偏好独立存储、全文检索、订阅合并和部分下载与播放调度。各模块的迁移范围和 Kotlin 剩余职责见[工程架构](docs/ARCHITECTURE.md)，历史真机数据见[性能记录](docs/PERFORMANCE.md)。
+
+## [v1.3.0 更新说明](https://github.com/ywclgl258/Raven/releases/tag/v1.3.0)
+
+- 完成 Android 核心业务向统一 Rust 原生库的全面切换：数据库 v20 读写与迁移、偏好存储、HTTP/HTTPS 传输、39 站解析路由与核心调度统一由 Rust 执行。
+- 新增 TLS 中间证书缓存与有界 AIA 补链，修复 HohoJ 主页封面图因 CDN 缺少中间证书而无法加载的问题。
+- 修复 JavMenu 媒体域名白名单与播放域轮换，更新 JAV.GURU 的 VO 线路嵌入域。
 
 ## [v1.2.6 更新说明](https://github.com/ywclgl258/Raven/releases/tag/v1.2.6)
 
