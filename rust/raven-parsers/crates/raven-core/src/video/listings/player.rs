@@ -135,12 +135,21 @@ fn hanime_page(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
             .collect(),
     }
     .emit(out)?;
-    let mut sources = root.select(css!("video source[src]")).collect::<Vec<_>>();
+    let mut sources = root
+        .select(css!("video source[src], video source[data-src]"))
+        .collect::<Vec<_>>();
     if sources.is_empty() {
-        sources.extend(root.select(css!("video[src]")));
+        sources.extend(root.select(css!("video[src], video[data-src]")));
+    }
+    fn source_url<'a>(s: ElementRef<'a>) -> &'a str {
+        s.attr("src")
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .or_else(|| s.attr("data-src").map(str::trim).filter(|v| !v.is_empty()))
+            .unwrap_or_default()
     }
     sources.retain(|s| {
-        let url = s.attr("src").unwrap_or_default().trim();
+        let url = source_url(*s);
         !url.is_empty() && !pattern!(r"(?i)^(?:blob|data|javascript|file):").is_match(url)
     });
     if sources.is_empty() {
@@ -152,7 +161,8 @@ fn hanime_page(root: ElementRef<'_>, out: &mut Vec<u8>) -> Option<()> {
     } else {
         put_int(out, sources.len() as i32);
         for source in sources {
-            for key in ["src", "type", "size"] {
+            put_text(out, source_url(source));
+            for key in ["type", "size"] {
                 put_text(out, source.attr(key).unwrap_or_default().trim());
             }
         }
@@ -768,6 +778,18 @@ mod tests {
             parse(194, "<script>source='javascript:bad'</script>"),
             Some(vec![])
         );
+    }
+
+    #[test]
+    fn hanime_supports_data_src_and_prefers_src() {
+        let data_src = r#"<video id="player"><source data-src="https://vdownload.hembed.com/410117-720p.mp4" type="video/mp4" size="720"></video>"#;
+        let src = r#"<video id="player"><source src="https://vdownload.hembed.com/410117-720p.mp4" type="video/mp4" size="720"></video>"#;
+        assert!(!parse(194, data_src).unwrap().is_empty());
+        assert_eq!(parse(194, data_src), parse(194, src));
+
+        let both = r#"<video id="player"><source src="https://vdownload.hembed.com/primary-1080p.mp4" data-src="https://vdownload.hembed.com/lazy-720p.mp4" type="video/mp4" size="1080"></video>"#;
+        let expected = r#"<video id="player"><source src="https://vdownload.hembed.com/primary-1080p.mp4" type="video/mp4" size="1080"></video>"#;
+        assert_eq!(parse(194, both), parse(194, expected));
     }
 
     #[test]

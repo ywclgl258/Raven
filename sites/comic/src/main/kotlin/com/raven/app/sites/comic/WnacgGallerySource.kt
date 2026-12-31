@@ -32,7 +32,12 @@ internal fun wnacgGallerySource(plugin: WnacgSitePlugin): GallerySource = object
                 ?: throw SiteException.ParseError("WNACG 章节与当前作品不匹配", SiteId.WNACG)
         }
         val address = chapter?.url ?: canonical
-        val imageUrls = plugin.loadGalleryImageUrls(address, forceReload = false, chapter != null || metadata.useSlides)
+        val imageUrls = plugin.loadGalleryImageUrls(
+            address,
+            forceReload = false,
+            slides = chapter != null || metadata.useSlides,
+            expectedCount = metadata.declaredCount,
+        )
         return plugin.parseGalleryDetail(metadata, canonical, imageUrls, chapter, target != null).also {
             plugin.imageListCache.put(address, imageUrls)
         }

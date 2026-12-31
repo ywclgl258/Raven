@@ -12,19 +12,21 @@ private class CookieImportOutcome(
     val cookies: Map<String, String>,
 )
 
-/** Only an explicitly pasted header may lack origin information. Never parse a jar as a header. */
-internal fun SiteAccountUiState.parseBrowserCookies(raw: String, fromFile: Boolean = false): Map<String, String> {
+internal fun parseAllowedBrowserCookies(
+    raw: String,
+    allowedNames: Set<String>,
+    allowedHosts: Set<String>,
+    fromFile: Boolean = false,
+): Map<String, String> {
     require(raw.length <= MAX_COOKIE_EXPORT_BYTES) { "Cookie 内容过大，请只导出本站数据" }
-    val names = requiredCookieNames + optionalCookieNames
-    val hosts = normalizeAuthHosts((authMode as? AuthMode.WebViewCookie)?.allowedHosts ?: site?.allHosts.orEmpty()) - CHALLENGE_HOST
     val now = System.currentTimeMillis() / 1000
     val outcome = checkNotNull(
         RustParsers.request(782, {
             text(raw)
             flag(fromFile)
             long(now)
-            strings(names)
-            strings(hosts)
+            strings(allowedNames)
+            strings(allowedHosts)
         }) {
             val status = int()
             val cookies = if (status == 0) {
@@ -48,4 +50,11 @@ internal fun SiteAccountUiState.parseBrowserCookies(raw: String, fromFile: Boole
         2 -> throw IllegalArgumentException("请选择浏览器导出的 Cookie 数组或 cookies 文件")
         else -> error("Unexpected Rust cookie import status: ${outcome.status}")
     }
+}
+
+/** Only an explicitly pasted header may lack origin information. Never parse a jar as a header. */
+internal fun SiteAccountUiState.parseBrowserCookies(raw: String, fromFile: Boolean = false): Map<String, String> {
+    val names = requiredCookieNames + optionalCookieNames
+    val hosts = normalizeAuthHosts((authMode as? AuthMode.WebViewCookie)?.allowedHosts ?: site?.allHosts.orEmpty()) - CHALLENGE_HOST
+    return parseAllowedBrowserCookies(raw, names, hosts, fromFile)
 }

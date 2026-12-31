@@ -281,7 +281,16 @@ impl SourcesGuest for WnacgPlugin {
             format!("{BASE_URL}/photos-gallery-aid-{aid}.html")
         };
         let reader_html = http_get_text(&reader_url, referer_header(&canonical), "page")?;
-        let img_urls = extract_image_urls(&reader_html);
+        let mut img_urls = extract_image_urls(&reader_html);
+        if has_slide && (img_urls.is_empty() || reader_html.contains("\"p_enc\"")) {
+            let fallback_url = format!("{BASE_URL}/photos-gallery-aid-{aid}.html");
+            if let Ok(fallback_html) = http_get_text(&fallback_url, referer_header(&canonical), "page") {
+                let fallback_urls = extract_image_urls(&fallback_html);
+                if fallback_urls.len() > img_urls.len() {
+                    img_urls = fallback_urls;
+                }
+            }
+        }
         if img_urls.is_empty() {
             return Err(parse_error("WNACG reader returned no image URLs"));
         }
@@ -344,13 +353,23 @@ impl SourcesGuest for WnacgPlugin {
             .and_then(|(_, f)| f.trim().parse::<u32>().ok())
             .filter(|&n| n > 0)
             .unwrap_or(1);
-        let reader_url = if page_url.contains("photos-slide-aid-") {
+        let is_slide = page_url.contains("photos-slide-aid-");
+        let reader_url = if is_slide {
             format!("{BASE_URL}/photos-slide-aid-{aid}.html")
         } else {
             format!("{BASE_URL}/photos-gallery-aid-{aid}.html")
         };
         let reader_html = http_get_text(&reader_url, referer_header(BASE_URL), "page")?;
-        let imgs = extract_image_urls(&reader_html);
+        let mut imgs = extract_image_urls(&reader_html);
+        if is_slide && (imgs.is_empty() || reader_html.contains("\"p_enc\"")) {
+            let fallback_url = format!("{BASE_URL}/photos-gallery-aid-{aid}.html");
+            if let Ok(fallback_html) = http_get_text(&fallback_url, referer_header(BASE_URL), "page") {
+                let fallback_imgs = extract_image_urls(&fallback_html);
+                if fallback_imgs.len() > imgs.len() {
+                    imgs = fallback_imgs;
+                }
+            }
+        }
         let image_url = imgs
             .get(page_num.saturating_sub(1) as usize)
             .cloned()

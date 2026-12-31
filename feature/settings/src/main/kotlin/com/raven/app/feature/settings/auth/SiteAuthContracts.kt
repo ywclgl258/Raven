@@ -13,6 +13,7 @@ internal data class SiteAuthContentState(
     val pageProgress: Int,
     val webSessionNonce: Int,
     val browserAvailable: Boolean,
+    val manualImportOpen: Boolean = false,
 )
 
 /** [SiteAuthContent] 的用户操作回调。 */
@@ -23,4 +24,8 @@ internal data class SiteAuthContentActions(
     val onOpenExternalBrowser: () -> Unit,
     val createWebView: () -> WebView?,
     val onReleaseWebView: (WebView) -> Unit,
+    val onOpenManualImport: () -> Unit = {},
+    val onDismissManualImport: () -> Unit = {},
+    val onExtractManualImportFile: (String) -> String? = { null },
+    val onSubmitManualImport: (rawCookie: String, rawUserAgent: String) -> String? = { _, _ -> null },
 )

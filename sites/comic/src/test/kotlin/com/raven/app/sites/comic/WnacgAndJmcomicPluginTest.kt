@@ -147,6 +147,61 @@ class WnacgAndJmcomicPluginTest {
         assertEquals(3, tagResolved.request.page)
     }
 
+    @Test
+    fun `wnacg decodes p_enc slides and falls back to legacy gallery on h_sig mismatch`() = runTest {
+        fun fnv32(input: String): Int {
+            var h = 2166136261u
+            for (b in input.encodeToByteArray()) {
+                h = (h xor (b.toUByte().toUInt())) * 16777619u
+            }
+            return h.toInt()
+        }
+        fun encodePath(path: String, k1: Int, idx: Int): String {
+            var x = k1.toUInt() xor (idx.toUInt() * 2654435761u)
+            if (x == 0u) x = 0x9E3779B9u
+            val out = path.encodeToByteArray().map { byte ->
+                x = x xor (x shl 13)
+                x = x xor (x shr 17)
+                x = x xor (x shl 5)
+                (byte.toUByte().toUInt() xor (x and 0xFFu)).toByte()
+            }.toByteArray()
+            return java.util.Base64.getEncoder().encodeToString(out)
+        }
+        val k1 = fnv32("wnacg.com|rM9#kL2\$vP7!qX4")
+        val hSig = fnv32("wnacg.com|wN5@cG8^tB3&zH6").toUInt().toString(16).padStart(8, '0')
+        val enc2 = encodePath("/data/77777/002.webp", k1, 1)
+        val slideDetailHtml = wnacgDetailHtml.replace(
+            "</body>",
+            """<a href="/photos-slide-aid-77777.html">Slide</a></body>""",
+        )
+
+        // (a) Valid h_sig decodes full slide list without calling photos-gallery fallback
+        val httpOk = FakeHttpClientAdapter()
+        httpOk.onUrlText("https://www.wnacg.com/photos-index-aid-77777.html", slideDetailHtml)
+        httpOk.onUrlText(
+            "https://www.wnacg.com/photos-item-aid-77777.html",
+            """<script>mReader.initData({"page_url":["//img2.wnimg1.ru/data/77777/001.jpg"],"h_map":["//img5.qy0.ru"],"h_sig":"$hSig","p_enc":[[0,"$enc2"]]});</script>""",
+        )
+        val detail = WnacgSitePlugin(httpOk).gallerySource.loadGalleryDetail("https://www.wnacg.com/photos-index-aid-77777.html")
+        assertEquals(2, detail.pageCount)
+        assertEquals("https://img2.wnimg1.ru/data/77777/001.jpg", detail.pages[0].imageUrl)
+        assertEquals("https://img5.qy0.ru/data/77777/002.webp", detail.pages[1].imageUrl)
+        assertTrue(httpOk.recordedRequests.none { it.url.contains("photos-gallery-aid-77777.html") })
+
+        // (b) Mismatched h_sig returns only preview count (< declaredCount) and falls back to photos-gallery
+        val httpFallback = FakeHttpClientAdapter()
+        httpFallback.onUrlText("https://www.wnacg.com/photos-index-aid-77777.html", slideDetailHtml)
+        httpFallback.onUrlText(
+            "https://www.wnacg.com/photos-item-aid-77777.html",
+            """<script>mReader.initData({"page_url":["//img2.wnimg1.ru/data/77777/001.jpg"],"h_map":["//img5.qy0.ru"],"h_sig":"00000000","p_enc":[[0,"$enc2"]]});</script>""",
+        )
+        httpFallback.onUrlText("https://www.wnacg.com/photos-gallery-aid-77777.html", wnacgReaderHtmlWithWriteln)
+        val fallbackDetail = WnacgSitePlugin(httpFallback).gallerySource.loadGalleryDetail("https://www.wnacg.com/photos-index-aid-77777.html")
+        assertEquals(2, fallbackDetail.pageCount)
+        assertEquals("https://img5.qy0.ru/data/77777/002.webp", fallbackDetail.pages[1].imageUrl)
+        assertTrue(httpFallback.recordedRequests.any { it.url.contains("photos-gallery-aid-77777.html") })
+    }
+
     // -------------------------------------------------------------------------
     // JMComic Tests
     // -------------------------------------------------------------------------

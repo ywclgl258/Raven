@@ -43,6 +43,9 @@ private object BuonDuaRoutes : AlbumRoutes(
     ),
     "img[alt*=' photo '], .article-fulltext img, .article-content img, [itemprop=articleBody] img",
 ) {
+    override val excludedImageContainers: List<String> = listOf(
+        ".bottom-articles", ".items-row", ".footer", "footer", ".popular-item", ".item-image",
+    )
     private const val LIST_SIZE = 20
     private const val ARTICLE_SIZE = 20
     private val base = descriptor.baseUrl

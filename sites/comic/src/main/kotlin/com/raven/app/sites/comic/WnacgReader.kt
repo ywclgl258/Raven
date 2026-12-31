@@ -9,21 +9,32 @@ internal suspend fun WnacgSitePlugin.loadGalleryImageUrls(
     canonical: String,
     forceReload: Boolean,
     slides: Boolean? = null,
+    expectedCount: Int? = null,
 ): List<String> {
     val chapter = WN_CHAPTER.matchEntire(canonical)
     val aid = chapter?.groupValues?.get(1) ?: extractGalleryId(canonical)
+    val metadata = if (slides == null && chapter == null) fetchMetadata(canonical, allowCache = !forceReload) else null
     val useSlides = slides ?: if (chapter != null) {
         val parent = "${descriptor.baseUrl}/photos-index-aid-${chapter.groupValues[2]}.html"
         if (fetchMetadata(parent, allowCache = !forceReload).chapters.none { it.url == canonical }) {
             throw SiteException.ParseError("WNACG 章节与当前作品不匹配", SiteId.WNACG)
         }
         true
-    } else fetchMetadata(canonical, allowCache = !forceReload).useSlides
+    } else requireNotNull(metadata).useSlides
     val route = if (useSlides) "item" else "gallery"
     val readerUrl = "${descriptor.baseUrl}/photos-$route-aid-$aid.html"
     val result = fetchDesktopHtml(readerUrl, SitePageParser(if (useSlides) 370 else 324), allowCache = !forceReload)
     val body = result.response.bodyText()
-    val urls = if (useSlides) slideImageUrls(body, result.parsedFrame) else legacyImageUrls(body, result.parsedFrame)
+    var urls = if (useSlides) slideImageUrls(body, result.parsedFrame) else legacyImageUrls(body, result.parsedFrame)
+    val declaredCount = expectedCount ?: metadata?.declaredCount
+    if (useSlides && chapter == null && declaredCount != null && urls.size < declaredCount && body.contains("\"p_enc\"")) {
+        val fallbackUrl = "${descriptor.baseUrl}/photos-gallery-aid-$aid.html"
+        val fallback = fetchDesktopHtml(fallbackUrl, SitePageParser(324), allowCache = !forceReload)
+        val legacyUrls = legacyImageUrls(fallback.response.bodyText(), fallback.parsedFrame)
+        if (legacyUrls.size > urls.size) {
+            urls = legacyUrls
+        }
+    }
     if (urls.isEmpty()) throw SiteException.ParseError("WNACG 图页列表为空", SiteId.WNACG)
     val base = ComicUrl.requireParse(readerUrl, SiteId.WNACG)
     return urls.map { raw ->

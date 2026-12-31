@@ -47,6 +47,24 @@ class NativePlayerPageTest {
     }
 
     @Test
+    fun hanimeParsesDataSrcStreamsConsistentlyWithRust() {
+        val base = HanimeSitePlugin.BASE_URL
+        val target = "$base/watch?v=410117"
+        val html = """
+            $schema
+            <div id="shareBtn-title">DataSrc Title</div>
+            <video id="player" poster="/poster.jpg">
+                <source data-src="https://vdownload.hembed.com/410117-720p.mp4" type="video/mp4" size="720">
+            </video>
+        """
+        val expected = HanimeParser.parseDetail(Jsoup.parse(html, target), target, base)
+        assertEquals(1, expected.streams.size)
+        assertEquals("720p", expected.streams.single().label)
+        assertEquals("https://vdownload.hembed.com/410117-720p.mp4", expected.streams.single().url)
+        compare(expected, NativePlayerPage.Hanime.parse(html, target, base))
+    }
+
+    @Test
     fun r34vKeepsEscapesGroupsCommentsAndDownloads() {
         val base = R34vSitePlugin.BASE_URL
         val target = "$base/video/121/"

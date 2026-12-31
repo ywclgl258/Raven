@@ -90,4 +90,136 @@ class SiteChallengePolicyTest {
         assertFalse(ChallengeAutoSaveProbe.isClean("Album", hasChallengeForm = false, hasTurnstile = true))
         assertFalse(ChallengeAutoSaveProbe.isClean("   ", hasChallengeForm = false, hasTurnstile = false))
     }
+
+    @Test
+    fun hardBlockProbeDetectsCloudflareBlockPagesOnlyWithoutInteractiveWidgets() {
+        assertTrue(
+            ChallengeAutoSaveProbe.isHardBlocked(
+                title = "Attention Required! | Cloudflare",
+                bodySnippet = "Sorry, you have been blocked\nYou are unable to access hanime1.me",
+                hasChallengeForm = false,
+                hasTurnstile = false,
+            ),
+        )
+        assertTrue(
+            ChallengeAutoSaveProbe.isHardBlocked(
+                title = "",
+                bodySnippet = "Sorry, you have been blocked. Cloudflare Ray ID: 123abc",
+                hasChallengeForm = false,
+                hasTurnstile = false,
+            ),
+        )
+        assertTrue(
+            ChallengeAutoSaveProbe.isHardBlocked(
+                title = "",
+                bodySnippet = "Error 1020 Access denied Cloudflare",
+                hasChallengeForm = false,
+                hasTurnstile = false,
+            ),
+        )
+        assertFalse(
+            ChallengeAutoSaveProbe.isHardBlocked(
+                title = "Attention Required! | Cloudflare",
+                bodySnippet = "Sorry, you have been blocked\nYou are unable to access hanime1.me",
+                hasChallengeForm = false,
+                hasTurnstile = true,
+            ),
+        )
+        assertFalse(
+            ChallengeAutoSaveProbe.isHardBlocked(
+                title = "Attention Required! | Cloudflare",
+                bodySnippet = "Sorry, you have been blocked\nYou are unable to access hanime1.me",
+                hasChallengeForm = true,
+                hasTurnstile = false,
+            ),
+        )
+        assertFalse(
+            ChallengeAutoSaveProbe.isHardBlocked(
+                title = "Just a moment...",
+                bodySnippet = "Checking your browser before accessing hanime1.me",
+                hasChallengeForm = false,
+                hasTurnstile = false,
+            ),
+        )
+        assertFalse(
+            ChallengeAutoSaveProbe.isHardBlocked(
+                title = "Hanime1",
+                bodySnippet = "Powered by Cloudflare",
+                hasChallengeForm = false,
+                hasTurnstile = false,
+            ),
+        )
+        assertFalse(
+            ChallengeAutoSaveProbe.isHardBlocked(
+                title = "Forbidden",
+                bodySnippet = "Access denied",
+                hasChallengeForm = false,
+                hasTurnstile = false,
+            ),
+        )
+    }
+
+    @Test
+    fun completeChallengeTransactionFlushesAndReleasesVisibleGateBeforeSavingSession() {
+        val events = mutableListOf<String>()
+        ChallengeWebSessionGate.visibleActive = true
+        try {
+            completeChallengeTransaction(
+                flushCookies = {
+                    events += "flush"
+                    throw RuntimeException("cookie flush failed")
+                },
+                releaseVisibleBrowser = {
+                    events += "release"
+                    ChallengeWebSessionGate.visibleActive = false
+                },
+                saveSession = {
+                    assertFalse(ChallengeWebSessionGate.visibleActive)
+                    events += "save"
+                },
+                finishSuccess = {
+                    events += "finish"
+                },
+            )
+            assertEquals(listOf("flush", "release", "save", "finish"), events)
+        } finally {
+            ChallengeWebSessionGate.visibleActive = false
+        }
+    }
+
+    @Test
+    fun manualClearanceImportAcceptsOnlySafeSiteClearanceCookie() {
+        val policy = SiteChallengePolicy(descriptor)
+        assertEquals("cf-token-abc.123-xyz", policy.extractManualClearance("cf-token-abc.123-xyz"))
+        assertEquals(
+            "tok-1",
+            policy.extractManualClearance("Cookie: PHPSESSID=secret; cf_clearance=tok-1; ipb_member_id=42"),
+        )
+        val futureEpoch = (System.currentTimeMillis() / 1000L) + 3600L
+        val jsonExport = """
+            [
+              {"domain": ".gallery.example", "name": "PHPSESSID", "value": "secret", "path": "/", "expirationDate": $futureEpoch},
+              {"domain": ".evil.example", "name": "cf_clearance", "value": "wrong-host", "path": "/", "expirationDate": $futureEpoch},
+              {"domain": ".gallery.example", "name": "cf_clearance", "value": "json-token", "path": "/", "expirationDate": $futureEpoch}
+            ]
+        """.trimIndent()
+        assertEquals("json-token", policy.extractManualClearance(jsonExport, fromFile = true))
+        val netscapeExport = """
+            # Netscape HTTP Cookie File
+            #HttpOnly_.gallery.example	TRUE	/	TRUE	$futureEpoch	cf_clearance	netscape-token
+            .gallery.example	TRUE	/	TRUE	$futureEpoch	PHPSESSID	secret
+        """.trimIndent()
+        assertEquals("netscape-token", policy.extractManualClearance(netscapeExport, fromFile = true))
+        assertNull(policy.extractManualClearance("PHPSESSID=secret"))
+        assertNull(policy.extractManualClearance("bad token with space"))
+        assertNull(policy.extractManualClearance("cf-token-abc.123-xyz", fromFile = true))
+    }
+
+    @Test
+    fun sanitizeManualUserAgentValidatesAndFallsBack() {
+        assertEquals("DefaultUA/1.0", SiteChallengePolicy.sanitizeManualUserAgent("   ", "DefaultUA/1.0"))
+        assertEquals("CustomUA/2.0", SiteChallengePolicy.sanitizeManualUserAgent("  CustomUA/2.0  ", "DefaultUA/1.0"))
+        assertNull(SiteChallengePolicy.sanitizeManualUserAgent("Bad\r\nUA", "DefaultUA/1.0"))
+        assertNull(SiteChallengePolicy.sanitizeManualUserAgent("a".repeat(513), "DefaultUA/1.0"))
+    }
 }

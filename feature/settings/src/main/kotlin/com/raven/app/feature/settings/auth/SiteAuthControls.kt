@@ -30,6 +30,7 @@ internal fun AuthActions(
     onPrimaryAction: () -> Unit,
     onRestart: () -> Unit,
     onOpenExternalBrowser: () -> Unit,
+    onOpenManualImport: () -> Unit = {},
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -61,6 +62,15 @@ internal fun AuthActions(
             onClick = onOpenExternalBrowser,
             modifier = Modifier.testTag("site_auth_external_browser_button"),
         )
+        if (verificationMode == VerificationMode.CHALLENGE) {
+            SettingsSecondaryButton(
+                text = "手动导入凭证",
+                icon = RavenIcons.Outlined.Cookie,
+                enabled = phase != SiteAuthPhase.VERIFYING,
+                onClick = onOpenManualImport,
+                modifier = Modifier.testTag("site_auth_manual_import_button"),
+            )
+        }
     }
 }
 
@@ -76,6 +86,7 @@ internal fun AuthStatus(
     onPrimaryAction: () -> Unit,
     onRestart: () -> Unit,
     onOpenExternalBrowser: () -> Unit,
+    onOpenManualImport: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -86,7 +97,7 @@ internal fun AuthStatus(
     ) {
         Text(
             text = if (verificationMode == VerificationMode.CHALLENGE) {
-                "请在下方页面手动完成 $siteDisplayName 的安全验证，通过后点击「保存验证状态」。仅保存非身份 cf_clearance 凭证，退出即清空临时 WebView 数据。"
+                "请在下方页面手动完成 $siteDisplayName 的安全验证，通过后点击「保存验证状态」。若内置页无法通过，可点「用浏览器打开」完成后再「手动导入凭证」（仅保存非身份 cf_clearance）。"
             } else {
                 "请在下方完成验证并登录。若使用外部浏览器，返回账号页选择「从浏览器导入 Cookie」。"
             },
@@ -102,6 +113,14 @@ internal fun AuthStatus(
                 .testTag("site_auth_status_text"),
         )
 
-        AuthActions(verificationMode, phase, browserAvailable, onPrimaryAction, onRestart, onOpenExternalBrowser)
+        AuthActions(
+            verificationMode,
+            phase,
+            browserAvailable,
+            onPrimaryAction,
+            onRestart,
+            onOpenExternalBrowser,
+            onOpenManualImport,
+        )
     }
 }

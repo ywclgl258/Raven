@@ -1,5 +1,6 @@
 package com.raven.app.feature.settings.auth
 
+import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
@@ -45,10 +46,13 @@ internal fun SiteAuthSession.persistLoginChallengeSession(
     syncClearanceToChallengeProfile(origin, clearance)
 }
 
-private fun syncClearanceToChallengeProfile(origin: String, clearance: String) {
-    if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
+internal fun syncClearanceToChallengeProfile(origin: String, clearance: String) {
     runCatching {
-        val manager = ProfileStore.getInstance().getOrCreateProfile(CHALLENGE_WEB_PROFILE).cookieManager
+        val manager = if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            ProfileStore.getInstance().getOrCreateProfile(CHALLENGE_WEB_PROFILE).cookieManager
+        } else {
+            CookieManager.getInstance()
+        }
         manager.setCookie(origin, "${ChallengeSession.COOKIE_NAME}=$clearance; Path=/; Secure")
         manager.flush()
     }

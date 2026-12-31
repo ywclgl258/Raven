@@ -14,7 +14,14 @@ use raven_shared_kit::{
 
 const SITE_ID: &str = "manwa2";
 const BASE_URL: &str = "https://manwauu.cc";
-const ALLOWED_HOSTS: &[&str] = &["manwauu.cc", "www.manwauu.cc"];
+const ALLOWED_HOSTS: &[&str] = &[
+    "manwauu.cc",
+    "www.manwauu.cc",
+    "www.mwli.cc",
+    "mwli.cc",
+    "www.manwack.cc",
+    "manwack.cc",
+];
 const MEDIA_HOSTS: &[&str] = &[
     "tu.mwzu.cc",
     "svip.mwtt.cc",
@@ -23,6 +30,7 @@ const MEDIA_HOSTS: &[&str] = &[
     "mwzu.cc",
     "mwtt.cc",
     "mwre.cc",
+    "mwtusi.cc",
 ];
 const DEFAULT_CDN: &str = "https://tu.mwzu.cc";
 const PAGE_SIZE: u32 = 20;

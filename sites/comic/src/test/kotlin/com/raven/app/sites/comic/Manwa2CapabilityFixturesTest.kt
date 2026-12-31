@@ -180,4 +180,17 @@ class Manwa2CapabilityFixturesTest {
         assertEquals(null, headers["Authorization"])
         assertEquals(null, headers["Cookie"])
     }
+
+    @Test
+    fun `manwa2 host routing accepts redirect to active mwli mirror`() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onUrlText(
+            "$base/cate?page=1",
+            "<html></html>",
+            finalUrl = "https://www.mwli.cc/cate?page=1",
+        )
+        val plugin = Manwa2SitePlugin(http)
+        assertTrue(plugin.descriptor.matchesHost("www.mwli.cc"))
+        assertEquals("www.mwli.cc", plugin.resolveActualHost())
+    }
 }

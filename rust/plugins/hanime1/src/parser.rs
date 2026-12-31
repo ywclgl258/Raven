@@ -277,15 +277,28 @@ fn parse_tags(kit: &dyn KitOps, html: &str) -> Vec<String> {
 }
 
 fn parse_detail_streams(kit: &dyn KitOps, html: &str, base_url: &str) -> Vec<ParsedStream> {
-    let mut nodes = kit.html_select_html(html, "video#player source[src], video source[src]");
+    let mut nodes = kit.html_select_html(
+        html,
+        "video#player source[src], video#player source[data-src], video source[src], video source[data-src]",
+    );
     if nodes.is_empty() {
-        nodes = kit.html_select_html(html, "video#player[src], video[src]");
+        nodes = kit.html_select_html(
+            html,
+            "video#player[src], video#player[data-src], video[src], video[data-src]",
+        );
     }
 
     let mut seen_urls = HashSet::new();
     let mut parsed = Vec::new();
     for node_html in nodes {
-        let Some(raw_src) = kit.html_select_first_attr(&node_html, "source, video", "src") else {
+        let Some(raw_src) = kit
+            .html_select_first_attr(&node_html, "source, video", "src")
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                kit.html_select_first_attr(&node_html, "source, video", "data-src")
+                    .filter(|s| !s.trim().is_empty())
+            })
+        else {
             continue;
         };
         let Some(resolved) = kit.resolve_url(base_url, &raw_src) else {

@@ -53,8 +53,10 @@ internal abstract class AlbumRoutes(descriptor: SiteDescriptor, val imageSelecto
 
     open fun validateHeading(heading: String, location: String) = Unit
 
-    private val imagesOnly = ImageExtractionSpec.DomImages(
-        containerSelectors = emptyList(), imageSelector = imageSelector, excludedContainerSelectors = emptyList(),
+    open val excludedImageContainers: List<String> = emptyList()
+
+    private val imagesOnly get() = ImageExtractionSpec.DomImages(
+        containerSelectors = emptyList(), imageSelector = imageSelector, excludedContainerSelectors = excludedImageContainers,
     )
 
     fun images(page: GalleryHttpPage): List<String> {
@@ -72,9 +74,14 @@ internal abstract class AlbumRoutes(descriptor: SiteDescriptor, val imageSelecto
 
     fun images(doc: Document): List<String> {
         validateHeading(doc.selectFirst("h1")?.text().orEmpty(), doc.location())
-        return doc.select(imageSelector).mapNotNull(::image).distinct().ifEmpty {
-            throw SiteException.ParseError("图集分页没有可浏览的图片", descriptor.id)
-        }
+        val excluded = excludedImageContainers.takeIf { it.isNotEmpty() }?.joinToString(", ")
+        return doc.select(imageSelector)
+            .filter { excluded == null || it.closest(excluded) == null }
+            .mapNotNull(::image)
+            .distinct()
+            .ifEmpty {
+                throw SiteException.ParseError("图集分页没有可浏览的图片", descriptor.id)
+            }
     }
 
     fun checkedPages(count: Int, url: (Int) -> String): List<String> {

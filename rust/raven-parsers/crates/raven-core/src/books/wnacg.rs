@@ -405,6 +405,85 @@ pub(super) fn slides(input: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn fnv32(input: &str) -> u32 {
+    let mut h = 2166136261u32;
+    for b in input.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    h
+}
+
+fn decode_wnacg_path(b64: &str, k1: u32, idx: u32) -> Option<String> {
+    use base64::Engine as _;
+    let mut bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    let mut x = k1 ^ idx.wrapping_mul(2654435761);
+    if x == 0 {
+        x = 0x9E3779B9;
+    }
+    for byte in &mut bytes {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        *byte ^= (x & 0xFF) as u8;
+    }
+    String::from_utf8(bytes).ok()
+}
+
+fn strip_trailing_comma(array: &str) -> String {
+    if let Some(prefix) = array[..array.len() - 1].trim_end().strip_suffix(',') {
+        format!("{prefix}]")
+    } else {
+        array.to_owned()
+    }
+}
+
+fn json_array_field(object: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let (prefix, field) = object.split_once(&needle)?;
+    if !prefix.trim_end().ends_with(['{', ',']) {
+        return None;
+    }
+    let value = field.trim_start().strip_prefix(':')?.trim_start();
+    if !value.starts_with('[') {
+        return None;
+    }
+    let array = balanced(value, b'[', b']')?;
+    if !value[array.len()..].trim_start().starts_with([',', '}']) {
+        return None;
+    }
+    Some(strip_trailing_comma(array))
+}
+
+fn json_string_field(object: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let (prefix, field) = object.split_once(&needle)?;
+    if !prefix.trim_end().ends_with(['{', ',']) {
+        return None;
+    }
+    let value = field.trim_start().strip_prefix(':')?.trim_start();
+    if !value.starts_with('"') {
+        return None;
+    }
+    let mut escaped = false;
+    let mut end = None;
+    for (idx, ch) in value.char_indices().skip(1) {
+        if escaped {
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == '"' {
+            end = Some(idx + 1);
+            break;
+        }
+    }
+    let end = end?;
+    if !value[end..].trim_start().starts_with([',', '}']) {
+        return None;
+    }
+    serde_json::from_str(&value[..end]).ok()
+}
+
 fn slide_pages(html: &str) -> Result<Vec<String>, SlideError> {
     use SlideError::*;
     let (_, payload) = html.split_once("mReader.initData(").ok_or(MissingData)?;
@@ -429,14 +508,34 @@ fn slide_pages(html: &str) -> Result<Vec<String>, SlideError> {
     }
     // The reader uses a JavaScript array with an optional final comma.
     // Only strip that delimiter. Preserve commas/brackets inside the URLs.
-    let normalized;
-    let array = if let Some(prefix) = array[..array.len() - 1].trim_end().strip_suffix(',') {
-        normalized = format!("{prefix}]");
-        &normalized
-    } else {
-        array
-    };
-    serde_json::from_str(array).map_err(|_| InvalidArray)
+    let array = strip_trailing_comma(array);
+    let mut pages: Vec<String> = serde_json::from_str(&array).map_err(|_| InvalidArray)?;
+
+    // Decode anti-mirror encrypted continuation pages when h_sig matches wnacg.com.
+    const HOST: &str = "wnacg.com";
+    const SALT_A: &str = "rM9#kL2$vP7!qX4";
+    const SALT_B: &str = "wN5@cG8^tB3&zH6";
+    if let (Some(h_sig), Some(h_map_json), Some(p_enc_json)) = (
+        json_string_field(object, "h_sig"),
+        json_array_field(object, "h_map"),
+        json_array_field(object, "p_enc"),
+    ) {
+        let expected_sig = format!("{:08x}", fnv32(&format!("{HOST}|{SALT_B}")));
+        if h_sig == expected_sig {
+            let h_map: Vec<String> = serde_json::from_str(&h_map_json).map_err(|_| InvalidArray)?;
+            let p_enc: Vec<(usize, String)> =
+                serde_json::from_str(&p_enc_json).map_err(|_| InvalidArray)?;
+            let k1 = fnv32(&format!("{HOST}|{SALT_A}"));
+            let base_len = pages.len();
+            for (j, (h_idx, b64)) in p_enc.into_iter().enumerate() {
+                let host_prefix = h_map.get(h_idx).ok_or(InvalidArray)?;
+                let idx = u32::try_from(base_len + j).map_err(|_| InvalidArray)?;
+                let path = decode_wnacg_path(&b64, k1, idx).ok_or(InvalidArray)?;
+                pages.push(format!("{host_prefix}{path}"));
+            }
+        }
+    }
+    Ok(pages)
 }
 
 #[test]
@@ -500,6 +599,48 @@ fn slide_count_distinguishes_empty_data_from_reader_errors() {
         assert_eq!(slides(body.as_bytes()), Some(status.to_be_bytes().to_vec()));
     }
     assert!(slides(&[0xff]).is_none());
+}
+
+#[test]
+fn slide_pages_decode_p_enc_when_h_sig_matches_and_preserve_preview_on_mismatch() {
+    use base64::Engine as _;
+    let k1 = fnv32("wnacg.com|rM9#kL2$vP7!qX4");
+    let h_sig = format!("{:08x}", fnv32("wnacg.com|wN5@cG8^tB3&zH6"));
+    let encode = |path: &str, idx: u32| {
+        let mut x = k1 ^ idx.wrapping_mul(2654435761);
+        if x == 0 {
+            x = 0x9E3779B9;
+        }
+        let enc: Vec<u8> = path
+            .bytes()
+            .map(|b| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                b ^ (x & 0xFF) as u8
+            })
+            .collect();
+        base64::engine::general_purpose::STANDARD.encode(enc)
+    };
+    let e2 = encode("/data/10/003.webp", 2);
+    let script = format!(
+        r#"mReader.initData({{"page_url":["//img2.wnimg1.ru/001.jpg","//img2.wnimg1.ru/002.jpg"],"h_map":["//img5.qy0.ru"],"h_sig":"{h_sig}","p_enc":[[0,"{e2}"]]}});"#
+    );
+    let bytes = slides(script.as_bytes()).unwrap();
+    let mut r = Reader(&bytes);
+    assert_eq!(r.int(), Some(3));
+    assert_eq!(r.text(), Some("//img2.wnimg1.ru/001.jpg"));
+    assert_eq!(r.text(), Some("//img2.wnimg1.ru/002.jpg"));
+    assert_eq!(r.text(), Some("//img5.qy0.ru/data/10/003.webp"));
+    assert!(r.finish().is_some());
+
+    let mismatched = script.replace(&h_sig, "00000000");
+    let bytes = slides(mismatched.as_bytes()).unwrap();
+    let mut r = Reader(&bytes);
+    assert_eq!(r.int(), Some(2));
+    assert_eq!(r.text(), Some("//img2.wnimg1.ru/001.jpg"));
+    assert_eq!(r.text(), Some("//img2.wnimg1.ru/002.jpg"));
+    assert!(r.finish().is_some());
 }
 
 #[cfg(test)]

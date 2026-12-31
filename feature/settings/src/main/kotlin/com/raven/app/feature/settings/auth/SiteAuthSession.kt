@@ -43,6 +43,7 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
     var pageProgress by mutableIntStateOf(0)
     var webSessionNonce by mutableIntStateOf(0)
     var browserAvailable by mutableStateOf(true)
+    var manualImportOpen by mutableStateOf(false)
 
     @Volatile var browser: WebView? = null
     @Volatile var browserPrepared = false
@@ -138,6 +139,7 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
                 pageProgress = pageProgress,
                 webSessionNonce = webSessionNonce,
                 browserAvailable = browserAvailable,
+                manualImportOpen = manualImportOpen,
             ),
             actions = SiteAuthContentActions(
                 onClose = {
@@ -155,6 +157,10 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
                 onOpenExternalBrowser = ::openInExternalBrowser,
                 createWebView = ::createSecureWebView,
                 onReleaseWebView = { releaseBrowser(it) },
+                onOpenManualImport = { manualImportOpen = true },
+                onDismissManualImport = { manualImportOpen = false },
+                onExtractManualImportFile = { text -> challengePolicy?.extractManualClearance(text, fromFile = true) },
+                onSubmitManualImport = ::importManualChallenge,
             ),
         )
     }

@@ -30,7 +30,7 @@ fn wp_cfg() -> WordPressSiteConfig<'static> {
         title_selector: "h2 a, h3 a",
         link_selector: "h2 a[href], h3 a[href], a[href]",
         image_selector: "img",
-        content_image_selector: ".article-fulltext img, .article-content img, [itemprop=\"articleBody\"] img, img",
+        content_image_selector: ".article-fulltext img, .article-content img, [itemprop=\"articleBody\"] img",
         next_page_selector: "a.pagination-next, a[rel=\"next\"], a[title=\"Next\"]",
         pagination_link_selector: ".pagination a",
         ignored_url_substrings: &["avatar", "gravatar", "logo", "emoji", "smilies", "data:image"],

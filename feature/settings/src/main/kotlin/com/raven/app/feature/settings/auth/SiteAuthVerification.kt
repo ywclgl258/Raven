@@ -3,7 +3,9 @@ package com.raven.app.feature.settings.auth
 import android.app.Activity
 import android.webkit.WebView
 import androidx.lifecycle.lifecycleScope
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.ChallengeSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -17,12 +19,29 @@ internal fun SiteAuthSession.collectChallengeClearance(currentUrl: String): Stri
     return activeChallenge.extractClearanceCookie(listOf(manager.getCookie(currentUrl)))
 }
 
+internal fun completeChallengeTransaction(
+    flushCookies: () -> Unit,
+    releaseVisibleBrowser: () -> Unit,
+    saveSession: () -> Unit,
+    finishSuccess: () -> Unit,
+) {
+    try {
+        flushCookies()
+    } catch (error: RuntimeException) {
+        RavenLog.w("SiteAuth", "Unable to flush WebView cookies (${error.javaClass.simpleName})")
+    }
+    releaseVisibleBrowser()
+    saveSession()
+    finishSuccess()
+}
+
 internal fun SiteAuthSession.completeChallenge() {
     val web = browser?.takeIf(::isCurrent) ?: return
     if (challengeLoadFailed) return
     val pageUrl = web.url ?: return
     val page = authHttpsUrl(pageUrl) ?: return
     val store = sessionStore
+    val manager = cookieManager
     val clearance = collectChallengeClearance(pageUrl)
     val userAgent = runCatching { web.settings.userAgentString }.getOrNull().orEmpty().trim()
     if (clearance.isNullOrBlank() || userAgent.isBlank()) {
@@ -34,20 +53,74 @@ internal fun SiteAuthSession.completeChallenge() {
         return
     }
     val hints = challengeClientHints
-    store.saveChallengeSession(
-        siteId = plugin.id,
-        session = ChallengeSession(
-            clearanceCookie = clearance,
-            userAgent = userAgent,
-            updatedAt = System.currentTimeMillis(),
-            issuingOrigin = page.newBuilder().encodedPath("/").query(null).fragment(null).build().toString(),
-            secChUa = hints?.secChUa,
-            secChUaMobile = hints?.secChUaMobile,
-            secChUaPlatform = hints?.secChUaPlatform,
-        ),
+    val session = ChallengeSession(
+        clearanceCookie = clearance,
+        userAgent = userAgent,
+        updatedAt = System.currentTimeMillis(),
+        issuingOrigin = page.newBuilder().encodedPath("/").query(null).fragment(null).build().toString(),
+        secChUa = hints?.secChUa,
+        secChUaMobile = hints?.secChUaMobile,
+        secChUaPlatform = hints?.secChUaPlatform,
     )
-    activity.setResult(Activity.RESULT_OK)
-    activity.finish()
+    completeChallengeTransaction(
+        flushCookies = { manager?.flush() },
+        releaseVisibleBrowser = { releaseBrowser(web) },
+        saveSession = { store.saveChallengeSession(siteId = plugin.id, session = session) },
+        finishSuccess = {
+            activity.setResult(Activity.RESULT_OK)
+            activity.finish()
+        },
+    )
+}
+
+internal fun SiteAuthSession.importManualChallenge(rawCookie: String, rawUserAgent: String): String? {
+    if (verificationMode != VerificationMode.CHALLENGE) return "当前模式不支持导入安全验证凭证。"
+    val activeChallenge = challengePolicy ?: return "当前站点不支持安全验证凭证导入。"
+    val clearance = try {
+        activeChallenge.extractManualClearance(rawCookie, fromFile = false)
+    } catch (error: IllegalArgumentException) {
+        return error.message ?: "Cookie 内容格式无效，请重新粘贴或导出。"
+    }
+    if (clearance.isNullOrBlank()) {
+        return "未检测到有效的 cf_clearance 凭证，请粘贴 cf_clearance 或选择本站导出的 cookies.txt / JSON 文件。"
+    }
+    val fallbackUa = runCatching { browser?.settings?.userAgentString }.getOrNull().orEmpty().trim()
+        .ifEmpty { SiteNetworkProfile.DEFAULT_MOBILE_UA }
+    val userAgent = SiteChallengePolicy.sanitizeManualUserAgent(rawUserAgent, fallbackUa)
+        ?: return "User-Agent 格式无效，请检查后重试。"
+    val store = sessionStore ?: return "加密会话存储不可用，请重启应用后重试。"
+    val origin = authHttpsUrl(activeChallenge.startUrl)
+        ?.newBuilder()?.encodedPath("/")?.query(null)?.fragment(null)?.build()?.toString()
+        ?: "${plugin.descriptor.baseUrl.trimEnd('/')}/"
+    val hints = if (rawUserAgent.isBlank() && browser != null) challengeClientHints else null
+    val session = ChallengeSession(
+        clearanceCookie = clearance,
+        userAgent = userAgent,
+        updatedAt = System.currentTimeMillis(),
+        issuingOrigin = origin,
+        secChUa = hints?.secChUa,
+        secChUaMobile = hints?.secChUaMobile,
+        secChUaPlatform = hints?.secChUaPlatform,
+    )
+    val currentWeb = browser
+    val manager = cookieManager
+    completeChallengeTransaction(
+        flushCookies = {
+            syncClearanceToChallengeProfile(origin, clearance)
+            manager?.flush()
+        },
+        releaseVisibleBrowser = {
+            if (currentWeb != null) releaseBrowser(currentWeb)
+            else ChallengeWebSessionGate.visibleActive = false
+        },
+        saveSession = { store.saveChallengeSession(siteId = plugin.id, session = session) },
+        finishSuccess = {
+            manualImportOpen = false
+            activity.setResult(Activity.RESULT_OK)
+            activity.finish()
+        },
+    )
+    return null
 }
 
 /** Best-effort `Sec-CH-UA*` capture; silently skipped when the WebView exposes no UA client hints. */
@@ -101,23 +174,59 @@ private fun parseClientHints(raw: String?): ChallengeClientHints? {
     )
 }
 
-private fun parseChallengeClean(raw: String?): Boolean {
-    val obj = runCatching { raw?.takeIf { it.isNotBlank() && it != "null" }?.let(::JSONObject) }.getOrNull() ?: return false
-    return ChallengeAutoSaveProbe.isClean(
+internal fun SiteAuthSession.inspectChallengeBlockedPage(web: WebView, expectedUrl: String) {
+    web.evaluateJavascript(CHALLENGE_STATE_JS) { raw ->
+        if (!isCurrent(web) || challengeLoadFailed || web.url != expectedUrl) return@evaluateJavascript
+        val state = parseChallengeState(raw) ?: return@evaluateJavascript
+        if (ChallengeAutoSaveProbe.isHardBlocked(
+                title = state.title,
+                bodySnippet = state.bodySnippet,
+                hasChallengeForm = state.hasChallengeForm,
+                hasTurnstile = state.hasTurnstile,
+            )
+        ) {
+            updateStatus(HARD_BLOCKED_MESSAGE, isError = true)
+        }
+    }
+}
+
+private data class ChallengePageState(
+    val title: String,
+    val hasChallengeForm: Boolean,
+    val hasTurnstile: Boolean,
+    val bodySnippet: String,
+)
+
+private fun parseChallengeState(raw: String?): ChallengePageState? {
+    val obj = runCatching { raw?.takeIf { it.isNotBlank() && it != "null" }?.let(::JSONObject) }.getOrNull() ?: return null
+    return ChallengePageState(
         title = obj.optString("t"),
         hasChallengeForm = obj.optBoolean("c"),
         hasTurnstile = obj.optBoolean("u"),
+        bodySnippet = obj.optString("b"),
+    )
+}
+
+private fun parseChallengeClean(raw: String?): Boolean {
+    val state = parseChallengeState(raw) ?: return false
+    return ChallengeAutoSaveProbe.isClean(
+        title = state.title,
+        hasChallengeForm = state.hasChallengeForm,
+        hasTurnstile = state.hasTurnstile,
     )
 }
 
 private const val AUTO_SAVE_DELAY_MS = 400L
+private const val HARD_BLOCKED_MESSAGE =
+    "当前网络路线或节点已被站点安全策略直接拦截（无验证框），请切换代理节点后点「重新加载」，或用浏览器打开后点击「手动导入凭证」。"
 private const val CLIENT_HINTS_JS =
     "(() => { try { const d = navigator.userAgentData; " +
         "return d ? {b: d.brands || [], m: !!d.mobile, p: d.platform || ''} : null; } catch (e) { return null; } })()"
 private const val CHALLENGE_STATE_JS =
     "(() => { try { return {t: document.title || '', " +
         "c: !!document.querySelector('#challenge-form,#cf-challenge-running,#challenge-stage,#challenge-error-text'), " +
-        "u: !!document.querySelector('#turnstile-wrapper,.cf-turnstile,[name=\"cf-turnstile-response\"],iframe[src*=\"challenges.cloudflare.com\"]')}; } catch (e) { return null; } })()"
+        "u: !!document.querySelector('#turnstile-wrapper,.cf-turnstile,[name=\"cf-turnstile-response\"],iframe[src*=\"challenges.cloudflare.com\"]'), " +
+        "b: (document.body && document.body.innerText ? document.body.innerText.slice(0, 2048) : '')}; } catch (e) { return null; } })()"
 
 internal fun SiteAuthSession.collectLoginCookies(): Map<String, String> {
     val activeAuth = authMode ?: return emptyMap()
@@ -209,6 +318,8 @@ internal fun SiteAuthSession.verifyTarget(web: WebView) {
                 }
             }
             if (isCurrent(web)) {
+                verificationJob = null
+                releaseBrowser(web)
                 activity.setResult(Activity.RESULT_OK)
                 activity.finish()
             }

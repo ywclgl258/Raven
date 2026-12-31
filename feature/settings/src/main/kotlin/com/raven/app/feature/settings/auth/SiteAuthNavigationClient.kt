@@ -92,6 +92,7 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
             } else {
                 updatePhase(SiteAuthPhase.FORUM)
                 updateStatus("请在页面中完成人工安全验证，完成后会自动保存并返回。", isError = false)
+                inspectChallengeBlockedPage(view, url)
             }
             return
         }
@@ -108,6 +109,7 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
                 if (activePolicy.acceptsPage(phase, url)) {
                     if (activePolicy.allowsChallenge && challengeHttpStatus in CHALLENGE_HTTP_CODES) {
                         updateStatus("请在下方页面完成安全验证…", isError = false)
+                        inspectChallengeBlockedPage(view, url)
                         return
                     }
                     updatePhase(SiteAuthPhase.TARGET_READY)
@@ -120,6 +122,7 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
                 if (forumErrorShown || !activePolicy.acceptsPage(phase, url)) return
                 if (activePolicy.allowsChallenge && challengeHttpStatus in CHALLENGE_HTTP_CODES) {
                     updateStatus("请先在下方页面完成浏览器安全验证，再继续登录。", isError = false)
+                    inspectChallengeBlockedPage(view, url)
                     return
                 }
                 val values = collectLoginCookies()

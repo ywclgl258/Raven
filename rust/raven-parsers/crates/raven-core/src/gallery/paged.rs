@@ -245,7 +245,24 @@ pub(super) fn parse(kind: i32, mut r: Reader<'_>) -> Option<Vec<u8>> {
         };
         refs(root, &selector(meta)?, &mut out)?;
         let media_css = album_selector(media)?;
-        let images = root.select(&media_css).collect::<Vec<_>>();
+        let excluded = if is_buondua {
+            Some(selector(
+                ".bottom-articles, .items-row, .footer, footer, .popular-item, .item-image",
+            )?)
+        } else {
+            None
+        };
+        let images = root
+            .select(&media_css)
+            .filter(|node| {
+                excluded.as_ref().is_none_or(|exc| {
+                    !node
+                        .ancestors()
+                        .filter_map(ElementRef::wrap)
+                        .any(|ancestor| exc.matches(&ancestor))
+                })
+            })
+            .collect::<Vec<_>>();
         put_int(&mut out, images.len() as i32);
         for node in images {
             image(Some(node), &mut out)?;
@@ -469,5 +486,39 @@ mod tests {
         assert_eq!(r.int(), Some(24));
         assert_eq!(r.int(), Some(0));
         assert_eq!(r.finish(), Some(()));
+    }
+
+    #[test]
+    fn buondua_detail_keeps_body_and_bare_photo_imgs_while_excluding_footer_cards() {
+        let html = r#"<h1>Sample (2 photos)</h1>
+            <div class="article-fulltext"><img src="/body.jpg"></div>
+            <img alt="Sample photo 2" src="/bare.jpg">
+            <div class="footer is-full">
+                <div class="popular-item"><div class="item-image">
+                    <a class="popunder" href="/related-1">
+                        <img alt="DJAWA Photo - Related (130 photos)" src="/footer.jpg">
+                    </a>
+                </div></div>
+            </div>
+            <div class="bottom-articles"><div class="items-row">
+                <img alt="DJAWA Photo - Bottom (20 photos)" src="/bottom.jpg">
+            </div></div>"#;
+        let mut data = Vec::new();
+        put_text(
+            &mut data,
+            "img[alt*=' photo '], .article-fulltext img, .article-content img, [itemprop=articleBody] img",
+        );
+        put_text(&mut data, html);
+        let bytes = crate::gallery::run(230, &data).unwrap();
+        let mut r = Reader(&bytes);
+        for _ in 0..3 {
+            r.text().unwrap();
+        }
+        assert_eq!(r.int(), Some(0));
+        assert_eq!(r.int(), Some(2));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.strings(), Some(vec!["/body.jpg"]));
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.strings(), Some(vec!["/bare.jpg"]));
     }
 }

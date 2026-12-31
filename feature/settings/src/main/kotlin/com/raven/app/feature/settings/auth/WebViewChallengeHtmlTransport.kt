@@ -2,6 +2,8 @@ package com.raven.app.feature.settings.auth
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.ProxyInfo
 import android.net.http.SslError
 import android.os.Build
 import android.os.Handler
@@ -83,6 +85,8 @@ internal class WebViewChallengeHtmlTransport(
     private val handler = Handler(Looper.getMainLooper())
     private val idleDestroy = Runnable { destroyWebView() }
     private val pendingFetches = ConcurrentHashMap<String, PendingFetch>()
+    private val webProxy = SiteAuthProxy()
+    private var proxyOverrideApplied = false
     private var webView: WebView? = null
     private var currentOrigin: String? = null
 
@@ -96,11 +100,18 @@ internal class WebViewChallengeHtmlTransport(
         val targetOrigin = originOf(target)
 
         val outcome = mutex.withLock {
+            val systemProxy = withContext(Dispatchers.IO) {
+                runCatching { context.getSystemService(ConnectivityManager::class.java)?.defaultProxy }.getOrNull()
+            }
             withContext(Dispatchers.Main.immediate) {
+                if (ChallengeWebSessionGate.visibleActive) {
+                    return@withContext DispatchOutcome.Completed(null)
+                }
                 if (ChallengeWebSessionGate.consumePurgeRequest()) purgeProfile()
                 if (sessionStore.getChallengeSession(request.siteId)?.isValid() != true) {
                     return@withContext DispatchOutcome.Completed(null)
                 }
+                applySystemProxy(systemProxy)
                 if (webView != null && currentOrigin == targetOrigin && !request.expandDom) {
                     return@withContext dispatchSameOriginFetch(request, target.toString())
                 }
@@ -378,18 +389,36 @@ internal class WebViewChallengeHtmlTransport(
         handler.postDelayed(idleDestroy, IDLE_DESTROY_MS)
     }
 
+    private suspend fun applySystemProxy(proxy: ProxyInfo?) {
+        if (ChallengeWebSessionGate.visibleActive) return
+        val hasStaticProxy = runCatching { proxy?.staticWebProxy() != null }.getOrDefault(false)
+        if (!hasStaticProxy && !proxyOverrideApplied) return
+        try {
+            webProxy.apply(proxy)
+            proxyOverrideApplied = hasStaticProxy
+        } catch (error: RuntimeException) {
+            RavenLog.w(TAG, "Unable to apply challenge WebView proxy (${error.javaClass.simpleName})")
+        }
+    }
+
     private fun destroyWebView() {
         if (pendingFetches.isNotEmpty()) {
             scheduleIdleDestroy()
             return
         }
         currentOrigin = null
-        val web = webView ?: return
+        val web = webView
         webView = null
-        runCatching {
-            web.stopLoading()
-            web.destroy()
-        }.onFailure { RavenLog.w(TAG, "Unable to dispose challenge WebView (${it.javaClass.simpleName})") }
+        if (web != null) {
+            runCatching {
+                web.stopLoading()
+                web.destroy()
+            }.onFailure { RavenLog.w(TAG, "Unable to dispose challenge WebView (${it.javaClass.simpleName})") }
+        }
+        if (proxyOverrideApplied) {
+            proxyOverrideApplied = false
+            if (!ChallengeWebSessionGate.visibleActive) webProxy.release()
+        }
     }
 
     private fun decodeJsString(raw: String?): String {

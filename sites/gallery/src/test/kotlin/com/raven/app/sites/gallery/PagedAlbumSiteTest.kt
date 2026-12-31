@@ -349,6 +349,38 @@ class PagedAlbumSiteTest {
     }
 
     @Test
+    fun buonDuaIgnoresRelatedAlbumThumbnailsWithPhotoInAlt() = runTest {
+        fun pageHtml(page: Int, range: IntRange) = """
+            <h1>Sample (103 photos) - ( Page $page / 6 )</h1>
+            <div class="article-fulltext">
+                ${range.joinToString("") { "<img src='https://i2.buondua.com/2026/58284/p-$it.jpeg' alt='Sample (103 photos) photo $page-${it - 1}'>" }}
+            </div>
+            <a href="$work?page=2">2</a>
+            <div class="footer is-full">
+                <div class="popular-item"><div class="item-image">
+                    <a class="popunder" href="/djawa-photo-24312">
+                        <img src="https://cdn.buondua.com/footer-related.jpg" alt="DJAWA Photo - Test (130 photos)">
+                    </a>
+                </div></div>
+            </div>
+            <div class="bottom-articles"><div class="items-row">
+                <a href="/other-999">
+                    <img src="https://cdn.buondua.com/bottom-related.jpg" alt="DJAWA Photo - Other (50 photos)">
+                </a>
+            </div></div>
+        """
+        http.stubHtml(work, pageHtml(1, 1..20))
+        http.stubHtml("$work?page=2", pageHtml(2, 21..40))
+        val source = requireNotNull(buon.gallerySource)
+        val detail = source.loadGalleryDetail(work)
+        assertEquals(103, detail.pageCount)
+        assertEquals(1, http.recordedRequests.size)
+        assertEquals("https://i2.buondua.com/2026/58284/p-20.jpeg", source.loadGalleryPage(detail, 20).imageUrl)
+        assertEquals("https://i2.buondua.com/2026/58284/p-21.jpeg", source.loadGalleryPage(detail, 21).imageUrl)
+        assertTrue(detail.pages.none { it.imageUrl.contains("related.jpg") })
+    }
+
+    @Test
     fun multiplePagesCannotSilentlyRepeatOrRedirect() = runTest {
         val source = requireNotNull(buon.gallerySource)
         val content = """<h1>Forest</h1><img alt="A photo 1-1" src="/a.jpg"><a href="$work?page=2">2</a>"""

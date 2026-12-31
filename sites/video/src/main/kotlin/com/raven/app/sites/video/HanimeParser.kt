@@ -193,14 +193,18 @@ internal object HanimeParser {
     }
 
     private fun parseDetailStreams(doc: Document, baseUrl: String): List<VideoStream> {
-        val sourceTags = doc.select("video#player source[src], video source[src]")
+        val sourceTags = doc.select(
+            "video#player source[src], video#player source[data-src], video source[src], video source[data-src]",
+        )
         val directVideoTags = if (sourceTags.isEmpty()) {
-            doc.select("video#player[src], video[src]")
+            doc.select("video#player[src], video#player[data-src], video[src], video[data-src]")
         } else {
             emptyList()
         }
         val candidates = (sourceTags.ifEmpty { directVideoTags }).mapNotNull { src ->
-            val rawUrl = src.attr("src").ifBlank { src.absUrl("src") }.trim()
+            val rawUrl = src.attr("src").trim()
+                .ifEmpty { src.attr("data-src").trim() }
+                .ifEmpty { src.absUrl("src").trim() }
             val resolved = VideoSiteSupport.resolveAbsolute(baseUrl, rawUrl)
             if (!resolved.startsWith("http")) return@mapNotNull null
             NativeVideoSource(resolved, src.attr("type").trim(), src.attr("size").trim())

@@ -92,6 +92,7 @@ internal fun SiteAuthContent(
         AuthStatus(
             colors, state.siteDisplayName, state.verificationMode, state.phase, state.statusMessage, state.statusIsError,
             state.browserAvailable, actions.onPrimaryAction, actions.onRestart, actions.onOpenExternalBrowser,
+            actions.onOpenManualImport,
         )
 
         if (state.pageProgress in 1..99) {
@@ -131,5 +132,14 @@ internal fun SiteAuthContent(
                 },
             )
         }
+    }
+
+    if (state.verificationMode == VerificationMode.CHALLENGE && state.manualImportOpen) {
+        ChallengeManualImportSheet(
+            siteDisplayName = state.siteDisplayName,
+            onExtractFile = actions.onExtractManualImportFile,
+            onSubmit = actions.onSubmitManualImport,
+            onDismiss = actions.onDismissManualImport,
+        )
     }
 }

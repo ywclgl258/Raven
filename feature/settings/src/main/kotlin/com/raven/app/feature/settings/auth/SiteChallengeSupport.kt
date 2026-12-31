@@ -3,6 +3,7 @@ package com.raven.app.feature.settings.auth
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.sitespi.ChallengeSession
+import com.raven.app.feature.settings.parseAllowedBrowserCookies
 import java.util.Locale
 
 /**
@@ -48,6 +49,24 @@ internal object ChallengeAutoSaveProbe {
         return normalized.isNotEmpty() &&
             challengeTitles.none { normalized.contains(it) } &&
             !hasChallengeForm && !hasTurnstile
+    }
+
+    fun isHardBlocked(
+        title: String,
+        bodySnippet: String,
+        hasChallengeForm: Boolean,
+        hasTurnstile: Boolean,
+    ): Boolean {
+        if (hasChallengeForm || hasTurnstile) return false
+        val normalizedTitle = title.trim().lowercase(Locale.ROOT)
+        val normalizedBody = bodySnippet.lowercase(Locale.ROOT)
+        val hasBlockCopy = normalizedBody.contains("sorry, you have been blocked") ||
+            (normalizedBody.contains("you are unable to access") && normalizedTitle.contains("attention required")) ||
+            (normalizedBody.contains("error 1020") && normalizedBody.contains("cloudflare"))
+        val hasProvider = normalizedTitle.contains("attention required") ||
+            normalizedTitle.contains("cloudflare") ||
+            normalizedBody.contains("cloudflare")
+        return hasBlockCopy && hasProvider
     }
 }
 
@@ -103,8 +122,37 @@ internal class SiteChallengePolicy(
         return null
     }
 
+    /**
+     * Parses a user-supplied `cf_clearance` token, Cookie header, JSON export, or Netscape
+     * `cookies.txt` export strictly for [allowedHosts], discarding every other cookie.
+     */
+    fun extractManualClearance(raw: String, fromFile: Boolean = false): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val parsed = parseAllowedBrowserCookies(
+            raw = trimmed,
+            allowedNames = setOf(ChallengeSession.COOKIE_NAME),
+            allowedHosts = allowedHosts,
+            fromFile = fromFile,
+        )
+        parsed[ChallengeSession.COOKIE_NAME]?.takeIf { it.isNotBlank() }?.let { return it }
+        if (fromFile) return null
+        val bare = trimmed.removePrefix("Cookie:").removePrefix("cookie:").trim()
+        if ('=' in bare || ';' in bare || '\n' in bare || '\r' in bare) return null
+        return bare.takeIf(SiteAuthPolicy::isSafeCookieValue)
+    }
+
     companion object {
+        private const val MAX_USER_AGENT_LENGTH = 512
+
         fun supportsChallenge(descriptor: SiteDescriptor): Boolean =
             SiteCapability.CHALLENGE_VERIFICATION in descriptor.capabilities
+
+        fun sanitizeManualUserAgent(raw: String?, fallback: String): String? {
+            val candidate = raw?.trim().orEmpty().ifEmpty { fallback.trim() }
+            if (candidate.isEmpty() || candidate.length > MAX_USER_AGENT_LENGTH) return null
+            if (candidate.any(Char::isISOControl)) return null
+            return candidate
+        }
     }
 }
