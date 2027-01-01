@@ -45,6 +45,9 @@ internal val settingsViewModelsModule: Module = module {
                 privacyLockStore = getOrNull(),
                 privateLibrary = getOrNull(),
                 appLockCoordinator = get(),
+                dohDns = getOrNull(),
+                rotationMonitor = getOrNull(),
+                weightedSelector = getOrNull(),
             ),
         )
     }

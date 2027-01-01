@@ -8,6 +8,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.security.SessionVault
+import com.raven.app.core.sitespi.BackupMediaCdnPolicy
 import com.raven.app.core.sitespi.ChallengeHtmlTransport
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteRegistry
@@ -42,7 +43,20 @@ val coreNetworkModule: Module = module {
     single { ApplicationScope(dispatchers = get()) } bind CoroutineScope::class
     single<CoroutineScope>(NetworkQualifiers.APPLICATION_SCOPE) { get<ApplicationScope>() }
 
-    single { Ipv4FirstDns() } bind Dns::class
+    single { ConfigurableDohDns(context = androidContext()) }
+    single {
+        val doh = get<ConfigurableDohDns>()
+        Ipv4FirstDns(delegate = doh).also { dns ->
+            doh.setOnPresetChanged {
+                dns.invalidateAll()
+                getOrNull<NetworkMonitor>()?.invalidateRoute()
+            }
+        }
+    } bind Dns::class
+    single { SiteRotationMonitor() }
+    single { ImageLoadStats() }
+    single { MirrorLatencyWeightedSelector() }
+    single { BackupMediaCdnPolicy { get<NetworkMonitor>().backupMediaCdnEnabled.value } }
     single { SystemProxySelector() } bind ProxySelector::class
     single { RateLimitLog() }
     single { PeerTracker() }
@@ -138,6 +152,7 @@ val coreNetworkModule: Module = module {
             siteRegistryProvider = { get<SiteRegistry>() },
             dispatchers = get(),
             errorReporter = getOrNull(),
+            rotationMonitor = get(),
         )
     }
 
@@ -175,6 +190,7 @@ val coreNetworkModule: Module = module {
             siteRegistryProvider = { get<SiteRegistry>() },
             memoryCacheBytes = memoryCacheBytes,
             diskCacheBytes = diskCacheBytes,
+            imageLoadStats = get(),
         )
     }
 
@@ -199,6 +215,10 @@ val coreNetworkModule: Module = module {
             hostPacer = get(),
             mediaRedirectCache = get(),
             siteRegistryProvider = { get<SiteRegistry>() },
+            rotationMonitor = get(),
+            dohDns = get(),
+            imageLoadStats = get(),
+            weightedSelector = get(),
         )
     }
 }

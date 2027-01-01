@@ -36,10 +36,10 @@ internal object SiteManifest {
     /** Every live site exactly once; group declaration order drives switcher order. */
     val entries: List<SiteManifestEntry> = listOf(
         // Video (13, including anime)
-        entry(SiteId.HANIME1, SiteGroup.VIDEO, "hanime1.me"),
+        entry(SiteId.HANIME1, SiteGroup.VIDEO, "hanime1.me", "hanimeone.me"),
         entry(SiteId.R34V, SiteGroup.VIDEO, "rule34video.com"),
         entry(SiteId.IWARA, SiteGroup.VIDEO, "www.iwara.tv", "iwara.tv"),
-        entry(SiteId.MISSAV, SiteGroup.VIDEO, "missav.ws", "missav.media"),
+        entry(SiteId.MISSAV, SiteGroup.VIDEO, "missav.ws", "missav.media", "missav.live", "missav123.com"),
         entry(SiteId.ROUVIDEO, SiteGroup.VIDEO, "rou.video"),
         entry(SiteId.PORNHUB, SiteGroup.VIDEO, "www.pornhub.com", "pornhub.com"),
         entry(SiteId.HOHOJ, SiteGroup.VIDEO, "hohoj.tv"),

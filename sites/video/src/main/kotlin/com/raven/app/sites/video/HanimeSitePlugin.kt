@@ -15,8 +15,10 @@ import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.FeedSource
+import com.raven.app.core.sitespi.HostRouter
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
+import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -31,17 +33,26 @@ class HanimeSitePlugin @JvmOverloads constructor(
     private val http: HttpClientAdapter,
     private val sessionStore: SiteSessionStore,
     private val rateLimitBackoffMs: Long = 1_000L,
+    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val useBackupMediaCdn: () -> Boolean = { false },
 ) : SitePlugin {
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
+
+    override val hostRouter: HostRouter = MirrorLeaseRouter(
+        hosts = descriptor.allHosts,
+        clockMs = clockMs,
+    )
+
     override suspend fun workFeatures() = VideoSiteSupport.embeddedDiscussion
 
     override val feedSource: FeedSource =
-        buildHanimeFeedSource(http, sessionStore, rateLimitBackoffMs, DESCRIPTOR)
+        buildHanimeFeedSource(http, sessionStore, hostRouter, rateLimitBackoffMs, DESCRIPTOR, useBackupMediaCdn)
 
     override val searchSource: SearchSource = buildHanimeSearchSource(DESCRIPTOR, feedSource)
 
-    override val videoSource: VideoSource = buildHanimeVideoSource(http, rateLimitBackoffMs, DESCRIPTOR)
+    override val videoSource: VideoSource =
+        buildHanimeVideoSource(http, hostRouter, rateLimitBackoffMs, DESCRIPTOR, useBackupMediaCdn)
 
     override val accountWriter = hanimeWriter(http, sessionStore)
     override val authProvider: AuthProvider = HanimeAuthProvider(http, sessionStore)
@@ -50,6 +61,8 @@ class HanimeSitePlugin @JvmOverloads constructor(
 
     companion object {
         const val BASE_URL: String = "https://hanime1.me"
+        const val PRIMARY_MEDIA_CDN_HOST: String = "vdownload.hembed.com"
+        const val BACKUP_MEDIA_CDN_HOST: String = "1497203185.rsc.cdn77.org"
 
         val sortKeyMap: Map<String, String> = mapOf(
             "recent" to "最新上市",
@@ -91,6 +104,7 @@ class HanimeSitePlugin @JvmOverloads constructor(
             shortName = "Hanime1",
             primaryKind = MediaKind.VIDEO,
             defaultHost = "hanime1.me",
+            mirrorHosts = listOf("hanimeone.me"),
             capabilities = setOf(
                 SiteCapability.FEED,
                 SiteCapability.EXPLORE,
@@ -101,10 +115,11 @@ class HanimeSitePlugin @JvmOverloads constructor(
                 SiteCapability.COMMENTS,
                 SiteCapability.RELATED,
                 SiteCapability.AUTH,
+                SiteCapability.MIRRORS,
                 SiteCapability.STREAM_QUALITIES,
                 SiteCapability.CHALLENGE_VERIFICATION,
             ),
-            accessNote = "部分页面受 Cloudflare 安全验证保护，遇到验证提示时点击「打开安全验证」手动完成即可。",
+            accessNote = "部分页面受 Cloudflare 安全验证保护，部分地区（如日本节点）可能被站方屏蔽；可切换非受限节点、尝试镜像域名，或在提示时点击「打开安全验证」手动完成。",
             feedSorts = listOf(
                 FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.VIEWS_TODAY, FeedSort.VIEWS_WEEK,
                 FeedSort.VIEWS_MONTH, FeedSort.LIKES, FeedSort.POPULAR, FeedSort.DURATION,
@@ -141,7 +156,7 @@ class HanimeSitePlugin @JvmOverloads constructor(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "$BASE_URL/",
                 mediaReferer = "$BASE_URL/",
-                mediaDomains = setOf("hanime1.me", "hembed.com"),
+                mediaDomains = setOf("hanime1.me", "hanimeone.me", "hembed.com", BACKUP_MEDIA_CDN_HOST),
                 useBrowserChallengeHtml = true,
             ),
         )

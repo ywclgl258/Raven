@@ -100,4 +100,22 @@ class NovelTtsSourceStoreTest {
         assertFalse(store.hasConfig())
         assertNull(store.load())
     }
+
+    @Test
+    fun `edge tts saves and loads configured without url or api key`() {
+        val store = NovelTtsSourceStore(SoftwareAesGcmVaultCipher(), InMemoryVaultStorage())
+        val saved = store.save(
+            NovelTtsSourceConfig(kind = NovelTtsSourceKind.EDGE_TTS),
+            apiKey = null,
+        )
+        assertTrue(saved.isConfigured)
+        assertEquals("", saved.endpointUrl)
+        assertEquals("", saved.sealedApiKey)
+        assertEquals(NovelTtsSourceStore.DEFAULT_EDGE_VOICE_ID, saved.selectedVoiceId)
+        assertTrue(saved.voiceIds.isNotEmpty())
+        val loaded = store.load()!!
+        assertEquals(NovelTtsSourceKind.EDGE_TTS, loaded.kind)
+        assertTrue(loaded.isConfigured)
+        assertNull(store.apiKey())
+    }
 }

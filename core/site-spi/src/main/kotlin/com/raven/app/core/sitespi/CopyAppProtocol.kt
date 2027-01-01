@@ -17,6 +17,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 /**
  * Shared CopyManga 3.1.1 protocol primitives, request signing, 210 risk classification,
@@ -37,6 +38,14 @@ object CopyAppProtocol {
         "api.2026copy.com",
         "api.mangacopy.com",
         "mapi.mangacopy.com",
+    )
+
+    val COPY_WEB_LOGIN_HOSTS: List<String> = listOf(
+        "www.copy20.com",
+        "www.mangacopy.com",
+        "www.copymanga.com",
+        "www.copy4000.com",
+        "www.copy5000.com",
     )
 
     val COPY_MIRROR_HOSTS: List<String> = listOf(
@@ -86,6 +95,21 @@ object CopyAppProtocol {
         "限制会自动解除",
         "copy4000.com/download",
     )
+
+    private val WRONG_CREDENTIAL_KEYWORDS = listOf(
+        "密码错误",
+        "密碼錯誤",
+        "用户名或密码",
+        "用戶名或密碼",
+        "账号不存在",
+        "帳號不存在",
+        "invalid password",
+        "incorrect password",
+    )
+
+    private const val COPY_WEB_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
 
     fun md5Hex(input: String): String =
         MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
@@ -363,6 +387,131 @@ object CopyAppProtocol {
 
     fun isIpOrClientBlocked210(code: Int, message: String): Boolean =
         code == 210 || IP_BLOCKED_KEYWORDS.any { message.contains(it, ignoreCase = true) }
+
+    fun isIpBlockedMessage(message: String?): Boolean {
+        val text = message.orEmpty()
+        return text.isNotEmpty() && (
+            "出口 IP 触发风控限制" in text ||
+                IP_BLOCKED_KEYWORDS.any { text.contains(it, ignoreCase = true) }
+            )
+    }
+
+    fun formatCopyLoginError(
+        code: Int,
+        message: String,
+        siteId: SiteId,
+        displayName: String,
+    ): SiteException {
+        if (isIpOrClientBlocked210(code, message)) {
+            return SiteException.Forbidden(
+                isChallenge = true,
+                message = "${displayName}出口 IP 触发风控限制（非账号密码错误），请切换代理或节点后重试：${message.ifBlank { "HTTP $code" }}",
+                siteId = siteId,
+            )
+        }
+        return parseApiErrorOrNull(code, message, siteId)
+            ?: SiteException.AuthRequired("${displayName}登录失败：${message.ifBlank { "HTTP $code" }}", siteId = siteId)
+    }
+
+    fun shouldFallbackToWebLogin(error: Throwable): Boolean {
+        if (error is CancellationException || error is SiteException.Cancelled) return false
+        val msg = error.message.orEmpty()
+        if (WRONG_CREDENTIAL_KEYWORDS.any { msg.contains(it, ignoreCase = true) }) return false
+        return error is SiteException.Network ||
+            error is SiteException.TlsError ||
+            error is SiteException.RateLimited ||
+            error is SiteException.Forbidden ||
+            error is SiteException.ParseError ||
+            error is SiteException.AuthRequired
+    }
+
+    fun buildCopyWebLoginHeaders(host: String): Map<String, String> = mapOf(
+        "User-Agent" to COPY_WEB_UA,
+        "Accept" to "application/json, text/plain, */*",
+        "platform" to "2",
+        "Origin" to "https://$host",
+        "Referer" to "https://$host/web/login/loginByAccount?url=person%2Fhome",
+        "Sec-Fetch-Site" to "same-origin",
+        "Sec-Fetch-Mode" to "cors",
+        "Sec-Fetch-Dest" to "empty",
+        "Cookie" to "webp=1",
+        "Accept-Language" to "zh-CN,zh;q=0.9,en-US;q=0.8",
+    )
+
+    /**
+     * Fallback desktop web login channel (`POST https://{host}/api/kb/web/login`),
+     * strictly confined to pinned [COPY_WEB_LOGIN_HOSTS]. Returns `(displayName, token)`.
+     */
+    suspend fun postCopyWebLogin(
+        httpClient: HttpClientAdapter,
+        username: String,
+        password: String,
+        siteId: SiteId,
+        displayName: String,
+        json: Json,
+        hosts: List<String> = COPY_WEB_LOGIN_HOSTS,
+    ): Pair<String, String> {
+        val salt = SecureRandom().nextInt(900_000) + 100_000
+        val encoded = encodeLoginPassword(password, salt)
+        var lastFailure: SiteException? = null
+        for (host in hosts) {
+            require(isPinnedApiHost(host, COPY_WEB_LOGIN_HOSTS)) {
+                "Refusing to post web login credentials to non-pinned host: $host"
+            }
+            val headers = buildCopyWebLoginHeaders(host)
+            assertPinnedCredentialHost(host, headers.filterKeys { !it.equals("Cookie", ignoreCase = true) }, COPY_WEB_LOGIN_HOSTS)
+            val response = try {
+                httpClient.postForm(
+                    url = "https://$host/api/kb/web/login",
+                    fields = mapOf(
+                        "username" to username,
+                        "password" to encoded,
+                        "salt" to salt.toString(),
+                        "platform" to "2",
+                        "version" to "2025.12.10",
+                        "source" to "freeSite",
+                    ),
+                    siteId = siteId,
+                    headers = headers,
+                    followRedirects = false,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (se: SiteException) {
+                lastFailure = se
+                if (se is SiteException.Network || se is SiteException.TlsError || se is SiteException.RateLimited) {
+                    continue
+                }
+                throw se
+            } catch (e: Exception) {
+                lastFailure = SiteException.Network(
+                    message = "${displayName}网页通道登录失败：${e.message ?: "未知错误"}",
+                    siteId = siteId,
+                    cause = e,
+                )
+                continue
+            }
+            val root = runCatching { json.parseToJsonElement(response.bodyText()).jsonObject }.getOrNull()
+            val code = root?.safeInt("code")
+            val msg = root?.safeString("message")?.ifBlank { root.safeString("detail") }.orEmpty()
+            val effectiveCode = if (response.isSuccessful) code ?: 200 else response.code
+            if (response.isSuccessful && effectiveCode == 200 && root != null) {
+                val results = root.safeObject("results")
+                    ?: throw SiteException.ParseError("${displayName}网页登录结果为空", siteId = siteId)
+                val token = results.safeString("token").takeIf { it.isNotBlank() }
+                    ?: throw SiteException.AuthRequired("${displayName}网页登录未返回有效令牌", siteId = siteId)
+                val resolvedName = results.safeString("nickname")
+                    .ifBlank { results.safeString("username") }
+                    .ifBlank { username }
+                return resolvedName to token
+            }
+            val mapped = formatCopyLoginError(effectiveCode, msg, siteId, displayName)
+            lastFailure = mapped
+            if (response.code == 429 || response.code in 500..599) continue
+            throw mapped
+        }
+        throw lastFailure ?: SiteException.Network("${displayName}网页通道登录失败", siteId = siteId)
+    }
 
     fun parseApiErrorOrNull(code: Int, message: String, siteId: SiteId): SiteException? {
         if (code == 200) return null

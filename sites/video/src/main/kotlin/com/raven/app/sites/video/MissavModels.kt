@@ -30,7 +30,7 @@ internal object MissavModels {
         shortName = "MissAV",
         primaryKind = MediaKind.VIDEO,
         defaultHost = "missav.ws",
-        mirrorHosts = listOf("missav.media"),
+        mirrorHosts = listOf("missav.media", "missav.live", "missav123.com"),
         capabilities = setOf(
             SiteCapability.FEED,
             SiteCapability.EXPLORE,

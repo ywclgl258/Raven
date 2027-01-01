@@ -43,6 +43,7 @@ internal data class SiteAuthCheckpoint(
     val forumErrorShown: Boolean,
     val resumeVerification: Boolean,
     val browserAvailable: Boolean,
+    val selectedChallengeHost: String? = null,
 )
 
 /** The profile and checkpoint survive configuration changes without retaining a WebView or Activity. */
@@ -124,9 +125,9 @@ internal class SiteAuthBrowserData : ViewModel() {
             storage: WebStorage,
             workers: ServiceWorkerController,
         ): Stores {
-            // Service worker requests are outside the WebViewClient request policy.
+            // Keep local file/content access blocked while allowing service workers for CF compatibility.
             workers.serviceWorkerWebSettings.apply {
-                blockNetworkLoads = true
+                blockNetworkLoads = false
                 allowFileAccess = false
                 allowContentAccess = false
             }

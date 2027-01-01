@@ -16,6 +16,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.FeedSource
+import com.raven.app.core.sitespi.HostRouter
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -37,11 +38,33 @@ private fun RustParsers.Frame.readHanimeListing(): VideoListingPage {
     return VideoListingPage(cards, current, last, heading)
 }
 
+internal fun rewriteHanimeBackupMediaUrl(url: String, enabled: Boolean): String {
+    if (!enabled || url.isBlank()) return url
+    val prefix = "https://${HanimeSitePlugin.PRIMARY_MEDIA_CDN_HOST}"
+    return if (url.startsWith(prefix, ignoreCase = true)) {
+        "https://${HanimeSitePlugin.BACKUP_MEDIA_CDN_HOST}" + url.substring(prefix.length)
+    } else {
+        url
+    }
+}
+
+private fun VideoDetail.applyBackupMediaCdn(enabled: Boolean): VideoDetail {
+    if (!enabled) return this
+    return copy(
+        item = item.copy(coverUrl = rewriteHanimeBackupMediaUrl(item.coverUrl, true)),
+        streams = streams.map { it.copy(url = rewriteHanimeBackupMediaUrl(it.url, true)) },
+        downloadStreams = downloadStreams.map { it.copy(url = rewriteHanimeBackupMediaUrl(it.url, true)) },
+        related = related.map { it.copy(coverUrl = rewriteHanimeBackupMediaUrl(it.coverUrl, true)) },
+    )
+}
+
 internal fun buildHanimeFeedSource(
     http: HttpClientAdapter,
     sessionStore: SiteSessionStore,
+    hostRouter: HostRouter,
     rateLimitBackoffMs: Long,
     descriptor: SiteDescriptor,
+    useBackupMediaCdn: () -> Boolean = { false },
 ): FeedSource = object : FeedSource {
     override suspend fun loadHome(language: ComicLanguage): HomeFeed = homeUpdates(language).last()
 
@@ -82,16 +105,29 @@ internal fun buildHanimeFeedSource(
         } else null
         val url = HanimeSitePlugin.resolveFeedUrl(request, accountUserId = account?.userId)
         val parser = SitePageParser(150)
-        val (response, html, frame) = VideoSiteHttp.fetch(
-            http = account ?: http,
-            siteId = SiteId.HANIME1,
-            request = SiteHttpRequest(
-                url = url, siteId = SiteId.HANIME1, allowCache = account == null, authEpoch = account?.authEpoch,
-            ),
-            backoff = rateLimitBackoffMs,
-            recognizesPage = HanimeParser::recognizesPage,
-            parser = parser.takeIf { account == null },
-        )
+        val (response, html, frame) = if (account == null) {
+            VideoSiteHttp.fetchHtmlWithMirror(
+                http = http,
+                router = hostRouter,
+                siteId = SiteId.HANIME1,
+                url = url,
+                allowCache = true,
+                rateLimitBackoffMs = rateLimitBackoffMs,
+                recognizesPage = HanimeParser::recognizesPage,
+                parser = parser,
+            )
+        } else {
+            VideoSiteHttp.fetch(
+                http = account,
+                siteId = SiteId.HANIME1,
+                request = SiteHttpRequest(
+                    url = url, siteId = SiteId.HANIME1, allowCache = false, authEpoch = account.authEpoch,
+                ),
+                backoff = rateLimitBackoffMs,
+                recognizesPage = HanimeParser::recognizesPage,
+                parser = null,
+            )
+        }
         val listing = if (account == null) {
             // Keep header-only pages, including the empty header for unusable public cards.
             parser.decode(html.ifEmpty { " " }, frame) { readHanimeListing() }
@@ -104,10 +140,16 @@ internal fun buildHanimeFeedSource(
             filterDuration = true,
             filterRating = true,
         )
+        val backupCdn = useBackupMediaCdn()
+        val mappedItems = if (backupCdn) {
+            filtered.map { it.copy(coverUrl = rewriteHanimeBackupMediaUrl(it.coverUrl, true)) }
+        } else {
+            filtered
+        }
         val current = request.page.coerceAtLeast(1)
         account?.requireCurrentSession()
         return numberedFeedPage(
-            items = filtered,
+            items = mappedItems,
             page = current,
             lastPage = listing?.lastPage,
             title = listing?.heading,
@@ -212,8 +254,10 @@ internal fun buildHanimeSearchSource(
 
 internal fun buildHanimeVideoSource(
     http: HttpClientAdapter,
+    hostRouter: HostRouter,
     rateLimitBackoffMs: Long,
     descriptor: SiteDescriptor,
+    useBackupMediaCdn: () -> Boolean = { false },
 ): VideoSource = object : VideoSource {
     override suspend fun loadVideoDetail(url: String): VideoDetail {
         val target = VideoSiteSupport.resolveAbsolute(HanimeSitePlugin.BASE_URL, url)
@@ -222,15 +266,17 @@ internal fun buildHanimeVideoSource(
                 parsed != null && UrlSanitizer.isHttpsUrl(resolved) && descriptor.matchesHost(parsed.host.orEmpty())
             }
             ?: throw SiteException.ParseError("无法识别 Hanime1 视频地址", siteId = SiteId.HANIME1)
-        val (_, html, frame) = VideoSiteHttp.fetchHtml(
+        val (_, html, frame) = VideoSiteHttp.fetchHtmlWithMirror(
             http = http,
-            parser = NativePlayerPage.Hanime.parser,
+            router = hostRouter,
             siteId = SiteId.HANIME1,
             url = target,
             rateLimitBackoffMs = rateLimitBackoffMs,
             recognizesPage = HanimeParser::recognizesPage,
+            parser = NativePlayerPage.Hanime.parser,
         )
         return NativePlayerPage.Hanime.parse(html, target, HanimeSitePlugin.BASE_URL, frame)
+            ?.applyBackupMediaCdn(useBackupMediaCdn())
             ?: throw SiteException.ParseError(
                 if (HanimeSitePlugin.videoId(target) == null) "详情页无法识别：缺少视频 ID"
                 else "详情页没有播放地址，可能需要登录或站点已改版",

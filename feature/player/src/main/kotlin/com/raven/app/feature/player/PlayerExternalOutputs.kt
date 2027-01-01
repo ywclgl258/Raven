@@ -122,6 +122,7 @@ internal fun PlayerExternalPlayersSheet(
     uiState: PlayerUiState,
     onDismiss: () -> Unit,
     onOpenUrl: (url: String, sitePlayer: Boolean) -> Unit,
+    onLaunchSystemExternalPlayer: (() -> Boolean)? = null,
 ) {
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -130,6 +131,20 @@ internal fun PlayerExternalPlayersSheet(
     ) {
         RavenGroupedSection {
             var renderedCount = 0
+            if (onLaunchSystemExternalPlayer != null && (uiState.availableStreams.isNotEmpty() || uiState.isLocal)) {
+                RavenGroupedRow(
+                    title = "使用外部播放器播放视频流",
+                    subtitle = "调用 MX Player / MPV / VLC 或系统播放器",
+                    icon = RavenIcons.AutoMirrored.OpenInNew,
+                    showChevron = true,
+                    onClick = {
+                        onDismiss()
+                        onLaunchSystemExternalPlayer()
+                    },
+                    modifier = Modifier.testTag("player_external_video_stream_row"),
+                )
+                renderedCount++
+            }
             uiState.externalPlayers.forEach { link ->
                 if (renderedCount > 0) RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(

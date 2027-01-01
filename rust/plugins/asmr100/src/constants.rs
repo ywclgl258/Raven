@@ -10,6 +10,7 @@ pub const DEFAULT_REFERER: &str = "https://www.asmr-100.com/";
 pub const API_BASE_CANDIDATES: &[&str] = &[
     "https://api.asmr-200.com",
     "https://api.asmr-300.com",
+    "https://api.asmr-100.com",
     "https://api.asmr.one",
 ];
 

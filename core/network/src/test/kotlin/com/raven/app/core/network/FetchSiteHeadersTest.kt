@@ -293,4 +293,26 @@ class FetchSiteHeadersTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun resolveRefererRewritesDefaultHostToActiveMirrorOnlyWhenRegistered() {
+        val site = descriptor(
+            defaultHost = "primary.example",
+            mirrorHosts = listOf("mirror.example"),
+        ).copy(
+            networkProfile = SiteNetworkProfile(
+                referer = "https://primary.example/",
+                mediaReferer = "https://primary.example/",
+            ),
+        )
+        assertEquals("https://primary.example/", BrowserHeaders.resolveReferer(site, SiteRequestKind.MEDIA, null))
+        assertEquals(
+            "https://mirror.example/",
+            BrowserHeaders.resolveReferer(site, SiteRequestKind.MEDIA, "mirror.example"),
+        )
+        assertEquals(
+            "https://primary.example/",
+            BrowserHeaders.resolveReferer(site, SiteRequestKind.MEDIA, "evil.example"),
+        )
+    }
 }

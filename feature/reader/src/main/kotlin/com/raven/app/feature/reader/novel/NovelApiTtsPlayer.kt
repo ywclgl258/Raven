@@ -49,7 +49,12 @@ internal class NovelApiTtsPlayer(
      * 播放一段文本。onDone 在当前段播放完成后回调。
      * 命中预取缓存时直接播放；否则现场合成。失败回调 onFailed 并返回 false。
      */
-    fun speak(text: String, onDone: () -> Unit, onFailed: (String) -> Unit): Boolean {
+    fun speak(
+        text: String,
+        onDone: () -> Unit,
+        onFailed: (String) -> Unit,
+        speechRate: Float = 1.0f,
+    ): Boolean {
         val active = config?.takeIf(NovelTtsSourceConfig::isConfigured) ?: return false
         val cached = prefetchedBytes?.takeIf { prefetchedText == text }
         speakJob?.cancel()
@@ -63,12 +68,16 @@ internal class NovelApiTtsPlayer(
             return true
         }
         speakJob = scope.launch {
-            // AndroidKeyStore 解密不能在主线程做：缓存未命中时每段朗读都会走到这里。
-            val apiKey = sourceStore.apiKey() ?: run {
-                if (token == playbackToken.get()) onFailed("API Key 读取失败")
-                return@launch
+            val apiKey = if (active.kind == com.raven.app.core.security.NovelTtsSourceKind.EDGE_TTS) {
+                ""
+            } else {
+                // AndroidKeyStore 解密不能在主线程做：缓存未命中时每段朗读都会走到这里。
+                sourceStore.apiKey() ?: run {
+                    if (token == playbackToken.get()) onFailed("API Key 读取失败")
+                    return@launch
+                }
             }
-            when (val result = synthesizer.synthesize(active, apiKey, text)) {
+            when (val result = synthesizer.synthesize(active, apiKey, text, speechRate)) {
                 is NovelTtsSynthesisResult.Failure ->
                     if (token == playbackToken.get()) onFailed(result.reason)
                 is NovelTtsSynthesisResult.Audio -> playBytes(result.bytes, token, onDone, onFailed)
@@ -78,14 +87,18 @@ internal class NovelApiTtsPlayer(
     }
 
     /** 预取下一段音频字节到内存。 */
-    fun prefetch(text: String) {
+    fun prefetch(text: String, speechRate: Float = 1.0f) {
         val active = config?.takeIf(NovelTtsSourceConfig::isConfigured) ?: return
         if (text.isBlank()) return
         prefetchJob?.cancel()
         prefetchJob = scope.launch {
-            // 同上：凭据解密放到 IO，避免每段预取都卡主线程。
-            val apiKey = sourceStore.apiKey() ?: return@launch
-            val result = synthesizer.synthesize(active, apiKey, text)
+            val apiKey = if (active.kind == com.raven.app.core.security.NovelTtsSourceKind.EDGE_TTS) {
+                ""
+            } else {
+                // 同上：凭据解密放到 IO，避免每段预取都卡主线程。
+                sourceStore.apiKey() ?: return@launch
+            }
+            val result = synthesizer.synthesize(active, apiKey, text, speechRate)
             if (result is NovelTtsSynthesisResult.Audio) {
                 prefetchedBytes = result.bytes
                 prefetchedText = text

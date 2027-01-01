@@ -53,6 +53,9 @@ private fun SettingsInfoSheetHost(
                 onSelectSite = { siteId -> actions.diagnostics.onOpenDiagnostics(siteId) },
                 onRunProbe = { siteId -> actions.diagnostics.onRunLiveDiagnostics(siteId) },
                 onResetMirrorLease = actions.diagnostics.onResetMirrorLease,
+                onSelectDohPreset = actions.diagnostics.onSelectDohPreset,
+                onRunDohProbe = actions.diagnostics.onRunDohProbe,
+                onBenchmarkMirrors = actions.diagnostics.onBenchmarkMirrors,
                 onDismiss = { onOpenSheet(SettingsSheetKind.NONE) },
             )
         }

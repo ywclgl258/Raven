@@ -6,6 +6,8 @@ import com.raven.app.core.database.model.TagDictionaryStats
 import com.raven.app.core.media.storage.StorageStatus
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.network.DohPreset
+import com.raven.app.core.network.DohProbeResult
 import com.raven.app.core.network.NetworkDiagnosticReport
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthState
@@ -41,6 +43,11 @@ data class NetworkDiagnosticsUiState(
     val report: NetworkDiagnosticReport? = null,
     val hostDiagnostics: HostRouterDiagnostics? = null,
     val isProbing: Boolean = false,
+    val dohPreset: DohPreset = DohPreset.OFF,
+    val dohProbeResult: DohProbeResult? = null,
+    val isProbingDoh: Boolean = false,
+    val isBenchmarkingMirrors: Boolean = false,
+    val mirrorBenchmark: com.raven.app.core.network.MirrorBenchmarkResult? = null,
 )
 
 sealed interface UpdateUiState {
@@ -80,6 +87,7 @@ data class SettingsUiState(
     val isConnectedNetwork: Boolean = true,
     val routeEpoch: Long = 0L,
     val copyDirectEnabled: Boolean = false,
+    val backupMediaCdnEnabled: Boolean = false,
     val diagnostics: NetworkDiagnosticsUiState = NetworkDiagnosticsUiState(),
     val updateState: UpdateUiState = UpdateUiState.Idle,
     val appInfo: RavenAppInfo = RavenAppInfo(

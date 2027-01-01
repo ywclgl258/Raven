@@ -57,13 +57,13 @@ internal enum class SettingsSection(
     ),
     ACCOUNTS(
         SettingsGroup.SITES, R.string.settings_access,
-        "管理站点账号 账户 账号 站点 登录态 登录 注销 过期 cookie 站点安全验证会话 年龄验证 本站年龄确认 自动恢复 cloudflare account",
+        "管理站点账号 账户 账号 站点 登录态 登录 注销 过期 cookie 站点安全验证会话 年龄验证 本站年龄确认 自动恢复 cloudflare account 人机验证 内置浏览器 webview 镜像 拷贝",
         footer = R.string.settings_access_footer,
         rows = { SiteAccessRows() },
     ),
     NETWORK(
         SettingsGroup.SITES, R.string.settings_diagnostics,
-        "网络诊断与镜像状态 拷贝漫画 拷贝轻小说 直连 分流 代理 连通性 路由 镜像 测速 mirror diagnostics dns tls proxy vpn",
+        "网络诊断与镜像状态 拷贝漫画 拷贝轻小说 直连 分流 代理 连通性 路由 镜像 测速 mirror diagnostics dns tls proxy vpn 加密 doh alidns dnspod cloudflare 备用媒体 cdn 备用 302 域名跳转 图源耗时 优选镜像",
         rows = { NetworkDiagnosticsRow() },
     ),
     QUALITY(
@@ -81,7 +81,7 @@ internal enum class SettingsSection(
     ),
     NAVIGATION(
         SettingsGroup.READING, R.string.settings_navigation,
-        "阅读器三段点击翻页 阅读器底部状态栏进度 双页宽图自动分割 reader comic",
+        "阅读器三段点击翻页 阅读器底部状态栏进度 双页宽图自动分割 reader comic 惯性 刹车 防误触 听书 tts edge 朗读",
         rows = { ReaderNavigationRows() },
     ),
     LOADING(
@@ -140,7 +140,7 @@ internal enum class SettingsSection(
         rows = { VersionRows() },
     ),
     SUPPORT(
-        SettingsGroup.ABOUT, R.string.settings_support, "反馈问题 日志 开源许可与免责说明 license",
+        SettingsGroup.ABOUT, R.string.settings_support, "反馈问题 日志 开源许可与免责说明 license 异常退出 崩溃 退出记录 crash anr",
         rows = { SupportRows() },
     ),
 }

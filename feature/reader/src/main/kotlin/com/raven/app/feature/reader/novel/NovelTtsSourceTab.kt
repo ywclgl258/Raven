@@ -48,10 +48,10 @@ internal fun NovelTtsSourceTab() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         RavenGroupedSection(
             title = "朗读来源",
-            footer = "第三方音源需要 HTTPS 地址与 API Key。配置保存在本机加密存储，不随设置备份导出；合成失败时自动回退系统朗读。",
+            footer = "支持内置免费 Edge 神经语音或第三方 HTTPS 音源。第三方 Key 保存在本机加密存储，不随备份导出；合成失败时自动回退系统朗读。",
         ) {
             RavenGroupedSwitchRow(
-                title = "使用第三方 API 音源",
+                title = "使用在线神经语音音源",
                 subtitle = if (useApiSource) "当前：${draft.kind.label}" else "当前：系统默认 TTS",
                 checked = useApiSource,
                 onCheckedChange = { enabled ->
@@ -106,10 +106,37 @@ private fun NovelTtsSourceForm(
                     title = kind.label,
                     checked = draft.kind == kind,
                     onCheckedChange = { enabled ->
-                        if (enabled) onDraftChange(draft.copy(kind = kind), apiKeyInput)
+                        if (enabled) {
+                            val nextDraft = if (kind == NovelTtsSourceKind.EDGE_TTS) {
+                                draft.copy(
+                                    kind = kind,
+                                    endpointUrl = "",
+                                    sealedApiKey = "",
+                                    voiceIds = NovelTtsSourceStore.DEFAULT_EDGE_VOICES,
+                                    selectedVoiceId = draft.selectedVoiceId.takeIf { it in NovelTtsSourceStore.DEFAULT_EDGE_VOICES }
+                                        ?: NovelTtsSourceStore.DEFAULT_EDGE_VOICE_ID,
+                                )
+                            } else {
+                                draft.copy(kind = kind)
+                            }
+                            onDraftChange(nextDraft, "")
+                        }
                     },
                 )
             }
+        }
+        if (draft.kind == NovelTtsSourceKind.EDGE_TTS) {
+            val edgeVoices = draft.voiceIds.map(String::trim).filter(String::isNotEmpty)
+                .ifEmpty { NovelTtsSourceStore.DEFAULT_EDGE_VOICES }
+            RavenGroupedSection(
+                title = "内置 Edge 神经语音音色",
+                footer = "无需填写地址或 API Key，连接微软 Read Aloud 神经语音服务；不可用时自动回退系统朗读。",
+            ) {
+                VoiceChipRow(edgeVoices, draft.selectedVoiceId.ifBlank { NovelTtsSourceStore.DEFAULT_EDGE_VOICE_ID }) { id ->
+                    onDraftChange(draft.copy(voiceIds = edgeVoices, selectedVoiceId = id), "")
+                }
+            }
+            return@Column
         }
         RavenGroupedSection(title = "连接配置") {
             RavenStyledTextField(
@@ -122,6 +149,7 @@ private fun NovelTtsSourceForm(
                         NovelTtsSourceKind.QWEN -> "Base 地址（…/compatible-mode/v1/audio/speech）"
                         NovelTtsSourceKind.FISH_AUDIO -> "合成地址（https://api.fish.audio/v1/tts）"
                         NovelTtsSourceKind.MINIMAX -> "合成地址（https://api.minimax.chat/v1/t2a_v2）"
+                        NovelTtsSourceKind.EDGE_TTS -> ""
                     },
                 ),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),

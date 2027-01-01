@@ -24,6 +24,9 @@ interface FeedbackDiagnosticSource {
 
     /** True when a crash record from a previous run exists. */
     fun hasCrashRecord(): Boolean
+
+    /** Summarizes recent OS process exit reasons (API 30+), without stack traces or URLs. */
+    fun processExitSummary(): String? = null
 }
 
 /** Fallback used in JVM tests and previews where the Android log is not installed. */

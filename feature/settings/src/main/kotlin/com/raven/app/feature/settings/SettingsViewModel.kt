@@ -38,6 +38,10 @@ class SettingsViewModel internal constructor(
         viewModelScope.launch(dispatchers.io) { networkMonitor.setCopyDirectEnabled(enabled) }
     }
 
+    internal fun setBackupMediaCdnEnabled(enabled: Boolean) {
+        viewModelScope.launch(dispatchers.io) { networkMonitor.setBackupMediaCdnEnabled(enabled) }
+    }
+
     internal val appLockCoordinator: AppLockSessionCoordinator? = dependencies.appLockCoordinator
     internal val auxState = MutableStateFlow(SettingsAuxState(authSites = initialAuthSiteItems(siteRegistry)))
     internal val caches = SettingsCacheController(
@@ -52,7 +56,16 @@ class SettingsViewModel internal constructor(
     internal val pins = SettingsPinController(
         viewModelScope, dispatchers, auxState, preferencesRepository, dependencies.privacyLockStore, appLockCoordinator,
     )
-    internal val diagnostics = SettingsDiagnosticsController(viewModelScope, dispatchers, auxState, siteRegistry, dependencies.networkDiagnostics)
+    internal val diagnostics = SettingsDiagnosticsController(
+        viewModelScope,
+        dispatchers,
+        auxState,
+        siteRegistry,
+        dependencies.networkDiagnostics,
+        dependencies.dohDns,
+        dependencies.rotationMonitor,
+        dependencies.weightedSelector,
+    )
     internal val updater = SettingsUpdateController(viewModelScope, auxState, dependencies.ravenUpdater)
 
     val uiState: StateFlow<SettingsUiState> = settingsUiState(

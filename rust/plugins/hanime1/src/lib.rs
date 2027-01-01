@@ -16,8 +16,8 @@ use raven_shared_kit::{
 pub const SITE_ID: &str = "hanime1";
 pub const BASE_URL: &str = "https://hanime1.me";
 
-const ALLOWED_HOSTS: &[&str] = &["hanime1.me", "www.hanime1.me"];
-const MEDIA_HOSTS: &[&str] = &["hanime1.me", "vdownload.hembed.com"];
+const ALLOWED_HOSTS: &[&str] = &["hanime1.me", "www.hanime1.me", "hanimeone.me", "www.hanimeone.me"];
+const MEDIA_HOSTS: &[&str] = &["hanime1.me", "hanimeone.me", "vdownload.hembed.com", "1497203185.rsc.cdn77.org"];
 const SESSION_MARKER_KEY: &str = "hanime_session_ok";
 const USER_ID_KEY: &str = "hanime_user_id";
 const ACCOUNT_EMAIL_KEY: &str = "hanime_account_email";

@@ -8,6 +8,7 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpResponse
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -232,5 +233,101 @@ class HanimeSitePluginTest {
         } catch (_: SiteException.RateLimited) {
             assertEquals(2, loginGetCalls)
         }
+    }
+
+    @Test
+    fun `hanime1 fails over to hanimeone mirror on 403 while keeping canonical primary urls`() = runTest {
+        assertEquals(listOf("hanime1.me", "hanimeone.me"), HanimeSitePlugin.DESCRIPTOR.allHosts)
+        assertTrue(SiteCapability.MIRRORS in HanimeSitePlugin.DESCRIPTOR.capabilities)
+        val fakeHttp = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        var nowMs = 1_000L
+        val plugin = HanimeSitePlugin(fakeHttp, store, rateLimitBackoffMs = 0L, clockMs = { nowMs })
+
+        fakeHttp.onMatching({ it.url.startsWith("https://hanime1.me/search?") }) { req ->
+            SiteHttpResponse(code = 403, finalUrl = req.url, body = "Sorry, you have been blocked".toByteArray())
+        }
+        fakeHttp.onMatching({ it.url.startsWith("https://hanimeone.me/search?") }) { req ->
+            SiteHttpResponse(
+                code = 200,
+                finalUrl = req.url,
+                body = """
+                    <html><body>
+                    <div class="video-item-container">
+                        <a class="video-link" href="/watch?v=9001">Watch</a>
+                        <img class="main-thumb" src="https://vdownload.hembed.com/9001.jpg" />
+                        <div class="title">Mirror Episode 1</div>
+                        <div class="duration">12:00</div>
+                    </div>
+                    </body></html>
+                """.trimIndent().toByteArray(),
+            )
+        }
+        fakeHttp.onGet("https://hanime1.me/watch?v=9001", code = 403, body = "Sorry, you have been blocked")
+        fakeHttp.onGet(
+            "https://hanimeone.me/watch?v=9001",
+            body = """
+                <html><body>
+                    <h3 id="shareBtn-title">Mirror Episode 1</h3>
+                    <video id="player" poster="https://vdownload.hembed.com/p9001.jpg">
+                        <source src="https://vdownload.hembed.com/9001-720p.mp4" size="720" type="video/mp4" />
+                    </video>
+                </body></html>
+            """.trimIndent(),
+        )
+
+        val feed = plugin.feedSource.loadFeed(FeedRequest(siteId = SiteId.HANIME1, section = "recent"))
+        assertEquals(listOf("9001"), feed.items.map { it.id })
+        assertEquals("https://hanime1.me/watch?v=9001", feed.items.single().url)
+        assertEquals("hanimeone.me", plugin.hostRouter.diagnostics().activeHost)
+
+        val detail = plugin.videoSource.loadVideoDetail("https://hanimeone.me/watch?v=9001")
+        assertEquals("9001", detail.item.id)
+        assertEquals("https://hanime1.me/watch?v=9001", detail.item.url)
+        assertEquals(listOf("720p"), detail.streams.map { it.label })
+
+        val resolved = plugin.linkResolver.resolve("https://hanimeone.me/watch?v=9001")
+        assertEquals(
+            ResolvedLink.Video(SiteId.HANIME1, "9001", "https://hanime1.me/watch?v=9001"),
+            resolved,
+        )
+    }
+
+    @Test
+    fun `hanime1 rewrites primary media cdn urls only when backup cdn toggle is enabled`() = runTest {
+        assertEquals(
+            "https://vdownload.hembed.com/9001-720p.mp4",
+            rewriteHanimeBackupMediaUrl("https://vdownload.hembed.com/9001-720p.mp4", enabled = false),
+        )
+        assertEquals(
+            "https://1497203185.rsc.cdn77.org/9001-720p.mp4",
+            rewriteHanimeBackupMediaUrl("https://vdownload.hembed.com/9001-720p.mp4", enabled = true),
+        )
+        assertEquals(
+            "https://other.cdn.example/9001.jpg",
+            rewriteHanimeBackupMediaUrl("https://other.cdn.example/9001.jpg", enabled = true),
+        )
+        val fakeHttp = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        var backupEnabled = true
+        fakeHttp.onGet(
+            "https://hanime1.me/watch?v=9001",
+            body = """
+                <html><body>
+                    <h3 id="shareBtn-title">CDN Swap</h3>
+                    <video id="player" poster="https://vdownload.hembed.com/p9001.jpg">
+                        <source src="https://vdownload.hembed.com/9001-720p.mp4" size="720" type="video/mp4" />
+                    </video>
+                </body></html>
+            """.trimIndent(),
+        )
+        val plugin = HanimeSitePlugin(fakeHttp, store, rateLimitBackoffMs = 0L, useBackupMediaCdn = { backupEnabled })
+        val detail = plugin.videoSource.loadVideoDetail("https://hanime1.me/watch?v=9001")
+        assertEquals("https://1497203185.rsc.cdn77.org/p9001.jpg", detail.item.coverUrl)
+        assertEquals("https://1497203185.rsc.cdn77.org/9001-720p.mp4", detail.streams.single().url)
+        backupEnabled = false
+        val normal = plugin.videoSource.loadVideoDetail("https://hanime1.me/watch?v=9001")
+        assertEquals("https://vdownload.hembed.com/p9001.jpg", normal.item.coverUrl)
+        assertEquals("https://vdownload.hembed.com/9001-720p.mp4", normal.streams.single().url)
     }
 }

@@ -13,16 +13,10 @@ import android.webkit.WebViewClient
 import androidx.annotation.RequiresApi
 
 internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebViewClient() {
-    // The request callback also covers form POSTs, which skip the navigation callback.
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         if (canUseBrowser(view)) {
-            val currentPhase = phaseRef.get()
             val url = request.url.toString()
-            val allowed = if (request.isForMainFrame) {
-                allowsMainFrameRequest(currentPhase, request.method, url)
-            } else {
-                allowsResource(currentPhase, request.method, url)
-            }
+            val allowed = if (request.isForMainFrame) isHttpOrHttps(url) else isBrowserScheme(url)
             if (allowed) return null
         }
         return WebResourceResponse(
@@ -36,25 +30,8 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
     ): Boolean {
         if (!isCurrent(view)) return true
         val url = request.url.toString()
-        if (!request.isForMainFrame) {
-            // Empty frames inherit their creator's policy. Other frame URLs use the HTTPS allowlist.
-            return url != "about:blank" && !allowsResource(phase, request.method, url)
-        }
-        if (verificationMode == VerificationMode.CHALLENGE) {
-            val allowed = allowsMainFrameRequest(phase, request.method, url)
-            if (!allowed) failTarget("已拦截非官方安全验证地址。")
-            return !allowed
-        }
-        val activePolicy = policy ?: return true
-        return when (activePolicy.onMainFrameNavigation(phase, url)) {
-            SiteAuthNavigation.ALLOW -> !allowsMainFrameRequest(phase, request.method, url)
-            SiteAuthNavigation.BLOCK -> true
-            SiteAuthNavigation.FAIL_TARGET -> {
-                view.stopLoading()
-                failTarget(targetNavigationError(activePolicy, url))
-                true
-            }
-        }
+        if (!request.isForMainFrame) return !isBrowserScheme(url)
+        return !isHttpOrHttps(url)
     }
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
@@ -63,17 +40,6 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
         if (phase == SiteAuthPhase.FORUM) forumErrorShown = false
         if (verificationMode == VerificationMode.CHALLENGE) {
             challengeAutoSavePending = false
-            if (!allowsMainFrameRequest(phase, "GET", url)) {
-                view.stopLoading()
-                failTarget("已拦截非官方安全验证地址。")
-            }
-            return
-        }
-        val activePolicy = policy ?: return
-        val navigation = activePolicy.onMainFrameNavigation(phase, url)
-        if (navigation != SiteAuthNavigation.ALLOW) {
-            view.stopLoading()
-            if (navigation == SiteAuthNavigation.FAIL_TARGET) failTarget(targetNavigationError(activePolicy, url))
             return
         }
         if (phase == SiteAuthPhase.LOADING_TARGET) targetVisitStarted = true
@@ -207,17 +173,19 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
 
 private val CHALLENGE_HTTP_CODES = setOf(403, 503)
 
+private fun isHttpOrHttps(url: String): Boolean =
+    url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+
+private fun isBrowserScheme(url: String): Boolean =
+    isHttpOrHttps(url) ||
+        url.startsWith("about:", ignoreCase = true) ||
+        url.startsWith("blob:", ignoreCase = true) ||
+        url.startsWith("data:", ignoreCase = true)
+
 private fun SiteAuthSession.allowsResource(phase: SiteAuthPhase, method: String, url: String): Boolean =
     if (verificationMode == VerificationMode.CHALLENGE) {
         (phase == SiteAuthPhase.FORUM || phase == SiteAuthPhase.TARGET_READY) &&
             challengePolicy?.allowsResource(method, url) == true
     } else {
         policy?.allowsResource(phase, method, url) == true
-    }
-
-private fun SiteAuthSession.targetNavigationError(policy: SiteAuthPolicy, url: String): String =
-    if (policy.isAllowedUrl(url)) {
-        "未能打开 ${plugin.descriptor.displayName} 权限验证页，可重试或重新登录。"
-    } else {
-        "目标页面跳转到非官方 HTTPS 地址，已停止加载。可重试或重新登录。"
     }

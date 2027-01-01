@@ -54,6 +54,8 @@ internal fun ChapterPickerHeader(
 ) {
     val canJump = chapters.size > 24
     var jumping by rememberSaveable(chapters.firstOrNull()?.id, canJump) { mutableStateOf(false) }
+    var showTimeline by rememberSaveable(chapters.firstOrNull()?.id) { mutableStateOf(false) }
+    val timeline = remember(chapters) { buildChapterUpdateTimeline(chapters) }
     val filterScroll = rememberScrollState()
     val completedCount = remember(chapters, readState.progressByMediaId) {
         chapters.count { readState.isCompleted(it.id) }
@@ -79,9 +81,19 @@ internal fun ChapterPickerHeader(
                     filter, onFilter, compact = canJump,
                     modifier = Modifier.weight(1f).ravenHorizontalEdgeFade(filterScroll, 12.dp).horizontalScroll(filterScroll),
                 )
+                if (timeline.days.isNotEmpty()) {
+                    RavenCompactActionPill(
+                        text = "更新节奏",
+                        onClick = { showTimeline = true },
+                        modifier = Modifier.testTag("chapter_update_timeline_button"),
+                    )
+                }
                 if (canJump) ChapterShortcuts(chapters, readState, onSelect, onJump = { jumping = true })
             }
         }
+    }
+    if (showTimeline && timeline.days.isNotEmpty()) {
+        UpdateTimelineSheet(timeline = timeline, onDismiss = { showTimeline = false })
     }
 }
 

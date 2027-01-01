@@ -88,7 +88,7 @@ class SiteImageHeadersInterceptor(
             ?: SiteNetworkProfile.DEFAULT_MOBILE_UA
         setIfMissing("User-Agent", userAgent)
         if (plugin != null && descriptor != null) {
-            applyBrowserImageHeaders(setIfMissing, existingHeaders, descriptor, host)
+            applyBrowserImageHeaders(setIfMissing, existingHeaders, descriptor, host, plugin.hostRouter.diagnostics().activeHost)
             applyPluginHeaders(setIfMissing, plugin, urlString, host)
         }
 
@@ -119,8 +119,9 @@ class SiteImageHeadersInterceptor(
         existing: NetworkHeaders,
         descriptor: SiteDescriptor,
         host: String,
+        activeHost: String? = null,
     ) {
-        val resolvedReferer = BrowserHeaders.resolveReferer(descriptor, SiteRequestKind.IMAGE)
+        val resolvedReferer = BrowserHeaders.resolveReferer(descriptor, SiteRequestKind.IMAGE, activeHost)
         if (resolvedReferer != null) {
             setIfMissing("Referer", resolvedReferer)
         }
@@ -189,6 +190,7 @@ class RavenImageLoaderFactory(
     private val memoryCacheBytes: Long = DEFAULT_MEMORY_CACHE_BYTES,
     private val diskCacheBytes: Long = DEFAULT_DISK_CACHE_BYTES,
     private val originCalls: (RavenHttpClient) -> RavenHttpClient = { it },
+    private val imageLoadStats: ImageLoadStats? = null,
 ) {
     @OptIn(coil3.annotation.ExperimentalCoilApi::class)
     fun create(): ImageLoader {
@@ -212,7 +214,8 @@ class RavenImageLoaderFactory(
                 add(SitePartitionedStringKeyer(siteRegistryProvider), String::class)
                 add(
                     coil3.network.NetworkFetcher.Factory(
-                        networkClient = { RustCoilNetworkClient { imageOriginCalls } },
+                        networkClient = { RustCoilNetworkClient(imageLoadStats = imageLoadStats) { imageOriginCalls } },
+                        cacheStrategy = { NoFailureCacheStrategy },
                         concurrentRequestStrategy = ::DeDupeConcurrentRequestStrategy,
                     ),
                 )

@@ -26,6 +26,7 @@ sealed interface NovelTtsSynthesisResult {
  */
 internal class NovelApiTtsSynthesizer(
     private val apiClient: RavenHttpClient,
+    private val edgeTtsClient: EdgeTtsClient? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -33,11 +34,12 @@ internal class NovelApiTtsSynthesizer(
         config: NovelTtsSourceConfig,
         apiKey: String,
         text: String,
+        speechRate: Float = 1.0f,
     ): NovelTtsSynthesisResult = withContext(Dispatchers.IO) {
         val trimmed = text.trim().take(MAX_TEXT_LENGTH)
         if (trimmed.isEmpty()) return@withContext NovelTtsSynthesisResult.Failure("空文本")
         try {
-            execute(config, apiKey, trimmed)
+            execute(config, apiKey, trimmed, speechRate)
         } catch (ce: CancellationException) {
             throw ce
         } catch (error: Exception) {
@@ -45,11 +47,21 @@ internal class NovelApiTtsSynthesizer(
         }
     }
 
-    private suspend fun execute(config: NovelTtsSourceConfig, apiKey: String, text: String): NovelTtsSynthesisResult {
+    private suspend fun execute(
+        config: NovelTtsSourceConfig,
+        apiKey: String,
+        text: String,
+        speechRate: Float,
+    ): NovelTtsSynthesisResult {
+        if (config.kind == NovelTtsSourceKind.EDGE_TTS) {
+            val edge = edgeTtsClient ?: return NovelTtsSynthesisResult.Failure("Edge 神经语音未初始化")
+            return edge.synthesize(text, config.selectedVoiceId, speechRate)
+        }
         val request = when (config.kind) {
             NovelTtsSourceKind.OPENAI_COMPATIBLE, NovelTtsSourceKind.QWEN -> openAiRequest(config, apiKey, text)
             NovelTtsSourceKind.FISH_AUDIO -> fishRequest(config, apiKey, text)
             NovelTtsSourceKind.MINIMAX -> minimaxRequest(config, apiKey, text)
+            NovelTtsSourceKind.EDGE_TTS -> error("Handled above")
         }
         return executeExternalExchange(apiClient, request, followRedirects = true) { response ->
             val body = response.body.bytes()

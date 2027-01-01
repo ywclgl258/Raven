@@ -12,11 +12,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
+import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenSheetCancelAction
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.component.RavenSheetDoneAction
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.network.DohPreset
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -28,6 +31,9 @@ internal fun NetworkDiagnosticsSheet(
     onRunProbe: (SiteId) -> Unit,
     onResetMirrorLease: (SiteId) -> Unit,
     onDismiss: () -> Unit,
+    onSelectDohPreset: (DohPreset) -> Unit = {},
+    onRunDohProbe: (SiteId) -> Unit = {},
+    onBenchmarkMirrors: (SiteId) -> Unit = {},
 ) {
     val selectedId = state.selectedSiteId ?: fallbackSiteId
     val selectedDescriptor = sites.firstOrNull { it.id == selectedId }
@@ -73,10 +79,53 @@ internal fun NetworkDiagnosticsSheet(
 
             NetworkDiagnosticSummary(state, report)
 
+            RavenGroupedSection(title = "加密 DNS (DoH)") {
+                RavenFilterChipRow(
+                    items = DohPreset.entries,
+                    selectedItem = state.dohPreset,
+                    labelProvider = { it.title },
+                    keyProvider = { it.key },
+                    onItemSelected = onSelectDohPreset,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                )
+                val probe = state.dohProbeResult
+                if (probe != null) {
+                    val valueText = if (probe.error != null) "失败" else "${probe.latencyMs} ms"
+                    val detailText = if (probe.error != null) {
+                        "${probe.preset.title} · ${probe.hostname}：${probe.error}"
+                    } else {
+                        "${probe.preset.title} · ${probe.hostname} → ${probe.addresses.joinToString(", ")}"
+                    }
+                    RavenGroupedRow(
+                        title = "DNS 测速结果",
+                        subtitle = detailText,
+                        value = valueText,
+                        modifier = Modifier.testTag("settings_doh_probe_result"),
+                    )
+                }
+            }
+
+            SettingsSecondaryButton(
+                text = if (state.isProbingDoh) "正在测速 DNS…" else "测速当前 DNS",
+                enabled = !state.isProbingDoh,
+                onClick = { onRunDohProbe(selectedId) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_diagnostics_doh_probe_button"),
+            )
+
             val hostDiag = state.hostDiagnostics
             HostDiagnosticSummary(state)
 
             if (hostDiag != null && hostDiag.candidateHosts.size > 1) {
+                SettingsSecondaryButton(
+                    text = if (state.isBenchmarkingMirrors) "正在测速镜像…" else "一键测速并优选镜像",
+                    enabled = !state.isBenchmarkingMirrors,
+                    onClick = { onBenchmarkMirrors(selectedId) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_diagnostics_benchmark_mirrors_button"),
+                )
                 SettingsSecondaryButton(
                     text = "重置镜像租约",
                     onClick = { onResetMirrorLease(selectedId) },

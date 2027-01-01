@@ -19,7 +19,11 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 
 private data class NetworkSummary(
-    val isMetered: Boolean, val isConnected: Boolean, val routeEpoch: Long, val copyDirect: Boolean,
+    val isMetered: Boolean,
+    val isConnected: Boolean,
+    val routeEpoch: Long,
+    val copyDirect: Boolean,
+    val backupMediaCdn: Boolean,
 )
 
 internal fun settingsUiState(
@@ -37,9 +41,12 @@ internal fun settingsUiState(
         TagDictionaryStats(builtInCount = TagDictionary.default.builtInSize, communityCount = 0, customCount = 0),
     )
     val network = combine(
-        networkMonitor.connectivity, networkMonitor.routeEpoch, networkMonitor.copyDirectEnabled,
-    ) { connectivity, epoch, direct ->
-        NetworkSummary(connectivity.isMetered, connectivity.isConnected, epoch, direct)
+        networkMonitor.connectivity,
+        networkMonitor.routeEpoch,
+        networkMonitor.copyDirectEnabled,
+        networkMonitor.backupMediaCdnEnabled,
+    ) { connectivity, epoch, direct, backupCdn ->
+        NetworkSummary(connectivity.isMetered, connectivity.isConnected, epoch, direct, backupCdn)
     }
     val visibility = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
     val lockSession = appLockCoordinator?.state ?: flowOf(AppLockSessionState())
@@ -71,6 +78,7 @@ internal fun settingsUiState(
             isConnectedNetwork = net.isConnected,
             routeEpoch = net.routeEpoch,
             copyDirectEnabled = net.copyDirect,
+            backupMediaCdnEnabled = net.backupMediaCdn,
             diagnostics = aux.diagnostics,
             updateState = aux.updateState,
             appInfo = appInfo,
@@ -81,6 +89,7 @@ internal fun settingsUiState(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = SettingsUiState(
             copyDirectEnabled = networkMonitor.copyDirectEnabled.value,
+            backupMediaCdnEnabled = networkMonitor.backupMediaCdnEnabled.value,
             allSites = sites.allDescriptors(),
             authSites = initialAuthSiteItems(sites),
             appInfo = appInfo,

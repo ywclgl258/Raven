@@ -6,67 +6,63 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.lifecycle.lifecycleScope
-import androidx.webkit.WebViewCompat
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.raven.app.core.common.log.RavenLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 /**
- * The official login and challenge pages require JavaScript. The browser confines frames and
- * subresources to the configured HTTPS origins and rejects every TLS certificate error.
+ * The official login and challenge pages require JavaScript and full browser compatibility for
+ * Cloudflare / Turnstile verification. Local file/content access stays disabled and TLS
+ * certificate errors are rejected unconditionally.
  */
 @SuppressLint("SetJavaScriptEnabled")
 internal fun SiteAuthSession.createSecureWebView(): WebView? {
     if (!browserAvailable) return null
     return try {
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            if (!browserData.claim()) {
-                showBrowserUnavailable("已有站点正在验证，请返回原验证页面，或点击「用浏览器打开」。")
-                return null
-            }
-            val web = WebView(activity).also { browser = it }
-            cookieManager = browserData.attach(web, verificationMode).apply {
-                setAcceptCookie(true)
-                setAcceptThirdPartyCookies(web, false)
-            }
-            web.settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                allowFileAccess = false
-                allowContentAccess = false
-                @Suppress("DEPRECATION")
-                allowFileAccessFromFileURLs = false
-                @Suppress("DEPRECATION")
-                allowUniversalAccessFromFileURLs = false
-                @Suppress("DEPRECATION")
-                saveFormData = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                cacheMode = WebSettings.LOAD_NO_CACHE
-                javaScriptCanOpenWindowsAutomatically = false
-                setSupportMultipleWindows(false)
-            }
+        if (!browserData.claim()) {
+            showBrowserUnavailable("已有站点正在验证，请返回原验证页面，或点击「用浏览器打开」。")
+            return null
+        }
+        val web = WebView(activity).also { browser = it }
+        cookieManager = browserData.attach(web, verificationMode).apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(web, true)
+        }
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            saveFormData = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            cacheMode = WebSettings.LOAD_DEFAULT
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(false)
+        }
+        applyChallengeCompatibleWebSettings(web.settings)
+        webViewVersionInfo = parseWebViewChromeVersion(
+            runCatching { web.settings.userAgentString }.getOrNull().orEmpty(),
+        )
 
-            // Keep this call inside the positive AndroidX feature check for lint and older WebViews.
-            val policies = requireNotNull(policy?.documentPolicies ?: challengePolicy?.documentPolicies)
-            WebViewCompat.addDocumentStartJavaScript(web, documentPolicyScript(policies), policies.keys)
-            web.webChromeClient = object : WebChromeClient() {
-                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                    if (view != null && isCurrent(view)) {
-                        pageProgress = if (newProgress >= 100) 0 else newProgress.coerceIn(1, 99)
-                    }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                if (view != null && isCurrent(view)) {
+                    pageProgress = if (newProgress >= 100) 0 else newProgress.coerceIn(1, 99)
                 }
             }
-            web.webViewClient = navigationClient()
-            prepareBrowser(web)
-            web.takeIf { browser === it }
-        } else {
-            showBrowserUnavailable("当前设备的 Android System WebView 版本过低，请更新系统 WebView，或点击「用浏览器打开」。")
-            null
         }
+        web.webViewClient = navigationClient()
+        prepareBrowser(web)
+        web.takeIf { browser === it }
     } catch (error: RuntimeException) {
         RavenLog.w("SiteAuth", "Unable to initialize WebView (${error.javaClass.simpleName})")
         browser?.let { releaseBrowser(it) }
@@ -76,29 +72,54 @@ internal fun SiteAuthSession.createSecureWebView(): WebView? {
     }
 }
 
-private fun documentPolicyScript(policies: Map<String, String>): String = """
-    (() => {
-        const csp = ${JSONObject(policies)}[location.origin];
-        if (!csp) return;
-        const install = () => {
-            if (!document.head) return false;
-            const policy = document.createElement('meta');
-            policy.httpEquiv = 'Content-Security-Policy';
-            policy.content = csp;
-            const referrer = document.createElement('meta');
-            referrer.name = 'referrer';
-            referrer.content = 'same-origin';
-            document.head.prepend(policy, referrer);
-            return true;
-        };
-        if (!install()) {
-            const observer = new MutationObserver(() => {
-                if (install()) observer.disconnect();
-            });
-            observer.observe(document, {childList: true, subtree: true});
+internal data class WebViewVersionInfo(
+    val version: String,
+    val major: Int?,
+) {
+    val isOutdated: Boolean get() = major != null && major < MIN_RECOMMENDED_WEBVIEW_MAJOR
+}
+
+internal fun parseWebViewChromeVersion(userAgent: String): WebViewVersionInfo? {
+    val match = WEBVIEW_CHROME_VERSION_REGEX.find(userAgent) ?: return null
+    val version = match.groupValues[1]
+    return WebViewVersionInfo(version = version, major = version.substringBefore('.').toIntOrNull())
+}
+
+internal fun sanitizeWebViewUserAgent(raw: String): String {
+    if (raw.isBlank()) return raw.trim()
+    return raw
+        .replace(WEBVIEW_WV_MARKER_REGEX, "")
+        .replace(WEBVIEW_VERSION_MARKER_REGEX, "")
+        .replace(MULTI_SPACE_REGEX, " ")
+        .trim()
+}
+
+@SuppressLint("RestrictedApi")
+internal fun applyChallengeCompatibleWebSettings(settings: WebSettings) {
+    @Suppress("DEPRECATION")
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+        runCatching {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
+        }.onFailure { error ->
+            RavenLog.w("SiteAuth", "Unable to strip X-Requested-With header (${error.javaClass.simpleName})")
         }
-    })();
-""".trimIndent()
+    }
+    val currentUa = runCatching { settings.userAgentString }.getOrNull().orEmpty()
+    val sanitized = sanitizeWebViewUserAgent(currentUa)
+    if (sanitized.isNotEmpty() && sanitized != currentUa) {
+        runCatching {
+            settings.userAgentString = sanitized
+        }.onFailure { error ->
+            RavenLog.w("SiteAuth", "Unable to sanitize WebView User-Agent (${error.javaClass.simpleName})")
+        }
+    }
+}
+
+private const val MIN_RECOMMENDED_WEBVIEW_MAJOR = 120
+private val WEBVIEW_CHROME_VERSION_REGEX = Regex("""\bChrome/(\d+(?:\.\d+)*)""", RegexOption.IGNORE_CASE)
+private val WEBVIEW_WV_MARKER_REGEX = Regex(""";\s*wv(?=\))""", RegexOption.IGNORE_CASE)
+private val WEBVIEW_VERSION_MARKER_REGEX = Regex("""\bVersion/\d+(?:\.\d+)*\s+(?=Chrome/)""", RegexOption.IGNORE_CASE)
+private val MULTI_SPACE_REGEX = Regex("""\s{2,}""")
 
 private fun SiteAuthSession.prepareBrowser(web: WebView) {
     pendingLoadJob = activity.lifecycleScope.launch {

@@ -94,6 +94,49 @@ class JavAndStreamVideoPluginsTest {
         assertEquals("https://missav.ws/abp-123", link.canonicalUrl)
     }
 
+    @Test
+    fun `missav fails over to missav live and canonicalizes live and 123 mirror urls`() = runTest {
+        assertEquals(
+            listOf("missav.ws", "missav.media", "missav.live", "missav123.com"),
+            MissavSitePlugin.DESCRIPTOR.allHosts,
+        )
+        val fakeHttp = FakeHttpClientAdapter()
+        fakeHttp.onGet("https://missav.ws/new", code = 403, body = "Sorry, you have been blocked")
+        fakeHttp.onGet("https://missav.media/new", code = 503, body = "Service Unavailable")
+        fakeHttp.onGet(
+            "https://missav.live/new",
+            body = """
+                <html><body>
+                <div class="thumbnail group">
+                    <a href="/dm540/lulu-466">
+                        <img src="data:image/png;base64,iVBOR" data-src="https://fourhoi.com/lulu-466/cover-t.jpg" alt="LULU-466" />
+                    </a>
+                    <div class="truncate"><a href="/dm540/lulu-466">LULU-466 Sample</a></div>
+                </div>
+                </body></html>
+            """.trimIndent(),
+        )
+
+        val plugin = MissavSitePlugin(fakeHttp, rateLimitBackoffMs = 0L)
+        val feed = plugin.feedSource.loadFeed(FeedRequest(siteId = SiteId.MISSAV, section = "new"))
+        assertEquals(listOf("lulu-466"), feed.items.map { it.id })
+        assertEquals("https://missav.ws/lulu-466", feed.items.single().url)
+        assertEquals("missav.live", plugin.hostRouter.diagnostics().activeHost)
+
+        assertEquals(
+            "https://missav.ws/lulu-466",
+            MissavSitePlugin.canonicalVideoUrl("https://missav.live/dm540/lulu-466"),
+        )
+        assertEquals(
+            "https://missav.ws/lulu-466",
+            MissavSitePlugin.canonicalVideoUrl("https://missav123.com/dm540/cn/lulu-466"),
+        )
+        assertEquals(
+            ResolvedLink.Video(SiteId.MISSAV, "lulu-466", "https://missav.ws/lulu-466"),
+            plugin.linkResolver.resolve("https://missav123.com/dm540/cn/lulu-466"),
+        )
+    }
+
     // ==================== ROUVIDEO ====================
 
     @Test

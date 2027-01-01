@@ -222,4 +222,72 @@ class SiteChallengePolicyTest {
         assertNull(SiteChallengePolicy.sanitizeManualUserAgent("Bad\r\nUA", "DefaultUA/1.0"))
         assertNull(SiteChallengePolicy.sanitizeManualUserAgent("a".repeat(513), "DefaultUA/1.0"))
     }
+
+    @Test
+    fun sanitizeWebViewUserAgentStripsWvAndVersionMarkersWhileKeepingChromeVersion() {
+        val wvUa = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/134.0.0.0 Mobile Safari/537.36"
+        assertEquals(
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36",
+            sanitizeWebViewUserAgent(wvUa),
+        )
+        val chromeUa = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+        assertEquals(chromeUa, sanitizeWebViewUserAgent(chromeUa))
+        assertEquals("", sanitizeWebViewUserAgent("   "))
+    }
+
+    @Test
+    fun parseWebViewChromeVersionFlagsOutdatedMajorVersions() {
+        val oldInfo = parseWebViewChromeVersion(
+            "Mozilla/5.0 (Linux; Android 12; Pixel 6; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.193 Mobile Safari/537.36",
+        )
+        assertEquals(WebViewVersionInfo("119.0.6045.193", 119), oldInfo)
+        assertTrue(oldInfo!!.isOutdated)
+
+        val currentInfo = parseWebViewChromeVersion(
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.43 Mobile Safari/537.36",
+        )
+        assertEquals(WebViewVersionInfo("120.0.6099.43", 120), currentInfo)
+        assertFalse(currentInfo!!.isOutdated)
+
+        assertNull(parseWebViewChromeVersion("Mozilla/5.0 AppleWebKit/537.36 Safari/537.36"))
+        assertNull(parseWebViewChromeVersion(""))
+    }
+
+    @Test
+    fun challengePolicyAllowsMirrorHostsAndRejectsUnrelatedHosts() {
+        val mirrorDescriptor = descriptor.copy(
+            defaultHost = "hanime1.me",
+            mirrorHosts = listOf("hanimeone.me"),
+        )
+        val policy = SiteChallengePolicy(mirrorDescriptor, requestedTargetUrl = "https://hanimeone.me/watch?v=1")
+        assertEquals("https://hanimeone.me/watch?v=1", policy.startUrl)
+        assertTrue(policy.allowsMainFrameRequest("GET", "https://hanime1.me/"))
+        assertTrue(policy.allowsMainFrameRequest("GET", "https://hanimeone.me/"))
+        assertFalse(policy.allowsMainFrameRequest("GET", "https://evil.example/"))
+
+        val futureEpoch = (System.currentTimeMillis() / 1000L) + 3600L
+        val jsonExport = """
+            [
+              {"domain": ".hanime1.me", "name": "cf_clearance", "value": "primary-token", "path": "/", "expirationDate": $futureEpoch},
+              {"domain": ".hanimeone.me", "name": "cf_clearance", "value": "mirror-token", "path": "/", "expirationDate": $futureEpoch},
+              {"domain": ".evil.example", "name": "cf_clearance", "value": "bad-token", "path": "/", "expirationDate": $futureEpoch}
+            ]
+        """.trimIndent()
+        assertTrue(policy.extractManualClearance(jsonExport, fromFile = true) in setOf("primary-token", "mirror-token"))
+
+        val onlyMirrorJson = """
+            [
+              {"domain": ".hanimeone.me", "name": "cf_clearance", "value": "mirror-only-token", "path": "/", "expirationDate": $futureEpoch},
+              {"domain": ".evil.example", "name": "cf_clearance", "value": "bad-token", "path": "/", "expirationDate": $futureEpoch}
+            ]
+        """.trimIndent()
+        assertEquals("mirror-only-token", policy.extractManualClearance(onlyMirrorJson, fromFile = true))
+
+        val unrelatedOnlyJson = """
+            [
+              {"domain": ".evil.example", "name": "cf_clearance", "value": "bad-token", "path": "/", "expirationDate": $futureEpoch}
+            ]
+        """.trimIndent()
+        assertNull(policy.extractManualClearance(unrelatedOnlyJson, fromFile = true))
+    }
 }

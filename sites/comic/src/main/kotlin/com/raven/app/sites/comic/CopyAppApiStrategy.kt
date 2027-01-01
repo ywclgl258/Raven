@@ -23,6 +23,7 @@ import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
 import java.security.SecureRandom
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -47,7 +48,11 @@ internal class CopyAppApiStrategy(
         headers = ::buildCopyHeaders, replies = replies,
     )
 
-    override val credentialEndpoints get() = CopyHotApiSupport.COPY_API_HOSTS.map { "https://$it/api/v3/login" }.toSet()
+    override val credentialEndpoints
+        get() = (
+            CopyHotApiSupport.COPY_API_HOSTS.map { "https://$it/api/v3/login" } +
+                CopyAppProtocol.COPY_WEB_LOGIN_HOSTS.map { "https://$it/api/kb/web/login" }
+            ).toSet()
     override val mode: AuthMode = AuthMode.JwtBearer
     override val requiresAuthGate: Boolean = false
 
@@ -72,35 +77,58 @@ internal class CopyAppApiStrategy(
             epochMillis = clockMs(),
         )
         val epoch = store.authEpoch(SiteId.MANGACOPY)
-        val finalResponse = CopyAppProtocol.postAcrossHosts(
-            httpClient = httpClient,
-            hosts = CopyHotApiSupport.COPY_API_HOSTS,
-            path = "/api/v3/login",
-            fields = mapOf(
-                "username" to cleanUser,
-                "password" to encodedPassword,
-                "salt" to salt.toString(),
-            ),
-            siteId = SiteId.MANGACOPY,
-            displayName = "拷贝漫画",
-            headers = headers,
-            pinnedHosts = CopyHotApiSupport.COPY_API_HOSTS,
-        )
-        finalResponse.throwIfNotSuccessful(SiteId.MANGACOPY, displayName)
-        val root = runCatching { json.parseToJsonElement(finalResponse.bodyText()).jsonObject }.getOrNull()
-            ?: throw SiteException.ParseError("拷贝漫画登录响应格式异常", siteId = SiteId.MANGACOPY)
-        val code = root.safeInt("code") ?: 200
-        val msg = root.safeString("message")
-        CopyHotApiSupport.parseApiErrorOrNull(code, msg, SiteId.MANGACOPY)?.let { throw it }
-
-        val results = root.safeObject("results")
-            ?: throw SiteException.ParseError("拷贝漫画登录结果为空", siteId = SiteId.MANGACOPY)
-        val token = results.safeString("token").takeIf { it.isNotBlank() }
-            ?: throw SiteException.AuthRequired("拷贝漫画未返回有效登录令牌", siteId = SiteId.MANGACOPY)
-        val resolvedName = results.safeString("nickname")
-            .ifBlank { results.safeString("username") }
-            .ifBlank { cleanUser }
-        return store.completeLogin(SiteId.MANGACOPY, epoch, CopyAppProtocol.loginResult(resolvedName, token, headers))
+        val loginResult = try {
+            val finalResponse = CopyAppProtocol.postAcrossHosts(
+                httpClient = httpClient,
+                hosts = CopyHotApiSupport.COPY_API_HOSTS,
+                path = "/api/v3/login",
+                fields = mapOf(
+                    "username" to cleanUser,
+                    "password" to encodedPassword,
+                    "salt" to salt.toString(),
+                ),
+                siteId = SiteId.MANGACOPY,
+                displayName = "拷贝漫画",
+                headers = headers,
+                pinnedHosts = CopyHotApiSupport.COPY_API_HOSTS,
+            )
+            finalResponse.throwIfNotSuccessful(SiteId.MANGACOPY, displayName)
+            val root = runCatching { json.parseToJsonElement(finalResponse.bodyText()).jsonObject }.getOrNull()
+                ?: throw SiteException.ParseError("拷贝漫画登录响应格式异常", siteId = SiteId.MANGACOPY)
+            val code = root.safeInt("code") ?: 200
+            val msg = root.safeString("message")
+            if (code != 200) {
+                throw CopyAppProtocol.formatCopyLoginError(code, msg, SiteId.MANGACOPY, "拷贝漫画")
+            }
+            val results = root.safeObject("results")
+                ?: throw SiteException.ParseError("拷贝漫画登录结果为空", siteId = SiteId.MANGACOPY)
+            val token = results.safeString("token").takeIf { it.isNotBlank() }
+                ?: throw SiteException.AuthRequired("拷贝漫画未返回有效登录令牌", siteId = SiteId.MANGACOPY)
+            val resolvedName = results.safeString("nickname")
+                .ifBlank { results.safeString("username") }
+                .ifBlank { cleanUser }
+            CopyAppProtocol.loginResult(resolvedName, token, headers)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (primaryError: Exception) {
+            if (!CopyAppProtocol.shouldFallbackToWebLogin(primaryError)) throw primaryError
+            val (webName, webToken) = try {
+                CopyAppProtocol.postCopyWebLogin(
+                    httpClient = httpClient,
+                    username = cleanUser,
+                    password = password,
+                    siteId = SiteId.MANGACOPY,
+                    displayName = "拷贝漫画",
+                    json = json,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (fallbackError: Exception) {
+                throw if (CopyAppProtocol.isIpBlockedMessage(fallbackError.message)) fallbackError else primaryError
+            }
+            CopyAppProtocol.loginResult(webName, webToken, headers)
+        }
+        return store.completeLogin(SiteId.MANGACOPY, epoch, loginResult)
     }
 
     override suspend fun logout() {

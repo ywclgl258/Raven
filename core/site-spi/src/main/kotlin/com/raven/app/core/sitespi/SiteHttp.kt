@@ -21,6 +21,11 @@ internal fun encodeForm(fields: Map<String, String>): String =
         "${HtmlUrlCleaner.encodeQueryParam(key)}=${HtmlUrlCleaner.encodeQueryParam(value)}"
     }
 
+/** Host-provided toggle allowing site plugins to switch to verified backup media CDNs. */
+fun interface BackupMediaCdnPolicy {
+    fun isEnabled(): Boolean
+}
+
 enum class SiteHttpMethod {
     GET,
     POST,

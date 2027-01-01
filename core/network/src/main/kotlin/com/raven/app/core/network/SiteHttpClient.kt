@@ -52,6 +52,7 @@ class SiteHttpClient(
     private val siteRegistryProvider: () -> SiteRegistry,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val errorReporter: SiteErrorReporter? = null,
+    private val rotationMonitor: SiteRotationMonitor? = null,
 ) : HttpClientAdapter {
 
     constructor(
@@ -63,6 +64,7 @@ class SiteHttpClient(
         siteRegistry: SiteRegistry,
         dispatchers: AppDispatchers = DefaultAppDispatchers(),
         errorReporter: SiteErrorReporter? = null,
+        rotationMonitor: SiteRotationMonitor? = null,
     ) : this(
         okHttpPool = okHttpPool,
         hostPacer = hostPacer,
@@ -72,6 +74,7 @@ class SiteHttpClient(
         siteRegistryProvider = { siteRegistry },
         dispatchers = dispatchers,
         errorReporter = errorReporter,
+        rotationMonitor = rotationMonitor,
     )
 
     override fun currentRouteKey(urls: List<String>): String = networkMonitor.currentRouteKey(urls)
@@ -203,6 +206,17 @@ class SiteHttpClient(
         verifyAuthEpoch(request.authEpoch, effectiveSiteId)
 
         handleResponse(response, request.siteId, httpUrl.host, plugin, checkChallenge)
+        if (request.kind == SiteRequestKind.PAGE && response.code in 200..299 && plugin != null && effectiveSiteId != null) {
+            val observed = rotationMonitor?.observe(
+                siteId = effectiveSiteId,
+                requestHost = httpUrl.host,
+                finalUrl = response.finalUrl,
+                knownHosts = plugin.hostRouter.candidateHosts(),
+            )
+            if (observed?.isKnownMirror == true) {
+                plugin.hostRouter.reportHostSuccess(observed.toHost, currentRouteKey(listOf("https://${observed.toHost}")))
+            }
+        }
         return response
     }
 

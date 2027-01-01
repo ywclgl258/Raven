@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
 import com.raven.app.core.model.NovelChapterContent
+import com.raven.app.feature.reader.FlingBrakeTapGuard
 import com.raven.app.feature.reader.ReaderContentLoading
 
 /** Loading / error / scroll / paged body switch for the novel reader stage. */
@@ -18,6 +19,7 @@ internal fun NovelReaderBody(
     onPagedMetrics: (Int, Int) -> Unit,
     onOpenImage: (String) -> Unit,
     onBack: () -> Unit,
+    flingGuard: FlingBrakeTapGuard? = null,
 ) {
     when {
         uiState.isLoading && content == null -> ReaderContentLoading("正在加载章节正文…", palette.inkPrimary, onBack)
@@ -48,6 +50,7 @@ internal fun NovelReaderBody(
                 onLongPressParagraph = actions.annotationActions.openAnnotationTarget,
                 onConsumeJump = actions.annotationActions.consumeJumpTarget,
             ),
+            flingGuard = flingGuard,
         )
         content != null -> NovelPagedContentView(
             content = content,

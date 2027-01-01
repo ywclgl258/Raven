@@ -64,7 +64,11 @@ internal object BrowserHeaders {
 
     fun isImagePath(encodedPath: String): Boolean = imagePathRegex.containsMatchIn(encodedPath)
 
-    fun resolveReferer(descriptor: SiteDescriptor, kind: SiteRequestKind): String? {
+    fun resolveReferer(
+        descriptor: SiteDescriptor,
+        kind: SiteRequestKind,
+        activeHost: String? = null,
+    ): String? {
         val profile = descriptor.networkProfile
         val candidate = when (kind) {
             SiteRequestKind.MEDIA, SiteRequestKind.IMAGE ->
@@ -72,8 +76,23 @@ internal object BrowserHeaders {
             else ->
                 profile.referer
         }
-        if (candidate.isNotBlank()) return candidate
-        return descriptor.baseUrl.takeIf { it.isNotBlank() }?.let { "$it/" }
+        if (candidate.isNotBlank()) return rewriteRefererHost(candidate, descriptor, activeHost)
+        val base = descriptor.baseUrl.takeIf { it.isNotBlank() }?.let { "$it/" } ?: return null
+        return rewriteRefererHost(base, descriptor, activeHost)
+    }
+
+    internal fun rewriteRefererHost(
+        referer: String,
+        descriptor: SiteDescriptor,
+        activeHost: String?,
+    ): String {
+        val normalizedActive = activeHost?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return referer
+        val defaultHost = descriptor.defaultHost.trim().lowercase(Locale.ROOT)
+        if (normalizedActive == defaultHost || !descriptor.matchesHost(normalizedActive)) return referer
+        val parsed = referer.toHttpUrlOrNull() ?: return referer
+        val refererHost = parsed.host.lowercase(Locale.ROOT)
+        if (refererHost != defaultHost && refererHost != "www.$defaultHost") return referer
+        return parsed.newBuilder().host(normalizedActive).build().toString()
     }
 
     /**
@@ -146,7 +165,12 @@ internal object BrowserHeaders {
         val mode: String,
         val site: String,
     ) {
-        fun applyDefaults(builder: Request.Builder, original: Request, descriptor: SiteDescriptor?) {
+        fun applyDefaults(
+            builder: Request.Builder,
+            original: Request,
+            descriptor: SiteDescriptor?,
+            activeHost: String? = null,
+        ) {
             val profile = descriptor?.networkProfile
             if (original.header("User-Agent") == null) {
                 val ua = if (customAgent) profile?.userAgent else null
@@ -159,7 +183,7 @@ internal object BrowserHeaders {
                 3 -> descriptor.networkProfile.mediaReferer
                 else -> return
             }
-            builder.header("Referer", selected)
+            builder.header("Referer", rewriteRefererHost(selected, descriptor, activeHost))
         }
 
         fun applyShape(builder: Request.Builder, original: Request) {
@@ -188,6 +212,7 @@ internal object BrowserHeaders {
         kind: SiteRequestKind,
         timeout: Long? = null,
         readTimeout: Int = 0,
+        activeHost: String? = null,
     ): Facts {
         val host = original.url.host
         val profile = descriptor?.networkProfile
@@ -199,7 +224,7 @@ internal object BrowserHeaders {
         val relation = when {
             descriptor == null -> "cross-site"
             !imagePath && !apiHost && (kind == SiteRequestKind.PAGE || kind == SiteRequestKind.PROBE) -> "same-origin"
-            else -> resolveFetchSite(descriptor, host, original.header("Referer") ?: resolveReferer(descriptor, kind))
+            else -> resolveFetchSite(descriptor, host, original.header("Referer") ?: resolveReferer(descriptor, kind, activeHost))
         }
         return Facts(
             kind, descriptor != null, apiHost, imagePath, relation,

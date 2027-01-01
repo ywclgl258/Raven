@@ -89,6 +89,10 @@ internal class SettingsDiagnosticsActions(
     val onResetMirrorLease: (SiteId) -> Unit,
     val onChangeImageLoadConcurrency: (Int) -> Unit,
     val onSeriesCacheCount: (Int) -> Unit,
+    val onBackupMediaCdnChange: (Boolean) -> Unit = {},
+    val onSelectDohPreset: (com.raven.app.core.network.DohPreset) -> Unit = {},
+    val onRunDohProbe: (SiteId) -> Unit = {},
+    val onBenchmarkMirrors: (SiteId) -> Unit = {},
 )
 
 /** 后台同步与剧集保留策略。 */
@@ -228,6 +232,10 @@ internal fun SettingsViewModel.settingsActions(
         onResetMirrorLease = ::resetMirrorLease,
         onChangeImageLoadConcurrency = ::setImageLoadConcurrency,
         onSeriesCacheCount = ::setSeriesAutoCacheCount,
+        onBackupMediaCdnChange = ::setBackupMediaCdnEnabled,
+        onSelectDohPreset = ::selectDohPreset,
+        onRunDohProbe = ::runDohProbe,
+        onBenchmarkMirrors = ::runMirrorBenchmark,
     ),
     sync = SettingsSyncActions(
         onToggleBackgroundSync = ::setBackgroundSubscriptionSync,

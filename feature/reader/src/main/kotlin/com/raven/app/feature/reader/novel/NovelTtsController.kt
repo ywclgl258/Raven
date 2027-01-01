@@ -25,6 +25,7 @@ data class NovelTtsState(
 internal class NovelTtsController(
     context: Context,
     private val apiPlayer: NovelApiTtsPlayer? = null,
+    private val enableMediaService: Boolean = true,
 ) {
     private val appContext = context.applicationContext
     private val _state = MutableStateFlow(NovelTtsState())
@@ -36,14 +37,29 @@ internal class NovelTtsController(
     private var cursor: Int = 0
     private var speechRate: Float = 1.0f
     private var voiceName: String = ""
+    private var currentBookTitle: String = ""
+    private var currentChapterTitle: String = ""
     private var onFinishedCallback: (() -> Unit)? = null
     /** API 回退标记：true 后本次会话不再尝试 API，直接走系统 TTS。 */
     @Volatile private var apiDisabled = false
+
+    private val mediaActionListener: (NovelTtsMediaAction) -> Unit = { action ->
+        when (action) {
+            NovelTtsMediaAction.PLAY -> if (_state.value.isActive && !_state.value.isPlaying) togglePlayPause()
+            NovelTtsMediaAction.PAUSE, NovelTtsMediaAction.NOISY -> if (_state.value.isActive && _state.value.isPlaying) togglePlayPause()
+            NovelTtsMediaAction.TOGGLE -> togglePlayPause()
+            NovelTtsMediaAction.NEXT -> skipStep(1)
+            NovelTtsMediaAction.PREVIOUS -> skipStep(-1)
+            NovelTtsMediaAction.STOP -> stop()
+        }
+    }
 
     fun start(
         paragraphs: List<Pair<Int, String>>,
         startBlockIndex: Int,
         speechRate: Float,
+        bookTitle: String = "",
+        chapterTitle: String = "",
         onChapterFinished: () -> Unit,
     ) {
         val cleaned = paragraphs.mapNotNull { (idx, text) ->
@@ -56,6 +72,8 @@ internal class NovelTtsController(
         queue = cleaned
         cursor = cleaned.indexOfFirst { it.first >= startBlockIndex }.let { if (it >= 0) it else 0 }
         this.speechRate = speechRate.coerceIn(0.6f, 2.0f)
+        this.currentBookTitle = bookTitle.trim()
+        this.currentChapterTitle = chapterTitle.trim()
         onFinishedCallback = onChapterFinished
         _state.value = NovelTtsState(
             isActive = true,
@@ -64,6 +82,8 @@ internal class NovelTtsController(
             currentPosition = cursor,
             totalParagraphs = cleaned.size,
         )
+        if (enableMediaService) NovelTtsMediaBridge.bind(mediaActionListener)
+        syncMediaService(isPlaying = true)
         ensureEngineInitialized()
         speakCursor()
     }
@@ -75,8 +95,10 @@ internal class NovelTtsController(
             tts?.stop()
             apiPlayer?.stop()
             _state.update { it.copy(isPlaying = false) }
+            syncMediaService(isPlaying = false)
         } else {
             _state.update { it.copy(isPlaying = true, errorMessage = null) }
+            syncMediaService(isPlaying = true)
             speakCursor()
         }
     }
@@ -128,6 +150,23 @@ internal class NovelTtsController(
         cursor = 0
         onFinishedCallback = null
         _state.value = NovelTtsState()
+        if (enableMediaService) {
+            NovelTtsMediaBridge.unbind(mediaActionListener)
+            NovelTtsMediaService.stop(appContext)
+        }
+    }
+
+    private fun syncMediaService(isPlaying: Boolean) {
+        if (!enableMediaService) return
+        val title = currentBookTitle.ifBlank { "轻小说听书" }
+        val subtitle = buildString {
+            if (currentChapterTitle.isNotBlank()) append(currentChapterTitle)
+            if (queue.isNotEmpty()) {
+                if (isNotEmpty()) append(" · ")
+                append("${cursor + 1}/${queue.size}")
+            }
+        }
+        NovelTtsMediaService.update(appContext, title, subtitle, isPlaying)
     }
 
     fun release() {
@@ -182,7 +221,7 @@ internal class NovelTtsController(
         val text = queue[cursor].second
         // API 音源优先；失败或未启用时回退系统 TTS。
         if (!apiDisabled && apiPlayer?.isActive == true) {
-            apiPlayer.prefetch(queue.getOrNull(cursor + 1)?.second.orEmpty())
+            apiPlayer.prefetch(queue.getOrNull(cursor + 1)?.second.orEmpty(), speechRate)
             val accepted = apiPlayer.speak(
                 text,
                 onDone = {
@@ -191,10 +230,11 @@ internal class NovelTtsController(
                 onFailed = { reason ->
                     apiDisabled = true
                     apiPlayer.stop()
-                    _state.update { it.copy(sourceLabel = null, errorMessage = "第三方音源失败（$reason），已回退系统朗读") }
+                    _state.update { it.copy(sourceLabel = null, errorMessage = "在线音源失败（$reason），已回退系统朗读") }
                     ensureEngineInitialized()
                     speakCursor()
                 },
+                speechRate = speechRate,
             )
             if (accepted) {
                 _state.update { it.copy(sourceLabel = apiPlayer.config?.kind?.label) }

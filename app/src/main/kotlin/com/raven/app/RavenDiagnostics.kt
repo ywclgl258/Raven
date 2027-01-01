@@ -158,6 +158,8 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
         return File(context.filesDir, "diagnostics/crash.log").let { it.isFile && it.length() > 0L }
     }
 
+    override fun processExitSummary(): String? = exitReasonsSummary
+
     /**
      * Reads the OS exit history (API 30+) and keeps only reason categories and counts.
      * No descriptions, stack traces, URLs, or request data are stored.
@@ -172,12 +174,20 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
             .getOrNull()
             .orEmpty()
         if (reasons.isEmpty()) return
-        exitReasonsSummary = reasons
+        val counts = reasons
             .groupingBy { exitReasonLabel(it.reason) }
             .eachCount()
             .entries
             .sortedByDescending { it.value }
             .joinToString(" · ") { (label, count) -> "$label $count" }
+        val latestAbnormal = reasons
+            .filter { it.reason in ABNORMAL_EXIT_REASONS }
+            .maxByOrNull { it.timestamp }
+        exitReasonsSummary = if (latestAbnormal != null) {
+            "$counts\n最近异常：${exitReasonLabel(latestAbnormal.reason)} · ${LogClock.iso(latestAbnormal.timestamp)}"
+        } else {
+            counts
+        }
     }
 
     private fun exitReasonLabel(reason: Int): String = when (reason) {
@@ -244,6 +254,13 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
 
     private const val TAG = "RavenDiagnostics"
     private const val EXIT_HISTORY_LIMIT = 8
+    private val ABNORMAL_EXIT_REASONS = setOf(
+        android.app.ApplicationExitInfo.REASON_CRASH,
+        android.app.ApplicationExitInfo.REASON_CRASH_NATIVE,
+        android.app.ApplicationExitInfo.REASON_ANR,
+        android.app.ApplicationExitInfo.REASON_LOW_MEMORY,
+        android.app.ApplicationExitInfo.REASON_SIGNALED,
+    )
 
     /** Exposed for tests/diagnostics UI: local ISO timestamp of the last entry. */
     fun lastEntryTimestamp(): String? = RavenLog.snapshot(1).lastOrNull()?.let { LogClock.iso(it.timestampMs) }

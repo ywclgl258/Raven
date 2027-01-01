@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
@@ -63,6 +64,11 @@ internal fun NetworkDiagnosticSummary(state: NetworkDiagnosticsUiState, report: 
             )
             RavenGroupedDivider()
             RavenGroupedRow(
+                title = "DNS 解析模式",
+                value = report.dohPresetTitle,
+            )
+            RavenGroupedDivider()
+            RavenGroupedRow(
                 title = "路由纪元 (routeEpoch)",
                 value = "#${report.routeEpoch}",
             )
@@ -91,12 +97,29 @@ internal fun NetworkDiagnosticSummary(state: NetworkDiagnosticsUiState, report: 
                 subtitle = "${lookups.hits} 次命中 · ${lookups.misses} 次未命中",
                 value = lookups.hitRate?.let { NumberFormat.getPercentInstance().format(it) } ?: "暂无请求",
             )
+            RavenGroupedDivider()
+            val imageStats = report.imageLoadStats
+            RavenGroupedRow(
+                title = "近 10 分钟图源均耗",
+                subtitle = "${imageStats.sampleCount} 次实网请求 · ${imageStats.failureCount} 次失败",
+                value = imageStats.averageMs?.let { "$it ms" } ?: "暂无请求",
+                modifier = Modifier.testTag("settings_image_load_stats"),
+            )
         }
     }
 }
 
 @Composable
 internal fun HostDiagnosticSummary(state: NetworkDiagnosticsUiState) {
+    val rotation = state.report?.observedRotation
+    if (rotation != null) {
+        SettingsNoticeBanner(
+            title = if (rotation.isKnownMirror) "已自动跟随已知镜像跳转" else "检测到新的 302 域名跳转",
+            message = "${rotation.fromHost} → ${rotation.toHost}" +
+                if (rotation.isKnownMirror) "（已更新租约）" else "（尚未列入内置镜像清单）",
+            tone = if (rotation.isKnownMirror) RavenStatusTone.SUCCESS else RavenStatusTone.WARNING,
+        )
+    }
     val hostDiag = state.hostDiagnostics
     if (hostDiag != null) {
         RavenGroupedSection(title = "站点镜像路由与租约状态") {
@@ -121,6 +144,21 @@ internal fun HostDiagnosticSummary(state: NetworkDiagnosticsUiState) {
                     },
                     value = "${hostDiag.coolingDownHosts.size} 个",
                 )
+            }
+        }
+        val benchmark = state.mirrorBenchmark?.takeIf { it.siteId == state.selectedSiteId }
+        if (benchmark != null && benchmark.results.isNotEmpty()) {
+            RavenGroupedSection(title = "镜像延迟测速结果") {
+                benchmark.results.forEachIndexed { index, item ->
+                    if (index > 0) RavenGroupedDivider()
+                    val value = item.latencyMs?.let { "$it ms" } ?: "超时"
+                    val isWinner = item.host == benchmark.selectedHost
+                    RavenGroupedRow(
+                        title = item.host,
+                        subtitle = if (isWinner) "已选为当前优选镜像" else "权重 ${"%.2f".format(item.weight)}",
+                        value = value,
+                    )
+                }
             }
         }
         if (hostDiag.candidateHosts.size > 1 || hostDiag.recentMirrorSwitches.isNotEmpty()) {

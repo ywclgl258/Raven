@@ -14,10 +14,12 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
+import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.feature.settings.AppLockSessionCoordinator
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Job
 import org.koin.android.ext.android.inject
@@ -34,6 +36,7 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
     var policy: SiteAuthPolicy? = null
     var challengePolicy: SiteChallengePolicy? = null
     var sessionStore: SiteSessionStore? = null
+    private var httpClient: HttpClientAdapter? = null
     lateinit var dispatchers: AppDispatchers
 
     private var statusMessage by mutableStateOf("")
@@ -44,6 +47,9 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
     var webSessionNonce by mutableIntStateOf(0)
     var browserAvailable by mutableStateOf(true)
     var manualImportOpen by mutableStateOf(false)
+    var availableChallengeHosts by mutableStateOf<List<String>>(emptyList())
+    var selectedChallengeHost by mutableStateOf<String?>(null)
+    var webViewVersionInfo by mutableStateOf<WebViewVersionInfo?>(null)
 
     @Volatile var browser: WebView? = null
     @Volatile var browserPrepared = false
@@ -86,22 +92,58 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
             ?: VerificationMode.LOGIN
         verificationMode = requestedMode
         sessionStore = koin?.getOrNull<SiteSessionStore>()
+        httpClient = koin?.getOrNull<HttpClientAdapter>()
 
         if (resolvedPlugin == null) {
             return false
         }
+
+        val checkpoint = browserData.checkpoint
+        browserData.checkpoint = null
 
         if (verificationMode == VerificationMode.CHALLENGE) {
             if (!SiteChallengePolicy.supportsChallenge(resolvedPlugin.descriptor)) {
                 return false
             }
             plugin = resolvedPlugin
+            val allowedHosts = normalizeAuthHosts(resolvedPlugin.descriptor.allHosts) - CHALLENGE_HOST
+            val hosts = (resolvedPlugin.hostRouter.candidateHosts() + resolvedPlugin.descriptor.allHosts)
+                .map { it.trim().lowercase(Locale.ROOT) }
+                .filter { it in allowedHosts }
+                .distinct()
+            availableChallengeHosts = hosts
+            val checkpointHost = checkpoint?.selectedChallengeHost?.trim()?.lowercase(Locale.ROOT)
+                ?.takeIf { it in hosts }
+            val intentTargetUrl = intent.getStringExtra(SiteAuthActivity.EXTRA_TARGET_URL)
+                ?.let(::authHttpsUrl)
+                ?.takeIf { it.host in allowedHosts }
+                ?.toString()
+            val preferredHost = if (hosts.size > 1) {
+                resolvedPlugin.hostRouter.diagnostics().activeHost
+                    ?.trim()?.lowercase(Locale.ROOT)?.takeIf { it in hosts }
+                    ?: sessionStore?.getChallengeSession(resolvedPlugin.id)
+                        ?.takeIf { it.isValid() }
+                        ?.issuingOrigin
+                        ?.let(::authHttpsUrl)
+                        ?.host
+                        ?.takeIf { it in hosts }
+            } else {
+                null
+            }
+            val effectiveTargetUrl = when {
+                checkpointHost != null -> "https://$checkpointHost/"
+                intentTargetUrl != null -> intentTargetUrl
+                preferredHost != null -> "https://$preferredHost/"
+                else -> null
+            }
             val resolvedPolicy = SiteChallengePolicy(
                 descriptor = resolvedPlugin.descriptor,
-                requestedTargetUrl = intent.getStringExtra(SiteAuthActivity.EXTRA_TARGET_URL),
+                requestedTargetUrl = effectiveTargetUrl,
             )
             if (!resolvedPolicy.isAllowedMainFrameUrl(resolvedPolicy.startUrl)) return false
             challengePolicy = resolvedPolicy
+            selectedChallengeHost = authHttpsUrl(resolvedPolicy.startUrl)?.host
+                ?: resolvedPlugin.descriptor.defaultHost
         } else {
             val resolvedMode = resolvedPlugin.authProvider.mode as? AuthMode.WebViewCookie
             if (resolvedMode == null) {
@@ -116,14 +158,35 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
             policy = resolvedPolicy
         }
 
-        val checkpoint = browserData.checkpoint
-        browserData.checkpoint = null
         updatePhase(checkpoint?.phase ?: SiteAuthPhase.RESETTING)
         updateStatus(checkpoint?.status ?: openingLoginMessage(), isError = checkpoint?.isError == true)
         resumeVerification = checkpoint?.resumeVerification == true
         forumErrorShown = checkpoint?.forumErrorShown == true
         browserAvailable = checkpoint?.browserAvailable ?: true
         return true
+    }
+
+    fun selectChallengeHost(host: String) {
+        if (verificationMode != VerificationMode.CHALLENGE) return
+        val target = host.trim().lowercase(Locale.ROOT)
+        val allowed = challengePolicy?.allowedHosts ?: return
+        if (target !in allowed || target == selectedChallengeHost) return
+        selectedChallengeHost = target
+        challengePolicy = SiteChallengePolicy(
+            descriptor = plugin.descriptor,
+            requestedTargetUrl = "https://$target/",
+        )
+        restartFlow()
+    }
+
+    internal fun reportVerifiedChallengeHost(host: String?) {
+        if (plugin.descriptor.allHosts.size <= 1) return
+        val verifiedHost = host?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return
+        val candidates = plugin.hostRouter.candidateHosts()
+        val routeKey = runCatching {
+            httpClient?.currentRouteKey(candidates.map { "https://$it" })
+        }.getOrNull().orEmpty()
+        plugin.hostRouter.reportHostSuccess(verifiedHost, routeKey)
     }
 
     @Composable
@@ -140,6 +203,9 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
                 webSessionNonce = webSessionNonce,
                 browserAvailable = browserAvailable,
                 manualImportOpen = manualImportOpen,
+                availableChallengeHosts = availableChallengeHosts,
+                selectedChallengeHost = selectedChallengeHost,
+                webViewVersionInfo = webViewVersionInfo,
             ),
             actions = SiteAuthContentActions(
                 onClose = {
@@ -161,6 +227,7 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
                 onDismissManualImport = { manualImportOpen = false },
                 onExtractManualImportFile = { text -> challengePolicy?.extractManualClearance(text, fromFile = true) },
                 onSubmitManualImport = ::importManualChallenge,
+                onSelectChallengeHost = ::selectChallengeHost,
             ),
         )
     }
@@ -175,6 +242,7 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
                 forumErrorShown = forumErrorShown,
                 resumeVerification = resumeVerification,
                 browserAvailable = browserAvailable,
+                selectedChallengeHost = selectedChallengeHost,
             )
         }
     }

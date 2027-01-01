@@ -36,9 +36,12 @@ internal fun Request.withSiteHeaders(
     val tag = tag(SiteRequestTag::class.java)
     val plugin = tag?.siteId?.let { registry.record(it) } ?: registry.findForMediaHost(url.host)
     val descriptor = plugin?.descriptor
-    val plan = BrowserHeaders.plan(BrowserHeaders.facts(this, descriptor, kind, tag?.siteRequest?.timeoutMs, readTimeout))
+    val activeHost = plugin?.hostRouter?.diagnostics()?.activeHost
+    val plan = BrowserHeaders.plan(
+        BrowserHeaders.facts(this, descriptor, kind, tag?.siteRequest?.timeoutMs, readTimeout, activeHost),
+    )
     val builder = newBuilder()
-    plan.applyDefaults(builder, this, descriptor)
+    plan.applyDefaults(builder, this, descriptor, activeHost)
     if (plugin != null) {
         applySiteHeaders(builder, plugin, tag, kind)
         if (plan.mediaHook) applyMediaHeaders(builder, this, plugin)

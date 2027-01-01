@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.feature.settings.SettingsPrimaryButton
 import com.raven.app.feature.settings.SettingsSecondaryButton
@@ -87,6 +88,10 @@ internal fun AuthStatus(
     onRestart: () -> Unit,
     onOpenExternalBrowser: () -> Unit,
     onOpenManualImport: () -> Unit = {},
+    availableChallengeHosts: List<String> = emptyList(),
+    selectedChallengeHost: String? = null,
+    webViewVersionInfo: WebViewVersionInfo? = null,
+    onSelectChallengeHost: (String) -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -104,6 +109,18 @@ internal fun AuthStatus(
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkSecondary,
         )
+        if (verificationMode == VerificationMode.CHALLENGE && webViewVersionInfo != null) {
+            Text(
+                text = if (webViewVersionInfo.isOutdated) {
+                    "当前系统 WebView 内核过低（Chrome ${webViewVersionInfo.version}），容易导致验证失败，建议先更新 Android System WebView。"
+                } else {
+                    "系统 WebView 内核：Chrome ${webViewVersionInfo.version}"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (webViewVersionInfo.isOutdated) colors.warning else colors.inkTertiary,
+                modifier = Modifier.testTag("site_auth_webview_version"),
+            )
+        }
         Text(
             text = statusMessage,
             style = MaterialTheme.typography.bodyMedium,
@@ -112,6 +129,22 @@ internal fun AuthStatus(
                 .semantics { liveRegion = LiveRegionMode.Polite }
                 .testTag("site_auth_status_text"),
         )
+        if (verificationMode == VerificationMode.CHALLENGE && availableChallengeHosts.size > 1) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                availableChallengeHosts.forEach { host ->
+                    RavenFilterChip(
+                        label = host,
+                        selected = host == selectedChallengeHost,
+                        enabled = phase != SiteAuthPhase.VERIFYING,
+                        onClick = { onSelectChallengeHost(host) },
+                        modifier = Modifier.testTag("site_auth_mirror_chip_$host"),
+                    )
+                }
+            }
+        }
 
         AuthActions(
             verificationMode,

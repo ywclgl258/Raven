@@ -214,6 +214,25 @@ class Asmr100Batch4BTest {
     }
 
     @Test
+    fun `works request fails over to api asmr-100 mirror and updates preferredApiBase`() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onMatching({ it.url.startsWith("https://api.asmr-200.com/") }) { request ->
+            SiteHttpResponse(503, request.url, body = "unavailable".toByteArray())
+        }
+        http.onMatching({ it.url.startsWith("https://api.asmr-300.com/") }) { request ->
+            SiteHttpResponse(503, request.url, body = "unavailable".toByteArray())
+        }
+        http.onMatching({ it.url.startsWith("https://api.asmr-100.com/") }) { request ->
+            SiteHttpResponse(200, request.url, body = worksPayload(workNode(100)).toByteArray())
+        }
+        val asmr = plugin(http)
+        val feed = asmr.feedSource.loadFeed(FeedRequest(SiteId.ASMR100, sort = FeedSort.NEWEST))
+        assertEquals(listOf("RJ100"), feed.items.map { it.id })
+        assertEquals("https://api.asmr-100.com", asmr.preferredApiBase)
+        assertEquals(3, http.requests.size)
+    }
+
+    @Test
     fun `directory pagination guards integer overflow`() = runTest {
         val http = FakeHttpClientAdapter()
         val api = Asmr100SitePlugin.API_BASE

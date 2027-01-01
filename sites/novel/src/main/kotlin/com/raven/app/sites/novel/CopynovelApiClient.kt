@@ -57,7 +57,11 @@ internal class CopynovelApiClient(
         headers = ::buildCopyHeaders, replies = replies,
     )
 
-    override val credentialEndpoints get() = CopyAppProtocol.COPY_API_HOSTS.map { "https://$it/api/v3/login" }.toSet()
+    override val credentialEndpoints
+        get() = (
+            CopyAppProtocol.COPY_API_HOSTS.map { "https://$it/api/v3/login" } +
+                CopyAppProtocol.COPY_WEB_LOGIN_HOSTS.map { "https://$it/api/kb/web/login" }
+            ).toSet()
     override val mode: AuthMode = AuthMode.JwtBearer
     override val requiresAuthGate: Boolean = false
 
@@ -72,21 +76,51 @@ internal class CopynovelApiClient(
         val encodedPassword = CopyAppProtocol.encodeLoginPassword(password, salt)
         val headers = buildCopyHeaders(token = null)
         val epoch = store.authEpoch(SiteId.COPYNOVEL)
-        val finalResponse = CopyAppProtocol.postAcrossHosts(
-            httpClient = httpClient,
-            hosts = CopyAppProtocol.COPY_API_HOSTS,
-            path = "/api/v3/login",
-            fields = mapOf("username" to cleanUser, "password" to encodedPassword, "salt" to salt.toString()),
-            siteId = SiteId.COPYNOVEL,
-            displayName = "拷贝",
-            headers = headers,
-        )
-        val results = parseEnvelope(finalResponse).safeObject("results")
-            ?: throw SiteException.ParseError("拷贝登录结果为空", siteId = SiteId.COPYNOVEL)
-        val token = results.safeString("token").takeIf { it.isNotBlank() }
-            ?: throw SiteException.AuthRequired("拷贝未返回有效登录令牌", siteId = SiteId.COPYNOVEL)
-        val resolvedName = results.safeString("nickname").ifBlank { results.safeString("username") }.ifBlank { cleanUser }
-        return store.completeLogin(SiteId.COPYNOVEL, epoch, CopyAppProtocol.loginResult(resolvedName, token, headers))
+        val loginResult = try {
+            val finalResponse = CopyAppProtocol.postAcrossHosts(
+                httpClient = httpClient,
+                hosts = CopyAppProtocol.COPY_API_HOSTS,
+                path = "/api/v3/login",
+                fields = mapOf("username" to cleanUser, "password" to encodedPassword, "salt" to salt.toString()),
+                siteId = SiteId.COPYNOVEL,
+                displayName = "拷贝",
+                headers = headers,
+            )
+            finalResponse.throwIfNotSuccessful(SiteId.COPYNOVEL, "拷贝")
+            val root = runCatching { json.parseToJsonElement(finalResponse.bodyText()).jsonObject }.getOrNull()
+                ?: throw SiteException.ParseError("拷贝登录响应格式异常", siteId = SiteId.COPYNOVEL)
+            val code = root.safeInt("code") ?: 200
+            val msg = root.safeString("message")
+            if (code != 200) {
+                throw CopyAppProtocol.formatCopyLoginError(code, msg, SiteId.COPYNOVEL, "拷贝")
+            }
+            val results = root.safeObject("results")
+                ?: throw SiteException.ParseError("拷贝登录结果为空", siteId = SiteId.COPYNOVEL)
+            val token = results.safeString("token").takeIf { it.isNotBlank() }
+                ?: throw SiteException.AuthRequired("拷贝未返回有效登录令牌", siteId = SiteId.COPYNOVEL)
+            val resolvedName = results.safeString("nickname").ifBlank { results.safeString("username") }.ifBlank { cleanUser }
+            CopyAppProtocol.loginResult(resolvedName, token, headers)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (primaryError: Exception) {
+            if (!CopyAppProtocol.shouldFallbackToWebLogin(primaryError)) throw primaryError
+            val (webName, webToken) = try {
+                CopyAppProtocol.postCopyWebLogin(
+                    httpClient = httpClient,
+                    username = cleanUser,
+                    password = password,
+                    siteId = SiteId.COPYNOVEL,
+                    displayName = "拷贝",
+                    json = json,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (fallbackError: Exception) {
+                throw if (CopyAppProtocol.isIpBlockedMessage(fallbackError.message)) fallbackError else primaryError
+            }
+            CopyAppProtocol.loginResult(webName, webToken, headers)
+        }
+        return store.completeLogin(SiteId.COPYNOVEL, epoch, loginResult)
     }
 
     override suspend fun logout() {

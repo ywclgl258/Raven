@@ -39,6 +39,8 @@ import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
 import com.raven.app.core.model.NovelChapterContent
+import com.raven.app.feature.reader.FlingBrakeTapGuard
+import com.raven.app.feature.reader.ObserveLazyListFlingBrake
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -54,8 +56,12 @@ internal fun NovelScrollContentView(
     annotationState: NovelAnnotationState,
     scroll: NovelScrollControl,
     actions: NovelScrollActions,
+    flingGuard: FlingBrakeTapGuard? = null,
 ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = scroll.initialBlockIndex.coerceAtLeast(0))
+    if (flingGuard != null) {
+        ObserveLazyListFlingBrake(listState, flingGuard)
+    }
     NovelScrollEffects(listState, content, scroll.initialBlockIndex, scroll.seekPercentEvents, scroll.scrollDeltaEvents, actions.onProgressChanged)
     NovelAutoScrollEffect(listState, scroll.autoScrollEnabled, scroll.autoScrollSpeedDp)
     NovelScrollJumpEffect(listState, annotationState.jumpTarget, actions.onConsumeJump)

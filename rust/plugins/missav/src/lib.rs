@@ -20,7 +20,7 @@ use raven_shared_kit::{
 
 const SITE_ID: &str = "missav";
 const BASE_URL: &str = "https://missav.ws";
-const ALLOWED_HOSTS: &[&str] = &["missav.ws", "missav.media", "www.missav.ws"];
+const ALLOWED_HOSTS: &[&str] = &["missav.ws", "missav.media", "missav.live", "missav123.com", "www.missav.ws"];
 const PAGE_PARAM_RE: &str = r"[?&]page=(\d+)";
 const NON_VIDEO_SEGMENTS: &[&str] = &[
     "new",

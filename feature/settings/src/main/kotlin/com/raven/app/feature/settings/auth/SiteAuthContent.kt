@@ -92,7 +92,8 @@ internal fun SiteAuthContent(
         AuthStatus(
             colors, state.siteDisplayName, state.verificationMode, state.phase, state.statusMessage, state.statusIsError,
             state.browserAvailable, actions.onPrimaryAction, actions.onRestart, actions.onOpenExternalBrowser,
-            actions.onOpenManualImport,
+            actions.onOpenManualImport, state.availableChallengeHosts, state.selectedChallengeHost,
+            state.webViewVersionInfo, actions.onSelectChallengeHost,
         )
 
         if (state.pageProgress in 1..99) {

@@ -4,8 +4,10 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.network.NetworkQualifiers
+import com.raven.app.feature.reader.novel.EdgeTtsClient
 import com.raven.app.feature.reader.novel.NovelApiTtsPlayer
 import com.raven.app.feature.reader.novel.NovelApiTtsSynthesizer
+import java.net.ProxySelector
 import com.raven.app.feature.reader.novel.NovelChapterCache
 import com.raven.app.feature.reader.novel.NovelDetailCachePolicy
 import com.raven.app.feature.reader.novel.NovelDetailViewModel
@@ -26,7 +28,18 @@ val readerFeatureModule: Module = module {
         val storage = get<com.raven.app.core.media.storage.StorageRootManager>()
         NovelChapterCache(androidContext(), extraRoots = { storage.readableLayouts().map { it.novelDir } })
     }
-    single { NovelApiTtsSynthesizer(get<RavenHttpClient>(NetworkQualifiers.API)) }
+    single {
+        EdgeTtsClient(
+            apiClient = get<RavenHttpClient>(NetworkQualifiers.API),
+            proxySelector = getOrNull<ProxySelector>(),
+        )
+    }
+    single {
+        NovelApiTtsSynthesizer(
+            apiClient = get<RavenHttpClient>(NetworkQualifiers.API),
+            edgeTtsClient = get(),
+        )
+    }
     single {
         NovelApiTtsPlayer(
             synthesizer = get(),

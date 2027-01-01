@@ -3,7 +3,6 @@ package com.raven.app.feature.settings.auth
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.ProxyInfo
 import android.net.http.SslError
 import android.os.Build
 import android.os.Handler
@@ -101,7 +100,7 @@ internal class WebViewChallengeHtmlTransport(
 
         val outcome = mutex.withLock {
             val systemProxy = withContext(Dispatchers.IO) {
-                runCatching { context.getSystemService(ConnectivityManager::class.java)?.defaultProxy }.getOrNull()
+                querySystemWebProxy(context.getSystemService(ConnectivityManager::class.java), target.toString())
             }
             withContext(Dispatchers.Main.immediate) {
                 if (ChallengeWebSessionGate.visibleActive) {
@@ -241,7 +240,17 @@ internal class WebViewChallengeHtmlTransport(
                     view: WebView,
                     request: WebResourceRequest,
                 ): WebResourceResponse? {
-                    if (request.isForMainFrame || isAllowedResource(allowedHost, request.url.host.orEmpty())) return null
+                    val url = request.url.toString()
+                    val allowed = if (request.isForMainFrame) {
+                        url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+                    } else {
+                        url.startsWith("https://", ignoreCase = true) ||
+                            url.startsWith("http://", ignoreCase = true) ||
+                            url.startsWith("about:", ignoreCase = true) ||
+                            url.startsWith("blob:", ignoreCase = true) ||
+                            url.startsWith("data:", ignoreCase = true)
+                    }
+                    if (allowed) return null
                     return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), null)
                 }
 
@@ -340,9 +349,6 @@ internal class WebViewChallengeHtmlTransport(
     private fun profileSupported(): Boolean =
         WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
 
-    private fun isAllowedResource(allowedHost: String, host: String): Boolean =
-        host.equals(allowedHost, ignoreCase = true) || host.equals(CHALLENGE_HOST, ignoreCase = true)
-
     @SuppressLint("SetJavaScriptEnabled")
     private fun obtainWebView(): WebView {
         webView?.let {
@@ -358,7 +364,7 @@ internal class WebViewChallengeHtmlTransport(
         }
         cookies.apply {
             setAcceptCookie(true)
-            setAcceptThirdPartyCookies(web, false)
+            setAcceptThirdPartyCookies(web, true)
         }
         web.settings.apply {
             javaScriptEnabled = true
@@ -371,7 +377,7 @@ internal class WebViewChallengeHtmlTransport(
             allowUniversalAccessFromFileURLs = false
             @Suppress("DEPRECATION")
             saveFormData = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
             blockNetworkImage = true
             loadsImagesAutomatically = false
@@ -379,6 +385,7 @@ internal class WebViewChallengeHtmlTransport(
             setSupportMultipleWindows(false)
             mediaPlaybackRequiresUserGesture = true
         }
+        applyChallengeCompatibleWebSettings(web.settings)
         web.addJavascriptInterface(FetchJsBridge(), JS_BRIDGE_NAME)
         webView = web
         return web
@@ -389,12 +396,12 @@ internal class WebViewChallengeHtmlTransport(
         handler.postDelayed(idleDestroy, IDLE_DESTROY_MS)
     }
 
-    private suspend fun applySystemProxy(proxy: ProxyInfo?) {
+    private suspend fun applySystemProxy(resolved: ResolvedWebProxy) {
         if (ChallengeWebSessionGate.visibleActive) return
-        val hasStaticProxy = runCatching { proxy?.staticWebProxy() != null }.getOrDefault(false)
+        val hasStaticProxy = resolved.config != null
         if (!hasStaticProxy && !proxyOverrideApplied) return
         try {
-            webProxy.apply(proxy)
+            webProxy.apply(resolved)
             proxyOverrideApplied = hasStaticProxy
         } catch (error: RuntimeException) {
             RavenLog.w(TAG, "Unable to apply challenge WebView proxy (${error.javaClass.simpleName})")

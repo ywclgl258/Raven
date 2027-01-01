@@ -22,6 +22,7 @@ internal object Asmr100Constants {
     val API_BASE_CANDIDATES: List<String> = listOf(
         "https://api.asmr-200.com",
         "https://api.asmr-300.com",
+        "https://api.asmr-100.com",
         "https://api.asmr.one",
     )
 

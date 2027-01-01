@@ -45,6 +45,7 @@ data class FeedbackUiState(
     val verboseLogging: Boolean = false,
     val hasCrashRecord: Boolean = false,
     val lastErrorSummary: String? = null,
+    val processExitSummary: String? = null,
     val isLoadingLogPreview: Boolean = false,
     val logPreviewText: String? = null,
     val isSubmitting: Boolean = false,
@@ -89,6 +90,7 @@ class FeedbackViewModel(
                 verboseLogging = diagnostics.isVerbose(),
                 hasCrashRecord = diagnostics.hasCrashRecord(),
                 lastErrorSummary = diagnostics.lastErrorSummary(),
+                processExitSummary = diagnostics.processExitSummary(),
             )
         }
     }

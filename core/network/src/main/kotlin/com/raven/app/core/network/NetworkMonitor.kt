@@ -10,6 +10,9 @@ import android.net.NetworkCapabilities
 import android.net.Proxy as AndroidProxy
 import android.os.Build
 import com.raven.app.core.common.NativeHttpBridge
+import com.raven.app.core.common.log.RavenLog
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +52,37 @@ class NetworkMonitor(
     }
     val copyDirectEnabled get() = copyNetwork.enabled
     fun setCopyDirectEnabled(enabled: Boolean) = copyNetwork.setEnabled(enabled)
+
+    private val backupCdnFile = context?.applicationContext?.let { File(it.noBackupFilesDir, "backup_media_cdn") }
+    private val _backupMediaCdnEnabled = MutableStateFlow(readBackupMediaCdn())
+    val backupMediaCdnEnabled: StateFlow<Boolean> = _backupMediaCdnEnabled.asStateFlow()
+
+    fun setBackupMediaCdnEnabled(enabled: Boolean) {
+        if (enabled == _backupMediaCdnEnabled.value) return
+        saveBackupMediaCdn(enabled)
+        _backupMediaCdnEnabled.value = enabled
+        invalidateRoute()
+    }
+
+    private fun readBackupMediaCdn(): Boolean {
+        val file = backupCdnFile ?: return false
+        return runCatching { file.exists() && file.readText() == "true" }.getOrDefault(false)
+    }
+
+    private fun saveBackupMediaCdn(value: Boolean) {
+        val file = backupCdnFile ?: return
+        val temp = File("${file.path}.tmp")
+        runCatching {
+            temp.outputStream().use {
+                it.write(value.toString().toByteArray(Charsets.UTF_8))
+                it.fd.sync()
+            }
+            if (!temp.renameTo(file)) throw IOException("Could not replace backup media CDN setting")
+        }.onFailure { error ->
+            temp.delete()
+            RavenLog.w("NetworkMonitor", "Cannot persist backup media CDN setting", error)
+        }
+    }
 
     private val _connectivity = MutableStateFlow(NetworkConnectivity(isConnected = true, isMetered = false))
     val connectivity: StateFlow<NetworkConnectivity> = _connectivity.asStateFlow()

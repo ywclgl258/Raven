@@ -8,6 +8,7 @@ import coil3.network.NetworkResponseBody
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
+import kotlinx.coroutines.CancellationException
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -20,6 +21,8 @@ import okio.Buffer
  * and strips the synthetic header before dispatch.
  */
 internal class RustCoilNetworkClient(
+    private val imageLoadStats: ImageLoadStats? = null,
+    private val clockMs: () -> Long = System::currentTimeMillis,
     private val clientProvider: () -> RavenHttpClient,
 ) : NetworkClient {
     override suspend fun <T> executeRequest(
@@ -27,18 +30,35 @@ internal class RustCoilNetworkClient(
         block: suspend (response: NetworkResponse) -> T,
     ): T {
         val built = request.toOkHttpRequest()
+        val startMs = clockMs()
         val call = clientProvider().open(built)
-        val response = call.awaitResponse()
+        val response = try {
+            call.awaitResponse()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (error: Exception) {
+            imageLoadStats?.record((clockMs() - startMs).coerceAtLeast(0L), succeeded = false)
+            throw error
+        }
         return response.use { res ->
             val networkResponse = NetworkResponse(
                 code = res.code,
-                requestMillis = 0L,
-                responseMillis = System.currentTimeMillis(),
+                requestMillis = startMs,
+                responseMillis = clockMs(),
                 headers = res.headers.toCoilHeaders(),
                 body = NetworkResponseBody(res.body.source()),
                 delegate = res,
             )
-            block(networkResponse)
+            val result = try {
+                block(networkResponse)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (error: Exception) {
+                imageLoadStats?.record((clockMs() - startMs).coerceAtLeast(0L), succeeded = false)
+                throw error
+            }
+            imageLoadStats?.record((clockMs() - startMs).coerceAtLeast(0L), succeeded = res.isSuccessful)
+            result
         }
     }
 }

@@ -99,6 +99,7 @@ private fun PlayerDeviceSheetHost(
                 overlay.dismiss()
                 if (sitePlayer) navigator.openSitePlayerPage(url) else navigator.openExternalUrl(url)
             },
+            onLaunchSystemExternalPlayer = actions.sheets.launchSystemExternalPlayer,
         )
         PlayerSheet.Cast -> PlayerCastSheet(
             uiState = uiState,

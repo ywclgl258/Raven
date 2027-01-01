@@ -8,8 +8,11 @@ import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.playback.DownloadCaches
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.network.ConfigurableDohDns
+import com.raven.app.core.network.MirrorLatencyWeightedSelector
 import com.raven.app.core.network.NetworkDiagnostics
 import com.raven.app.core.network.NetworkMonitor
+import com.raven.app.core.network.SiteRotationMonitor
 import com.raven.app.core.security.PrivacyLockStore
 import com.raven.app.core.sitespi.SiteRegistry
 
@@ -30,4 +33,7 @@ internal data class SettingsViewModelDependencies(
     val privacyLockStore: PrivacyLockStore? = null,
     val privateLibrary: PrivateLibraryAccess? = null,
     val appLockCoordinator: AppLockSessionCoordinator? = null,
+    val dohDns: ConfigurableDohDns? = null,
+    val rotationMonitor: SiteRotationMonitor? = null,
+    val weightedSelector: MirrorLatencyWeightedSelector? = null,
 )

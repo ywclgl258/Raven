@@ -168,6 +168,14 @@ internal fun SettingsListContent.NetworkDiagnosticsRow() {
         )
         RavenGroupedDivider()
     }
+    RavenGroupedSwitchRow(
+        title = "备用媒体 CDN",
+        subtitle = "当主视频或封面 CDN 连接缓慢或受限时，自动切换至已验证的备用 CDN 线路",
+        checked = uiState.backupMediaCdnEnabled,
+        onCheckedChange = actions.diagnostics.onBackupMediaCdnChange,
+        modifier = Modifier.testTag("settings_backup_media_cdn"),
+    )
+    RavenGroupedDivider()
     RavenGroupedRow(
         title = "网络诊断与镜像状态",
         subtitle = "查看系统代理、路由纪元 #${uiState.routeEpoch}、站点镜像租约与 DNS/TLS 实测",

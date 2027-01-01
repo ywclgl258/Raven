@@ -64,6 +64,13 @@ internal fun SettingsViewModel.runLiveNetworkDiagnostics(siteId: SiteId? = null)
 
 internal fun SettingsViewModel.resetMirrorLease(siteId: SiteId) = diagnostics.resetMirrorLease(siteId)
 
+internal fun SettingsViewModel.selectDohPreset(preset: com.raven.app.core.network.DohPreset) =
+        diagnostics.selectDohPreset(preset)
+
+internal fun SettingsViewModel.runDohProbe(siteId: SiteId) = diagnostics.runDohProbe(siteId)
+
+internal fun SettingsViewModel.runMirrorBenchmark(siteId: SiteId) = diagnostics.runMirrorBenchmark(siteId)
+
 internal fun SettingsViewModel.checkForUpdates(manual: Boolean = true) = updater.checkForUpdates(manual)
 
 internal fun SettingsViewModel.downloadAvailableUpdate() = updater.downloadAvailableUpdate()

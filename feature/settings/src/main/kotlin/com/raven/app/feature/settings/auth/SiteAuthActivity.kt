@@ -22,9 +22,10 @@ import com.raven.app.feature.settings.RavenPrivacyGate
  * Security invariants enforced strictly per `ARCHITECTURE.md` §5.1 / §8.10:
  * 1. `WindowManager.LayoutParams.FLAG_SECURE` applied BEFORE `setContent`.
  * 2. 7-state FSM ([SiteAuthPhase]) driven exclusively by [AuthMode.WebViewCookie] (zero site-ID switch).
- * 3. HTTPS-only `allowedHosts` whitelist, zero JS bridges, `allowFileAccess = false`,
- *    `allowContentAccess = false`, `acceptThirdPartyCookies = false`, `MIXED_CONTENT_NEVER_ALLOW`,
- *    `LOAD_NO_CACHE`.
+ * 3. Full browser compatibility for Cloudflare/Turnstile: allows third-party cookies, normal
+ *    HTTP/HTTPS subresources, Service Workers, default caching, and mixed content while keeping
+ *    `allowFileAccess = false`, `allowContentAccess = false`, and blocking local schemes
+ *    (`file://`, `content://`, `intent://`, `javascript:`).
  * 4. Every SSL error is cancelled unconditionally (`handler.cancel()`).
  * 5. Required cookies are verified via `plugin.authProvider.importCookies(...)` BEFORE persisting.
  * 6. The auth profile is purged before a fresh flow and when the flow ends.

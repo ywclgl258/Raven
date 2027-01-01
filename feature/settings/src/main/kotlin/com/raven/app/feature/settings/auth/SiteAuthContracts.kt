@@ -14,6 +14,9 @@ internal data class SiteAuthContentState(
     val webSessionNonce: Int,
     val browserAvailable: Boolean,
     val manualImportOpen: Boolean = false,
+    val availableChallengeHosts: List<String> = emptyList(),
+    val selectedChallengeHost: String? = null,
+    val webViewVersionInfo: WebViewVersionInfo? = null,
 )
 
 /** [SiteAuthContent] 的用户操作回调。 */
@@ -28,4 +31,5 @@ internal data class SiteAuthContentActions(
     val onDismissManualImport: () -> Unit = {},
     val onExtractManualImportFile: (String) -> String? = { null },
     val onSubmitManualImport: (rawCookie: String, rawUserAgent: String) -> String? = { _, _ -> null },
+    val onSelectChallengeHost: (String) -> Unit = {},
 )

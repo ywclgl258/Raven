@@ -29,8 +29,10 @@ import com.raven.app.core.designsystem.theme.NovelReaderPalette
 import com.raven.app.core.designsystem.theme.NovelReaderTheme
 import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.sitespi.suspendRunCatching
+import com.raven.app.feature.reader.FlingBrakeTapGuard
 import com.raven.app.feature.reader.ReaderNavigator
 import com.raven.app.feature.reader.ReaderWindowSession
+import com.raven.app.feature.reader.observeFlingBrakePointerDown
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -105,7 +107,13 @@ fun NovelReaderScreen(
         val current = uiState.content
         if (ttsState.isActive) ttsController.stop() else if (current != null) {
             val paras = current.blocks.mapIndexedNotNull { i, b -> (b as? NovelContentBlock.Paragraph)?.text?.let { i to it } }
-            ttsController.start(paras, uiState.initialBlockIndex, uiState.typography.ttsSpeechRate) { actions.navigationActions.openNextChapter() }
+            ttsController.start(
+                paragraphs = paras,
+                startBlockIndex = uiState.initialBlockIndex,
+                speechRate = uiState.typography.ttsSpeechRate,
+                bookTitle = uiState.novelTitle,
+                chapterTitle = current.title,
+            ) { actions.navigationActions.openNextChapter() }
         }
     }
 
@@ -151,18 +159,26 @@ private fun NovelReaderStage(
         )
         return
     }
+    val isScrollMode = uiState.typography.readingDirection == NovelReadingDirection.SCROLL
+    val scrollFlingGuard = remember { FlingBrakeTapGuard() }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.canvas)
             .testTag("novel_reader_viewport")
+            .then(if (isScrollMode) Modifier.observeFlingBrakePointerDown(scrollFlingGuard) else Modifier)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {
                 actions.navigationActions.onTouchPausesAutoScroll()
-                actions.navigationActions.toggleChrome()
+                if (!isScrollMode || !scrollFlingGuard.consumeTap()) {
+                    actions.navigationActions.toggleChrome()
+                }
             }),
     ) {
         val content = uiState.content
-        NovelReaderBody(uiState, actions, content, palette, ttsState, events, onPagedMetrics, onOpenImage, onBack)
+        NovelReaderBody(
+            uiState, actions, content, palette, ttsState, events, onPagedMetrics, onOpenImage, onBack,
+            flingGuard = if (isScrollMode) scrollFlingGuard else null,
+        )
         if (content != null && uiState.typography.showStatusBar && !uiState.showChrome && !ttsState.isActive) {
             val pagedLabel = if (uiState.typography.readingDirection == NovelReadingDirection.SCROLL) null else "${pagedInfo.first + 1}/${pagedInfo.second}"
             NovelBottomStatusBar(content.title, uiState.readingPercent, pagedLabel, palette, Modifier.align(Alignment.BottomCenter))

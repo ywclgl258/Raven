@@ -62,6 +62,16 @@ internal fun DiagnosticLogOptions(
             onCheckedChange = onVerboseChange,
             modifier = Modifier.testTag("feedback_verbose_log"),
         )
+        val exitSummary = uiState.processExitSummary
+        if (!exitSummary.isNullOrBlank()) {
+            RavenGroupedDivider()
+            RavenGroupedRow(
+                title = "近期异常退出记录",
+                subtitle = exitSummary,
+                subtitleMaxLines = 3,
+                modifier = Modifier.testTag("feedback_exit_summary"),
+            )
+        }
         val lastError = uiState.lastErrorSummary
         if (!lastError.isNullOrBlank()) {
             RavenGroupedDivider()

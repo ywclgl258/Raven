@@ -65,7 +65,10 @@ internal fun SiteAuthSession.completeChallenge() {
     completeChallengeTransaction(
         flushCookies = { manager?.flush() },
         releaseVisibleBrowser = { releaseBrowser(web) },
-        saveSession = { store.saveChallengeSession(siteId = plugin.id, session = session) },
+        saveSession = {
+            store.saveChallengeSession(siteId = plugin.id, session = session)
+            reportVerifiedChallengeHost(page.host)
+        },
         finishSuccess = {
             activity.setResult(Activity.RESULT_OK)
             activity.finish()
@@ -113,7 +116,10 @@ internal fun SiteAuthSession.importManualChallenge(rawCookie: String, rawUserAge
             if (currentWeb != null) releaseBrowser(currentWeb)
             else ChallengeWebSessionGate.visibleActive = false
         },
-        saveSession = { store.saveChallengeSession(siteId = plugin.id, session = session) },
+        saveSession = {
+            store.saveChallengeSession(siteId = plugin.id, session = session)
+            reportVerifiedChallengeHost(authHttpsUrl(origin)?.host)
+        },
         finishSuccess = {
             manualImportOpen = false
             activity.setResult(Activity.RESULT_OK)
@@ -185,7 +191,12 @@ internal fun SiteAuthSession.inspectChallengeBlockedPage(web: WebView, expectedU
                 hasTurnstile = state.hasTurnstile,
             )
         ) {
-            updateStatus(HARD_BLOCKED_MESSAGE, isError = true)
+            val message = if (plugin.descriptor.allHosts.size > 1) {
+                HARD_BLOCKED_MULTI_HOST_MESSAGE
+            } else {
+                HARD_BLOCKED_SINGLE_HOST_MESSAGE
+            }
+            updateStatus(message, isError = true)
         }
     }
 }
@@ -217,8 +228,10 @@ private fun parseChallengeClean(raw: String?): Boolean {
 }
 
 private const val AUTO_SAVE_DELAY_MS = 400L
-private const val HARD_BLOCKED_MESSAGE =
-    "当前网络路线或节点已被站点安全策略直接拦截（无验证框），请切换代理节点后点「重新加载」，或用浏览器打开后点击「手动导入凭证」。"
+private const val HARD_BLOCKED_MULTI_HOST_MESSAGE =
+    "当前网络路线或地区 IP（部分站点可能屏蔽日本等地区节点）已被安全策略直接拦截（无验证框），请切换非受限地区代理节点、尝试上方镜像线路后重试，或用浏览器打开后点击「手动导入凭证」。"
+private const val HARD_BLOCKED_SINGLE_HOST_MESSAGE =
+    "当前网络路线或地区 IP（部分站点可能屏蔽日本等地区节点）已被安全策略直接拦截（无验证框），请切换非受限地区代理节点后点「重新加载」，或用浏览器打开后点击「手动导入凭证」。"
 private const val CLIENT_HINTS_JS =
     "(() => { try { const d = navigator.userAgentData; " +
         "return d ? {b: d.brands || [], m: !!d.mobile, p: d.platform || ''} : null; } catch (e) { return null; } })()"

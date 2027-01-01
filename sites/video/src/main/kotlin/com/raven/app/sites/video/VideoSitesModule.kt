@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.sitespi.BackupMediaCdnPolicy
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -13,7 +14,14 @@ import org.koin.dsl.module
  */
 val videoSitesModule: Module = module {
     single { R34vSitePlugin(http = get(), sessionStore = get()) } bind SitePlugin::class
-    single { HanimeSitePlugin(http = get(), sessionStore = get()) } bind SitePlugin::class
+    single {
+        val backupCdn = getOrNull<BackupMediaCdnPolicy>()
+        HanimeSitePlugin(
+            http = get(),
+            sessionStore = get(),
+            useBackupMediaCdn = { backupCdn?.isEnabled() == true },
+        )
+    } bind SitePlugin::class
     single { IwaraSitePlugin(http = get(), sessionStore = get()) } bind SitePlugin::class
     single { MissavSitePlugin(http = get()) } bind SitePlugin::class
     single { RouvideoSitePlugin(http = get()) } bind SitePlugin::class

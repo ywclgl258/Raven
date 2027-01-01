@@ -7,9 +7,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-/** 第三方听书音源种类。 */
+/** 第三方或内置免费听书音源种类。 */
 @Serializable
 enum class NovelTtsSourceKind(val label: String) {
+    EDGE_TTS("Edge 神经语音（免费）"),
     OPENAI_COMPATIBLE("OpenAI 兼容"),
     FISH_AUDIO("Fish Audio"),
     MINIMAX("MiniMax"),
@@ -17,19 +18,22 @@ enum class NovelTtsSourceKind(val label: String) {
 }
 
 /**
- * 第三方听书音源配置。API Key 以 sealed 形式保存在独立键中，不参与 DataStore 便携备份。
+ * 听书音源配置。API Key 以 sealed 形式保存在独立键中，不参与 DataStore 便携备份。
  */
 @Serializable
 data class NovelTtsSourceConfig(
     val kind: NovelTtsSourceKind = NovelTtsSourceKind.OPENAI_COMPATIBLE,
     val endpointUrl: String = "",
     val sealedApiKey: String = "",
-    /** 音色 ID 列表（OpenAI 兼容为 voice 名 / Fish 为 reference_id / MiniMax、Qwen 为音色 ID）。 */
+    /** 音色 ID 列表（Edge 神经语音 / OpenAI 兼容 voice 名 / Fish reference_id / MiniMax、Qwen 音色 ID）。 */
     val voiceIds: List<String> = emptyList(),
     val selectedVoiceId: String = "",
 ) {
     val isConfigured: Boolean
-        get() = endpointUrl.startsWith("https://") && sealedApiKey.isNotBlank() && selectedVoiceId.isNotBlank()
+        get() = when (kind) {
+            NovelTtsSourceKind.EDGE_TTS -> selectedVoiceId.isNotBlank()
+            else -> endpointUrl.startsWith("https://") && sealedApiKey.isNotBlank() && selectedVoiceId.isNotBlank()
+        }
 }
 
 /**
@@ -77,6 +81,7 @@ class NovelTtsSourceStore(
     fun save(config: NovelTtsSourceConfig, apiKey: String?): NovelTtsSourceConfig {
         val normalized = normalize(config)
         val sealedKey = when {
+            normalized.kind == NovelTtsSourceKind.EDGE_TTS -> ""
             !apiKey.isNullOrBlank() -> {
                 val key = apiKey.trim()
                 require(key.length >= MIN_API_KEY_LENGTH) { "API Key 长度至少需要 $MIN_API_KEY_LENGTH 个字符" }
@@ -84,7 +89,9 @@ class NovelTtsSourceStore(
             }
             else -> normalized.sealedApiKey
         }
-        require(normalized.endpointUrl.isNotEmpty() || sealedKey.isBlank()) { "配置了 API Key 时必须填写音源地址" }
+        if (normalized.kind != NovelTtsSourceKind.EDGE_TTS) {
+            require(normalized.endpointUrl.isNotEmpty() || sealedKey.isBlank()) { "配置了 API Key 时必须填写音源地址" }
+        }
         val withKey = normalized.copy(sealedApiKey = sealedKey)
         val plain = json.encodeToString(withKey).toByteArray(Charsets.UTF_8)
         try {
@@ -116,7 +123,32 @@ class NovelTtsSourceStore(
         private const val KEY_CONFIG: String = "novel_tts:source:v1"
         private val AAD_BYTES: ByteArray = "raven-novel-tts-source:v1".toByteArray(Charsets.UTF_8)
 
+        const val DEFAULT_EDGE_VOICE_ID: String = "zh-CN-XiaoxiaoNeural"
+        val DEFAULT_EDGE_VOICES: List<String> = listOf(
+            "zh-CN-XiaoxiaoNeural",
+            "zh-CN-YunxiNeural",
+            "zh-CN-YunjianNeural",
+            "zh-CN-XiaoyiNeural",
+            "zh-CN-YunyangNeural",
+            "zh-TW-HsiaoChenNeural",
+            "zh-HK-HiuGaaiNeural",
+            "ja-JP-NanamiNeural",
+            "en-US-AriaNeural",
+        )
+
         fun normalize(config: NovelTtsSourceConfig): NovelTtsSourceConfig {
+            if (config.kind == NovelTtsSourceKind.EDGE_TTS) {
+                val voices = config.voiceIds.map(String::trim).filter(String::isNotEmpty).distinct()
+                    .ifEmpty { DEFAULT_EDGE_VOICES }
+                val selected = config.selectedVoiceId.trim().ifBlank { DEFAULT_EDGE_VOICE_ID }
+                val resolvedVoices = if (selected in voices) voices else listOf(selected) + voices
+                return config.copy(
+                    endpointUrl = "",
+                    sealedApiKey = "",
+                    voiceIds = resolvedVoices,
+                    selectedVoiceId = selected,
+                )
+            }
             val trimmedUrl = config.endpointUrl.trim().substringBefore('?').substringBefore('#').trimEnd('/')
             if (trimmedUrl.isNotEmpty()) {
                 require(UrlSanitizer.isHttpsUrl(trimmedUrl)) { "音源地址必须使用 HTTPS 协议" }

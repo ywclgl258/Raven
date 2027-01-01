@@ -45,6 +45,11 @@ class SettingsSearchAndSecurityTest {
             "清理缓存" to SettingsSection.CACHE,
             "订阅更新" to SettingsSection.SUBSCRIPTIONS,
             "反馈问题" to SettingsSection.SUPPORT,
+            "DoH" to SettingsSection.NETWORK,
+            "备用 CDN" to SettingsSection.NETWORK,
+            "图源耗时" to SettingsSection.NETWORK,
+            "异常退出" to SettingsSection.SUPPORT,
+            "听书" to SettingsSection.NAVIGATION,
         )
         examples.forEach { (query, section) -> assertEquals(query, listOf(section), search(query)) }
         assertTrue(search("nonexistent_xyz_12345").isEmpty())
